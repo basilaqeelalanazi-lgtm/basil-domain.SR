@@ -21,7 +21,7 @@ const ACTIONS = {
     'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
     'visit.create', 'visit.edit', 'visit.delete',
     'contractor.manage', 'contract.manage',
-    'user.manage', 'activity.view', 'export', 'backup', 'attach.upload', 'attach.delete',
+    'user.manage', 'activity.view', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import',
   ]),
   editor: new Set([
     'wo.create', 'wo.edit', 'wo.status', 'wo.deliver', 'wo.note',
@@ -71,6 +71,7 @@ function permissionsPayload(user) {
     canManageContractors: can(user, 'contractor.manage'),
     canManageContracts: can(user, 'contract.manage'),
     canManageUsers: can(user, 'user.manage'),
+    canImportLegacy: can(user, 'legacy.import'),
     canViewActivity: can(user, 'activity.view'),
     canExport: can(user, 'export'),
     canBackup: can(user, 'backup'),

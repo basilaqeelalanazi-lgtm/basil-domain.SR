@@ -33,7 +33,7 @@ function buildReport(user, date, requestedSite) {
       SUM(CASE WHEN w.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS created,
       SUM(CASE WHEN w.delivered_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS delivered,
       SUM(CASE WHEN w.closed_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS closed,
-      AVG(CASE WHEN w.closed_at BETWEEN ? AND ? THEN w.closed_at - w.created_at END) AS avgCloseMs
+      AVG(CASE WHEN w.closed_at BETWEEN ? AND ? AND w.closed_at > w.created_at THEN w.closed_at - w.created_at END) AS avgCloseMs
     FROM work_orders w WHERE ${base}
   `).get(start, end, start, end, start, end, start, end, ...site.params);
 

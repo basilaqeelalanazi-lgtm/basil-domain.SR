@@ -322,6 +322,52 @@ test('paginates closed orders server-side', async () => {
   assert.ok(archivedList.data.items.some((r) => r.id === wo.id));
 });
 
+test('imports legacy CSV via admin endpoint with dry-run and idempotency', async () => {
+  const csv = 'Username,Password,Name,Position,Role,AllowedSheets,IsActive\n' +
+    'legacy.test,Legacy@12345,مستخدم قديم,فني صيانة,viewer,Eye,TRUE\n';
+
+  async function upload(fieldsObj, cookie = adminCookie) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fieldsObj)) fd.append(k, v);
+    fd.append('file', new Blob([csv], { type: 'text/csv' }), 'users.csv');
+    const res = await fetch(`${BASE}/api/legacy/import`, {
+      method: 'POST',
+      headers: { 'x-csrf': '1', Cookie: cookie },
+      body: fd,
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
+
+  const dry = await upload({ type: 'users', dryRun: '1' });
+  assert.equal(dry.status, 200);
+  assert.equal(dry.data.dryRun, true);
+  assert.equal(dry.data.inserted, 1);
+
+  const before = await req('/api/users');
+  assert.ok(!before.data.items.some((u) => u.username === 'legacy.test'));
+
+  const real = await upload({ type: 'users' });
+  assert.equal(real.status, 200);
+  assert.equal(real.data.inserted, 1);
+
+  const after = await req('/api/users');
+  const created = after.data.items.find((u) => u.username === 'legacy.test');
+  assert.ok(created, 'imported user should exist');
+  assert.equal(created.must_change_password, 1);
+  assert.equal(created.role, 'viewer');
+
+  const again = await upload({ type: 'users' });
+  assert.equal(again.data.inserted, 0);
+  assert.equal(again.data.skipped, 1);
+
+  const invalid = await upload({ type: 'not-a-type' });
+  assert.equal(invalid.status, 400);
+
+  const editor = await login('editor.test', 'Editor@12345');
+  const forbidden = await upload({ type: 'users' }, editor.cookie);
+  assert.equal(forbidden.status, 403);
+});
+
 test('dashboard, lookups, daily report and export respond quickly', async () => {
   const t0 = Date.now();
   const dash = await req('/api/dashboard?days=30');

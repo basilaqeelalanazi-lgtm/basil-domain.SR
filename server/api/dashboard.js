@@ -73,7 +73,7 @@ module.exports = (route) => {
 
       const avgClose = db.prepare(`
         SELECT AVG(w.closed_at - w.created_at) AS ms FROM work_orders w
-        WHERE ${baseWhere} AND w.closed_at BETWEEN ? AND ?
+        WHERE ${baseWhere} AND w.closed_at BETWEEN ? AND ? AND w.closed_at > w.created_at
       `).get(...site.params, period.fromMs, period.toMs).ms;
 
       const visitsCount = db.prepare(`

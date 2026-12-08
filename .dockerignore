@@ -1,6 +1,7 @@
 .git
 data
 data-perf
+data_App
 backups
 node_modules
 test/.tmp

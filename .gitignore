@@ -1,6 +1,8 @@
 node_modules/
 data/
 data-perf/
+data-import-test*/
+data_App/
 backups/
 test/.tmp/
 *.log

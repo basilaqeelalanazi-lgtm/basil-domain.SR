@@ -52,15 +52,10 @@ export const api = {
   del: (path) => request(path, { method: 'DELETE', body: {} }),
 };
 
-export async function uploadAttachments(entityType, entityId, files) {
-  const fd = new FormData();
-  fd.append('entityType', entityType);
-  fd.append('entityId', String(entityId));
-  for (const f of files) fd.append('files', f, f.name);
-
+async function multipartRequest(pathname, fd, fallbackMessage) {
   let res;
   try {
-    res = await fetch('/api/attachments', {
+    res = await fetch(pathname, {
       method: 'POST',
       headers: { 'x-csrf': '1' },
       body: fd,
@@ -75,9 +70,21 @@ export async function uploadAttachments(entityType, entityId, files) {
     throw new ApiError('انتهت الجلسة. يرجى تسجيل الدخول.', 401, 'unauthorized');
   }
   if (!res.ok) {
-    throw new ApiError(data?.error?.message || 'تعذر رفع الملفات.', res.status, data?.error?.code || 'error', data);
+    throw new ApiError(data?.error?.message || fallbackMessage, res.status, data?.error?.code || 'error', data);
   }
   return data;
+}
+
+export async function uploadAttachments(entityType, entityId, files) {
+  const fd = new FormData();
+  fd.append('entityType', entityType);
+  fd.append('entityId', String(entityId));
+  for (const f of files) fd.append('files', f, f.name);
+  return multipartRequest('/api/attachments', fd, 'تعذر رفع الملفات.');
+}
+
+export async function uploadLegacyImport(formData) {
+  return multipartRequest('/api/legacy/import', formData, 'تعذر استيراد الملف.');
 }
 
 let lookupsCache = null;

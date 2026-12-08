@@ -14,6 +14,7 @@ import { render as contractDetailView } from './views/contract.js';
 import { render as reportsView } from './views/reports.js';
 import { render as activityView } from './views/activity.js';
 import { render as usersView } from './views/users.js';
+import { render as importLegacyView } from './views/import-legacy.js';
 import { render as profileView } from './views/profile.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -42,6 +43,7 @@ const ROUTES = [
   { re: /^\/reports\/?$/, name: 'reports', nav: 'reports', title: 'التقارير اليومية', crumbs: 'ملخص الحركة اليومية', view: reportsView },
   { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
   { re: /^\/users\/?$/, name: 'users', nav: 'users', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },
+  { re: /^\/import-legacy\/?$/, name: 'import-legacy', nav: 'import-legacy', title: 'استيراد البيانات القديمة', crumbs: 'الإدارة والنظام', view: importLegacyView, perm: 'canImportLegacy' },
   { re: /^\/profile\/?$/, name: 'profile', nav: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
 ];
 

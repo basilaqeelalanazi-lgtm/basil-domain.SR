@@ -43,7 +43,7 @@ function matchRoute(method, pathname) {
 for (const mod of [
   './api/auth', './api/lookups', './api/dashboard', './api/workorders',
   './api/visits', './api/contractors', './api/contracts', './api/attachments',
-  './api/users', './api/activity', './api/reports',
+  './api/users', './api/activity', './api/reports', './api/legacy',
 ]) {
   require(mod)(addRoute);
 }
