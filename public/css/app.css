@@ -109,7 +109,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.65;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -117,9 +117,19 @@ body {
 a { color: var(--primary); text-decoration: none; }
 a:hover { color: var(--primary-strong); }
 button { font-family: inherit; }
-h1, h2, h3, h4 { margin: 0; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+h1, h2, h3, h4 { margin: 0; font-weight: 700; color: var(--text); letter-spacing: 0; }
 p { margin: 0; }
 ::selection { background: var(--primary); color: var(--primary-contrast); }
+
+a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border: 2px solid var(--bg); border-radius: 8px; }
 
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-sm { width: 15px; height: 15px; }
@@ -130,7 +140,9 @@ p { margin: 0; }
   min-height: 100vh;
   display: grid;
   grid-template-columns: 1.1fr 1fr;
-  background: var(--bg);
+  background:
+    radial-gradient(900px 480px at 100% 0%, var(--primary-soft), transparent 62%),
+    var(--bg);
 }
 .login-brand {
   position: relative;
@@ -172,7 +184,14 @@ p { margin: 0; }
 .login-foot { color: #73909a; font-size: 12px; position: relative; z-index: 1; }
 
 .login-panel { display: flex; align-items: center; justify-content: center; padding: 32px; }
-.login-card { width: 100%; max-width: 400px; }
+.login-card {
+  width: 100%; max-width: 420px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 34px 30px 28px; box-shadow: var(--shadow);
+}
+.login-mobile-brand { display: none; align-items: center; gap: 12px; margin-bottom: 22px; }
+.login-mobile-brand .brand-name { color: var(--text); }
+.login-mobile-brand .brand-sub { color: var(--muted); }
 .login-card .eyebrow { color: var(--primary); font-weight: 700; font-size: 12px; letter-spacing: 0.12em; }
 .login-card h2 { font-size: 26px; margin: 6px 0 6px; }
 .login-card .sub { color: var(--muted); margin-bottom: 26px; }
@@ -486,7 +505,7 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 
 /* ---------------- Dashboard ---------------- */
 .dash-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
-.dash-hello { font-size: 21px; }
+.dash-hello { font-size: 22px; }
 .dash-hello .sub { color: var(--muted); font-size: 12.5px; font-weight: 400; margin-top: 2px; }
 .period-tabs { display: flex; gap: 4px; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
 .period-tabs button {
@@ -707,7 +726,15 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 @media (max-width: 1024px) {
   .login-screen { grid-template-columns: 1fr; }
   .login-brand { display: none; }
+  .login-mobile-brand { display: flex; }
   .topbar-search { width: min(280px, 30vw); }
+}
+@media (max-width: 760px) {
+  /* جداول متعددة الأعمدة تحتفظ بعرض مقروء مع تمرير أفقي بدل تكسير النص */
+  .table-wrap:has(th:nth-child(6)) > table.data { min-width: 760px; }
+  .table-wrap:has(th:nth-child(6)) > table.data th:first-child { inset-inline-start: 0; background: var(--surface-2); z-index: 3; }
+  .table-wrap:has(th:nth-child(6)) > table.data td:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); z-index: 2; }
+  .table-wrap:has(th:nth-child(6)) > table.data tbody tr:hover td:first-child { background: var(--surface-2); }
 }
 @media (max-width: 900px) {
   .sidebar { transform: translateX(100%); transition: transform 220ms ease; box-shadow: none; }
@@ -730,6 +757,8 @@ table.data td.num { font-variant-numeric: tabular-nums; }
   .kpi .kpi-value { font-size: 22px; }
   .view-header { align-items: flex-start; }
   .user-chip .u-meta { display: none; }
+  .login-panel { padding: 18px; }
+  .login-card { padding: 26px 20px 22px; }
   .modal-overlay { padding: 0; align-items: stretch; }
   .modal { max-height: 100vh; border-radius: 0; }
   .modal-foot { border-radius: 0; }

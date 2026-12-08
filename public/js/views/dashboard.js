@@ -31,6 +31,7 @@ export async function render(el, ctx) {
   const days = Number(ctx.query.days) || 30;
   const data = await api.get(`/api/dashboard?days=${days}`);
   const { kpis, statusBreakdown, trend, visitsTrend, expiringContracts, recentOrders, recentVisits, recentActivity } = data;
+  const hasVisits = visitsTrend.some((v) => (v.count || 0) > 0);
   const today = new Date();
 
   el.innerHTML = `
@@ -38,7 +39,7 @@ export async function render(el, ctx) {
       <div>
         <div class="dash-hello">أهلاً، ${esc(state.user.name)}</div>
         <div class="sub" style="color:var(--muted);font-size:12.5px;margin-top:2px">
-          ${esc(fmtDayKey(today.toISOString().slice(0, 10)))} — إليك ملخص حركة الصيانة وأوامر العمل.
+          <bdi>${esc(fmtDayKey(today.toISOString().slice(0, 10)))}</bdi> — إليك ملخص حركة الصيانة وأوامر العمل.
         </div>
       </div>
       <div class="flex-center gap-2">
@@ -51,10 +52,11 @@ export async function render(el, ctx) {
 
     <div class="kpi-grid">
       ${kpi({ label: 'إجمالي أوامر العمل', value: kpis.total, iconName: 'orders', tone: 'blue', foot: `أُضيف خلال الفترة: <b class="mono">${fmtNum(kpis.createdInPeriod)}</b>`, href: '#/work-orders?status=all' })}
-      ${kpi({ label: 'تحت الإجراء', value: kpis.inProgress, iconName: 'refresh', tone: 'amber', foot: `بانتظار قطع الغيار: <b class="mono">${fmtNum(kpis.waitingParts)}</b>`, href: '#/work-orders?status=in_progress' })}
+      ${kpi({ label: 'تحت الإجراء', value: kpis.inProgress, iconName: 'refresh', tone: 'amber', foot: 'قيد المعالجة حالياً', href: '#/work-orders?status=in_progress' })}
+      ${kpi({ label: 'بانتظار قطع الغيار', value: kpis.waitingParts, iconName: 'clock', tone: 'violet', foot: 'بانتظار التوريد', href: '#/work-orders?status=waiting_parts' })}
       ${kpi({ label: 'متأخرة عن الاستحقاق', value: kpis.overdue, iconName: 'alert', tone: 'rose', foot: `<span class="${kpis.overdue ? 'text-danger' : 'text-muted'}">تحتاج متابعة عاجلة</span>`, href: '#/work-orders?overdue=1' })}
       ${kpi({ label: 'مغلقة', value: kpis.closed, iconName: 'check-circle', tone: 'emerald', foot: `أُغلقت خلال الفترة: <b class="mono">${fmtNum(kpis.closedInPeriod)}</b>`, href: '#/work-orders?status=closed' })}
-      ${kpi({ label: 'زيارات الفترة', value: kpis.visitsInPeriod, iconName: 'visits', tone: 'violet', foot: `متوسط الإغلاق: <b class="mono">${kpis.avgCloseHours ?? '—'}</b> ساعة`, href: '#/visits' })}
+      ${kpi({ label: 'زيارات الفترة', value: kpis.visitsInPeriod, iconName: 'visits', tone: 'sky', foot: `متوسط الإغلاق: <b class="mono">${kpis.avgCloseHours ?? '—'}</b> ساعة`, href: '#/visits' })}
       ${kpi({ label: 'مقاولون نشطون', value: kpis.contractorsActive, iconName: 'contractors', tone: 'gold', foot: 'ملفات مقاولي الباطن', href: '#/contractors' })}
       ${kpi({ label: 'عقود سارية', value: kpis.contractsActive, iconName: 'contracts', tone: 'emerald', foot: `تنتهي قريباً: <b class="${kpis.contractsExpiring ? 'warn' : ''}">${fmtNum(kpis.contractsExpiring)}</b>`, href: '#/contracts' })}
     </div>
@@ -111,7 +113,7 @@ export async function render(el, ctx) {
       <section class="panel">
         <div class="panel-head"><div><h3>زيارات المقاولين</h3><div class="sub">آخر 8 أسابيع</div></div>
           <a href="#/visits" class="fs-12">سجل الزيارات ${icon('chevron-left', 'icon-sm')}</a></div>
-        <div class="chart-box" id="chart-visits"></div>
+        ${hasVisits ? '<div class="chart-box" id="chart-visits"></div>' : `<div class="empty">${icon('visits')}<div class="t">لا توجد زيارات مسجلة</div><div class="s">ستظهر هنا حركة الزيارات خلال آخر 8 أسابيع عند تسجيلها.</div></div>`}
         ${recentVisits.length ? `<div class="list-clean" style="border-top:1px solid var(--border)">
           ${recentVisits.slice(0, 3).map((v) => `<div class="list-row" data-visit="${v.id}">
             <div class="activity-dot" style="background:var(--tone-violet-fg)"></div>
