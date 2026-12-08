@@ -117,12 +117,12 @@ function siteFromText(text) {
 
 function mapLegacyStatus(value) {
   const s = arDigits(String(value || ''));
-  if (!s.trim()) return 'open';
+  if (!s.trim()) return 'in_progress';
   if (s.includes('مغلقة') || /closed/i.test(s)) return 'closed';
   if (/قطع\s*غيار|spare/i.test(s)) return 'waiting_parts';
   if (/تحتاج\s*موارد|need\s*request/i.test(s)) return 'waiting_parts';
   if (/تحت\s*الاجراء|تحت\s*الإجراء|in\s*progress/i.test(s)) return 'in_progress';
-  return 'open';
+  return 'in_progress';
 }
 
 function findCol(header, test) {

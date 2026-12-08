@@ -15,7 +15,6 @@ const DEPARTMENTS = [
 ];
 
 const STATUSES = [
-  { key: 'open', ar: 'مفتوحة', en: 'Open', tone: 'sky', order: 1 },
   { key: 'in_progress', ar: 'تحت الإجراء', en: 'In Progress', tone: 'amber', order: 2 },
   { key: 'waiting_parts', ar: 'بانتظار قطع الغيار', en: 'Waiting for Parts', tone: 'violet', order: 3 },
   { key: 'waiting_contractor', ar: 'بانتظار مقاول الباطن', en: 'Waiting for Contractor', tone: 'orange', order: 4 },
@@ -63,11 +62,10 @@ function mapLegacyStatus(raw) {
   if (s.includes('مغلقة')) return 'closed';
   if (s.includes('قطع غيار') || s.includes('تحتاج موارد')) return 'waiting_parts';
   if (s.includes('تحت الاجراء') || s.includes('تحت الإجراء')) return 'in_progress';
-  if (s.includes('مفتوحة')) return 'open';
   if (/closed/i.test(s)) return 'closed';
   if (/spare|parts/i.test(s)) return 'waiting_parts';
   if (/progress/i.test(s)) return 'in_progress';
-  return 'open';
+  return 'in_progress';
 }
 
 module.exports = {

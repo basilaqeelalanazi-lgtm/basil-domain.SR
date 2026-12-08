@@ -99,7 +99,7 @@ test('rejects bad credentials and unauthenticated access', async () => {
   const me = await req('/api/auth/me');
   assert.equal(me.status, 200);
   assert.equal(me.data.user.username, 'admin');
-  assert.ok(Array.isArray(me.data.meta.statuses) && me.data.meta.statuses.length === 5);
+  assert.ok(Array.isArray(me.data.meta.statuses) && me.data.meta.statuses.length === 4);
 });
 
 test('creates contractor, contract, work order and links them', async () => {
@@ -132,7 +132,7 @@ test('creates contractor, contract, work order and links them', async () => {
       woNumber: 'T-1001',
       department: 'كهربائي - Electrical',
       priority: 'high',
-      status: 'open',
+      status: 'in_progress',
       contractorId,
       contractId,
       description: 'عطل كهربائي تجريبي في المبنى',
@@ -157,7 +157,7 @@ test('creates contractor, contract, work order and links them', async () => {
   const numberSearch = await req('/api/work-orders?status=all&q=T-1001');
   assert.ok(numberSearch.data.items.some((r) => r.id === woId));
 
-  const statusRes = await req(`/api/work-orders/${woId}/status`, { method: 'POST', body: { status: 'in_progress' } });
+  const statusRes = await req(`/api/work-orders/${woId}/status`, { method: 'POST', body: { status: 'waiting_parts' } });
   assert.equal(statusRes.status, 200);
   assert.equal(statusRes.data.changed, true);
 
@@ -166,7 +166,7 @@ test('creates contractor, contract, work order and links them', async () => {
 
   const afterNote = await req(`/api/work-orders/${woId}`);
   assert.equal(afterNote.data.notes.length, 1);
-  assert.equal(afterNote.data.order.status, 'in_progress');
+  assert.equal(afterNote.data.order.status, 'waiting_parts');
 
   // لا يمكن حذف عقد مرتبط بأوامر عمل
   const delContract = await req(`/api/contracts/${contractId}`, { method: 'DELETE' });

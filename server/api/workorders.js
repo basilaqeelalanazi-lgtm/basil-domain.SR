@@ -375,11 +375,11 @@ module.exports = (route) => {
     const description = util.requireStr(body.description, 'وصف المشكلة', 5000);
     const department = util.requireStr(body.department, 'القسم', 200);
     const priority = util.oneOf(body.priority, constants.PRIORITY_KEYS, 'الأولوية', 'normal');
-    let status = body.status ? util.oneOf(body.status, constants.STATUS_KEYS, 'الحالة') : 'open';
+    let status = body.status ? util.oneOf(body.status, constants.STATUS_KEYS, 'الحالة') : 'in_progress';
 
-    if (status !== 'open' && !perms.can(user, 'wo.status')) status = 'open';
+    if (status !== 'in_progress' && !perms.can(user, 'wo.status')) status = 'in_progress';
     if (user.role === perms.ROLES.EYE_FOLLOW_UP || user.role === perms.ROLES.DHAHRAN_FOLLOW_UP) {
-      if (status !== 'open' && status !== 'in_progress' && status !== 'closed') status = 'open';
+      if (status !== 'in_progress' && status !== 'closed') status = 'in_progress';
     }
 
     const contractorId = body.contractorId ? util.toInt(body.contractorId) : null;
@@ -518,7 +518,7 @@ module.exports = (route) => {
     const deliveredTo = util.requireStr(body.deliveredTo, 'الشخص المستلم', 120);
     const now = Date.now();
 
-    (await db.prepare(`UPDATE work_orders SET delivered_at = ?, delivered_to = ?, delivered_by = ?, status = CASE WHEN status = 'open' THEN 'in_progress' ELSE status END, updated_at = ?, updated_by = ? WHERE id = ?`)
+    (await db.prepare(`UPDATE work_orders SET delivered_at = ?, delivered_to = ?, delivered_by = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
       .run(now, deliveredTo, ctx.user.name, now, ctx.user.username, wo.id));
     await writeHistory(wo.id, ctx.user, 'delivered', `تم التسليم إلى ${deliveredTo}`, null);
     await audit(ctx.user, 'تسليم أمر عمل', 'work_order', wo.id, `${wo.wo_number} → ${deliveredTo}`, ctx.ip);

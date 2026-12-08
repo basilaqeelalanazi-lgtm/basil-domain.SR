@@ -49,7 +49,6 @@ module.exports = (route) => {
       const counts = (await db.prepare(`
         SELECT
           COUNT(*) AS total,
-          SUM(CASE WHEN w.status = 'open' THEN 1 ELSE 0 END) AS open,
           SUM(CASE WHEN w.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress,
           SUM(CASE WHEN w.status = 'waiting_parts' THEN 1 ELSE 0 END) AS waiting_parts,
           SUM(CASE WHEN w.status = 'waiting_contractor' THEN 1 ELSE 0 END) AS waiting_contractor,
@@ -185,7 +184,6 @@ module.exports = (route) => {
         period,
         kpis: {
           total: counts.total || 0,
-          open: counts.open || 0,
           inProgress: counts.in_progress || 0,
           waitingParts: counts.waiting_parts || 0,
           waitingContractor: counts.waiting_contractor || 0,

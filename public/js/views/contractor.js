@@ -102,7 +102,7 @@ export async function render(el, ctx) {
           <div class="kpi-foot">${s.lastVisit ? 'آخر زيارة: ' + esc(fmtDayKey(s.lastVisit)) : 'لا زيارات بعد'}</div></div>
         <div class="kpi" style="cursor:default"><div class="kpi-icon tone-blue">${icon('orders')}</div>
           <div class="kpi-label">أوامر العمل</div><div class="kpi-value mono">${fmtNum(s.orders)}</div>
-          <div class="kpi-foot">مفتوحة: <b class="mono">${fmtNum(s.openOrders)}</b></div></div>
+          <div class="kpi-foot">نشطة: <b class="mono">${fmtNum(s.openOrders)}</b></div></div>
         <div class="kpi" style="cursor:default"><div class="kpi-icon tone-gold">${icon('paperclip')}</div>
           <div class="kpi-label">المستندات</div><div class="kpi-value mono">${fmtNum(s.attachments)}</div>
           <div class="kpi-foot">ملفات ومستندات رسمية</div></div>

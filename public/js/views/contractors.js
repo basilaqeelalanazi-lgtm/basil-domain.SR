@@ -106,7 +106,7 @@ export async function render(el, ctx) {
     <section class="panel">
       <div class="table-wrap" id="c-table">
         <table class="data">
-          <thead><tr><th>المقاول</th><th>التواصل</th><th>التخصص</th><th>العقود</th><th>أوامر مفتوحة</th><th>الزيارات</th><th>آخر زيارة</th><th>الحالة</th><th></th></tr></thead>
+          <thead><tr><th>المقاول</th><th>التواصل</th><th>التخصص</th><th>العقود</th><th>أوامر نشطة</th><th>الزيارات</th><th>آخر زيارة</th><th>الحالة</th><th></th></tr></thead>
           <tbody>${skeletonRows(9, 7)}</tbody>
         </table>
       </div>
@@ -137,7 +137,7 @@ export async function render(el, ctx) {
       return;
     }
     tableEl.innerHTML = `<table class="data">
-      <thead><tr><th>المقاول</th><th>التواصل</th><th>التخصص</th><th>العقود</th><th>أوامر مفتوحة</th><th>الزيارات</th><th>آخر زيارة</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>المقاول</th><th>التواصل</th><th>التخصص</th><th>العقود</th><th>أوامر نشطة</th><th>الزيارات</th><th>آخر زيارة</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${res.items.map((c) => `<tr class="clickable" data-id="${c.id}">
         <td><div class="flex-center gap-2">
           <div class="avatar sm">${esc(initials(c.name))}</div>

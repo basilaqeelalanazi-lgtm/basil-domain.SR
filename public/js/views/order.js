@@ -107,7 +107,7 @@ export async function renderForm(el, ctx) {
           <div class="field">
             <label>الحالة</label>
             <select name="status" ${canStatus ? '' : 'disabled'}>
-              ${(state.meta.statuses || []).map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'open') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
+              ${(state.meta.statuses || []).map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'in_progress') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
             </select>
           </div>
           <div class="field">

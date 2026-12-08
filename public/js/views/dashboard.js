@@ -51,7 +51,6 @@ export async function render(el, ctx) {
 
     <div class="kpi-grid">
       ${kpi({ label: 'إجمالي أوامر العمل', value: kpis.total, iconName: 'orders', tone: 'blue', foot: `أُضيف خلال الفترة: <b class="mono">${fmtNum(kpis.createdInPeriod)}</b>`, href: '#/work-orders?status=all' })}
-      ${kpi({ label: 'مفتوحة', value: kpis.open, iconName: 'note', tone: 'sky', foot: 'بانتظار بدء التنفيذ', href: '#/work-orders?status=open' })}
       ${kpi({ label: 'تحت الإجراء', value: kpis.inProgress, iconName: 'refresh', tone: 'amber', foot: `بانتظار قطع الغيار: <b class="mono">${fmtNum(kpis.waitingParts)}</b>`, href: '#/work-orders?status=in_progress' })}
       ${kpi({ label: 'متأخرة عن الاستحقاق', value: kpis.overdue, iconName: 'alert', tone: 'rose', foot: `<span class="${kpis.overdue ? 'text-danger' : 'text-muted'}">تحتاج متابعة عاجلة</span>`, href: '#/work-orders?overdue=1' })}
       ${kpi({ label: 'مغلقة', value: kpis.closed, iconName: 'check-circle', tone: 'emerald', foot: `أُغلقت خلال الفترة: <b class="mono">${fmtNum(kpis.closedInPeriod)}</b>`, href: '#/work-orders?status=closed' })}

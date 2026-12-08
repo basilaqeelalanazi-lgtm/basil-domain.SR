@@ -90,8 +90,8 @@ CREATE TABLE IF NOT EXISTS work_orders (
   office         TEXT,
   description    TEXT,
   description_en TEXT,
-  status         TEXT NOT NULL DEFAULT 'open'
-                 CHECK (status IN ('open','in_progress','waiting_parts','waiting_contractor','closed')),
+  status         TEXT NOT NULL DEFAULT 'in_progress'
+                 CHECK (status IN ('in_progress','waiting_parts','waiting_contractor','closed')),
   priority       TEXT NOT NULL DEFAULT 'normal'
                  CHECK (priority IN ('low','normal','high','urgent')),
   contractor_id  INTEGER REFERENCES contractors(id) ON DELETE SET NULL,

@@ -137,7 +137,6 @@ export async function render(el, ctx) {
     const tabs = [
       { key: 'active', label: 'النشطة', n: counts.active },
       { key: 'all', label: 'الكل', n: counts.total },
-      { key: 'open', label: 'مفتوحة', n: counts.open },
       { key: 'in_progress', label: 'تحت الإجراء', n: counts.in_progress },
       { key: 'waiting_parts', label: 'بانتظار قطع الغيار', n: counts.waiting_parts },
       { key: 'waiting_contractor', label: 'بانتظار مقاول', n: counts.waiting_contractor },

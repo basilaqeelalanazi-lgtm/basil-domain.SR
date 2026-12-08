@@ -48,7 +48,7 @@ const DESCRIPTIONS = [
   'تسريب في شبكة المياه أسفل الحوض',
   'صوت غريب من مضخة المياه الرئيسية',
 ];
-const ACTIVE_STATUSES = ['open', 'in_progress', 'waiting_parts', 'waiting_contractor'];
+const ACTIVE_STATUSES = ['in_progress', 'waiting_parts', 'waiting_contractor'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const SITES = ['Eye', 'Dhahran'];
 
