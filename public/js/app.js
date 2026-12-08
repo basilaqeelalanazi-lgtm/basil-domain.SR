@@ -81,6 +81,15 @@ function showLogin(message) {
     errEl.classList.add('hidden');
     errEl.textContent = '';
   }
+  const pwInput = $('#login-password');
+  const pwToggle = $('#login-password-toggle');
+  if (pwInput) pwInput.type = 'password';
+  if (pwToggle) {
+    pwToggle.setAttribute('aria-pressed', 'false');
+    pwToggle.setAttribute('aria-label', 'إظهار كلمة المرور');
+    pwToggle.setAttribute('title', 'إظهار كلمة المرور');
+    pwToggle.querySelector('use')?.setAttribute('href', '#i-eye');
+  }
   setTimeout(() => $('#login-username')?.focus(), 60);
 }
 
@@ -255,6 +264,20 @@ async function renderRoute() {
 /* ---------------- Events ---------------- */
 function bindEvents() {
   $('#login-form').addEventListener('submit', handleLogin);
+
+  const pwToggle = $('#login-password-toggle');
+  if (pwToggle) {
+    pwToggle.addEventListener('click', () => {
+      const input = $('#login-password');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      pwToggle.setAttribute('aria-pressed', String(show));
+      pwToggle.setAttribute('aria-label', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
+      pwToggle.setAttribute('title', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
+      pwToggle.querySelector('use')?.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+    });
+  }
+
   $('#logout-btn').addEventListener('click', handleLogout);
 
   window.addEventListener('hashchange', () => { if (entered) renderRoute(); });

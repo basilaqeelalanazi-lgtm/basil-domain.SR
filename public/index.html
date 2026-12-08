@@ -48,6 +48,7 @@
     <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8"/><path d="M10 12h4"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 5.1A11 11 0 0 1 12 5c6.5 0 10.5 7 10.5 7a17.8 17.8 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.6 8.6 1.5 12 1.5 12S5.5 19 12 19a11 11 0 0 0 4.5-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><path d="M21 16.9v2.6a2 2 0 0 1-2.2 2 19.6 19.6 0 0 1-8.6-3 19.4 19.4 0 0 1-6-6A19.6 19.6 0 0 1 1.2 4a2 2 0 0 1 2-2.2h2.6a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2L6.9 9.5a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></symbol>
     <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
@@ -70,11 +71,8 @@
   <section id="login-screen" class="login-screen hidden">
     <div class="login-brand">
       <div class="brand-lockup">
-        <div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 11 2 2 4-4"/></svg></div>
-        <div>
-          <div class="brand-name">SRACO</div>
-          <div class="brand-sub">إدارة الصيانة والمرافق</div>
-        </div>
+        <img class="brand-logo" src="/img/sraco-logo.png" alt="SRACO" width="128" height="72">
+        <div class="brand-sub brand-sub-lg">إدارة الصيانة والمرافق</div>
       </div>
       <div>
         <h1>كل أوامر العمل والمقاولين والعقود في منصة واحدة.</h1>
@@ -91,11 +89,8 @@
     <div class="login-panel">
       <div class="login-card">
         <div class="login-mobile-brand">
-          <div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 11 2 2 4-4"/></svg></div>
-          <div>
-            <div class="brand-name">SRACO</div>
-            <div class="brand-sub">إدارة الصيانة والمرافق</div>
-          </div>
+          <img class="brand-logo brand-logo-dark" src="/img/sraco-logo.png" alt="SRACO" width="96" height="54">
+          <div class="brand-sub">إدارة الصيانة والمرافق</div>
         </div>
         <div class="eyebrow">مرحباً بعودتك</div>
         <h2>تسجيل الدخول</h2>
@@ -106,14 +101,17 @@
             <label for="login-username">اسم المستخدم</label>
             <div class="input-wrap">
               <svg class="icon"><use href="#i-user"/></svg>
-              <input id="login-username" name="username" type="text" autocomplete="username" placeholder="admin" required>
+              <input id="login-username" name="username" type="text" autocomplete="username" required>
             </div>
           </div>
           <div class="field">
             <label for="login-password">كلمة المرور</label>
-            <div class="input-wrap">
+            <div class="input-wrap has-toggle">
               <svg class="icon"><use href="#i-lock"/></svg>
               <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+              <button type="button" id="login-password-toggle" class="pw-toggle" aria-label="إظهار كلمة المرور" aria-pressed="false" title="إظهار كلمة المرور">
+                <svg class="icon"><use href="#i-eye"/></svg>
+              </button>
             </div>
           </div>
           <label class="checkbox" style="margin: 4px 0 8px;">
@@ -133,11 +131,8 @@
   <div id="app-shell" class="app-shell hidden">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-head">
-        <div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 11 2 2 4-4"/></svg></div>
-        <div>
-          <div class="brand-name">SRACO</div>
-          <div class="brand-sub">إدارة الصيانة</div>
-        </div>
+        <img class="brand-logo sidebar-logo" src="/img/sraco-logo.png" alt="SRACO" width="62" height="35">
+        <div class="brand-sub">إدارة الصيانة</div>
       </div>
       <nav class="sidebar-nav">
         <div class="nav-section">الرئيسية</div>

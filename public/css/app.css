@@ -147,9 +147,10 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
 .login-brand {
   position: relative;
   overflow: hidden;
-  background: radial-gradient(1100px 500px at 85% -10%, rgba(45, 212, 191, 0.22), transparent 60%),
-              radial-gradient(700px 400px at 10% 110%, rgba(224, 178, 90, 0.18), transparent 55%),
-              linear-gradient(160deg, #08222c 0%, #061218 60%, #071a22 100%);
+  background:
+    linear-gradient(160deg, rgba(8, 26, 33, 0.88) 0%, rgba(6, 18, 24, 0.78) 48%, rgba(6, 20, 26, 0.92) 100%),
+    radial-gradient(1100px 500px at 85% -10%, rgba(45, 212, 191, 0.18), transparent 60%),
+    url("/img/sraco-brand.jpg") center / cover no-repeat;
   color: #e6f2f4;
   display: flex;
   flex-direction: column;
@@ -166,15 +167,14 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   mask-image: radial-gradient(700px 500px at 60% 40%, #000 20%, transparent 75%);
   pointer-events: none;
 }
-.brand-lockup { display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; }
-.brand-mark {
-  width: 48px; height: 48px; border-radius: 14px;
-  background: linear-gradient(145deg, #159a90, #0b5f59 70%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 10px 26px -10px rgba(45,212,191,0.55);
-  display: grid; place-items: center;
+.brand-lockup { display: flex; align-items: center; gap: 16px; position: relative; z-index: 1; }
+.brand-logo { display: block; height: 56px; width: auto; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35)); }
+.brand-lockup .brand-sub-lg {
+  font-size: 12.5px;
+  color: #a9c3cb;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.16);
+  padding-inline-start: 16px;
 }
-.brand-mark svg { width: 26px; height: 26px; stroke: #eafffb; fill: none; stroke-width: 1.7; }
-.brand-name { font-size: 22px; font-weight: 800; letter-spacing: 0.16em; direction: ltr; color: #f2fbfa; }
 .brand-sub { font-size: 12px; color: #9fb9c2; margin-top: 2px; }
 .login-brand h1 { font-size: 34px; line-height: 1.35; color: #f4fcfb; margin: 32px 0 12px; position: relative; z-index: 1; max-width: 460px; }
 .login-brand p.lead { color: #a9c0c9; max-width: 430px; position: relative; z-index: 1; }
@@ -190,7 +190,7 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   padding: 34px 30px 28px; box-shadow: var(--shadow);
 }
 .login-mobile-brand { display: none; align-items: center; gap: 12px; margin-bottom: 22px; }
-.login-mobile-brand .brand-name { color: var(--text); }
+.login-mobile-brand .brand-logo-dark { height: 40px; filter: brightness(0) invert(0.2); }
 .login-mobile-brand .brand-sub { color: var(--muted); }
 .login-card .eyebrow { color: var(--primary); font-weight: 700; font-size: 12px; letter-spacing: 0.12em; }
 .login-card h2 { font-size: 26px; margin: 6px 0 6px; }
@@ -199,6 +199,17 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
 .login-form .input-wrap { position: relative; }
 .login-form .input-wrap .icon { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .login-form .input-wrap input { padding-inline-start: 40px; height: 46px; }
+.login-form .input-wrap.has-toggle input { padding-inline-end: 44px; }
+.pw-toggle {
+  position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%);
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.pw-toggle:hover { background: var(--surface-2); color: var(--text); }
+.pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.pw-toggle[aria-pressed="true"] { color: var(--primary); }
+.login-form .input-wrap .pw-toggle .icon { position: static; inset: auto; transform: none; width: 18px; height: 18px; color: inherit; }
 .login-form .btn-primary { width: 100%; height: 46px; font-size: 15px; margin-top: 6px; }
 .login-hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 18px; }
 .login-card .alert { margin-bottom: 14px; }
@@ -218,9 +229,8 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   border-inline-end: 1px solid rgba(255,255,255,0.04);
 }
 .sidebar-head { padding: 20px 18px 16px; display: flex; align-items: center; gap: 12px; }
-.sidebar-head .brand-mark { width: 40px; height: 40px; border-radius: 12px; }
-.sidebar-head .brand-name { font-size: 18px; }
-.sidebar-head .brand-sub { font-size: 10.5px; }
+.sidebar-head .sidebar-logo { height: 34px; filter: none; }
+.sidebar-head .brand-sub { font-size: 10.5px; margin: 0; }
 .sidebar-nav { padding: 8px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .nav-section { font-size: 10.5px; letter-spacing: 0.09em; color: var(--sidebar-muted); padding: 16px 10px 6px; font-weight: 700; }
 .nav-item {
