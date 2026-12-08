@@ -6,3 +6,5 @@ data_App/
 backups/
 test/.tmp/
 *.log
+
+.env

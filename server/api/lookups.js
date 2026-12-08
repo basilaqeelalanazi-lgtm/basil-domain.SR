@@ -41,6 +41,13 @@ module.exports = (route) => {
   });
 
   route('GET', '/api/health', { public: true }, async () => {
-    return { ok: true, version: '2.0.0', time: Date.now() };
+    // يلمس القاعدة عمداً: نبضة cron تمنع سكون Render وتمنع إيقاف Supabase بسبب الخمول.
+    let dbUp = true;
+    try {
+      await db.prepare('SELECT 1 AS ok').get();
+    } catch {
+      dbUp = false;
+    }
+    return { ok: dbUp, db: dbUp ? 'up' : 'down', version: '2.0.0', time: Date.now() };
   });
 };
