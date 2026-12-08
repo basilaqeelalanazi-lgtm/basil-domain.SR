@@ -362,7 +362,8 @@ export async function renderDetail(el, ctx) {
             <div class="info-item"><div class="k">تاريخ الإغلاق</div><div class="v">${o.closed_at ? esc(fmtDateTime(o.closed_at)) : '—'}</div></div>
             <div class="info-item"><div class="k">أُنشئ بواسطة</div><div class="v" style="font-weight:500">${esc(o.created_by || '—')}</div></div>
             <div class="info-item"><div class="k">آخر تحديث</div><div class="v" style="font-weight:500">${esc(o.updated_by || '—')} · ${esc(timeAgo(o.updated_at))}</div></div>
-            <div class="info-item span-2"><div class="k">وصف المشكلة</div><div class="v light">${esc(o.description || '—')}</div></div>
+            <div class="info-item span-2"><div class="k">وصف المشكلة${o.description ? ' <button type="button" class="btn btn-sm btn-ghost" id="btn-translate">ترجمة للأجانب</button>' : ''}</div><div class="v light">${esc(o.description || '—')}</div></div>
+            <div class="info-item span-2 hidden" id="translate-box"><div class="k">الترجمة الإنجليزية</div><div class="v light" dir="ltr" style="text-align:left"></div></div>
             ${o.description_en ? `<div class="info-item span-2"><div class="k">الوصف بالإنجليزية</div><div class="v light" dir="ltr" style="text-align:left">${esc(o.description_en)}</div></div>` : ''}
           </section>
 
@@ -408,6 +409,23 @@ export async function renderDetail(el, ctx) {
     });
 
     el.querySelectorAll('[data-goto]').forEach((c) => c.addEventListener('click', () => { location.hash = c.dataset.goto; }));
+
+    const trBtn = el.querySelector('#btn-translate');
+    if (trBtn) {
+      trBtn.addEventListener('click', async () => {
+        const box = el.querySelector('#translate-box');
+        setLoading(trBtn, true);
+        try {
+          const res = await api.post('/api/translate', { text: data.order.description || '', to: 'en' });
+          box.querySelector('.v').textContent = res.translated;
+          box.classList.remove('hidden');
+        } catch (err) {
+          errorToast(err);
+        } finally {
+          setLoading(trBtn, false);
+        }
+      });
+    }
 
     attachmentsSection(el.querySelector('#att-holder'), {
       entityType: 'work_order',
