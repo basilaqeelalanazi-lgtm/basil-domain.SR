@@ -21,14 +21,14 @@ function siteFilter(user, requested, alias = 'w') {
   return { sql: '', params: [], site: null };
 }
 
-function buildReport(user, date, requestedSite) {
+async function buildReport(user, date, requestedSite) {
   const day = util.isDateStr(date) ? date : util.todayKey();
   const start = Date.parse(day + 'T00:00:00+03:00');
   const end = start + 86400000 - 1;
   const site = siteFilter(user, requestedSite);
 
   const base = `w.archived = 0${site.sql}`;
-  const summary = db.prepare(`
+  const summary = await db.prepare(`
     SELECT
       SUM(CASE WHEN w.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS created,
       SUM(CASE WHEN w.delivered_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS delivered,
@@ -44,19 +44,19 @@ function buildReport(user, date, requestedSite) {
   `;
   const join = `FROM work_orders w LEFT JOIN sites s ON s.id = w.site_id LEFT JOIN contractors c ON c.id = w.contractor_id`;
 
-  const created = db.prepare(`
+  const created = await db.prepare(`
     SELECT ${selectCols} ${join} WHERE ${base} AND w.created_at BETWEEN ? AND ? ORDER BY w.created_at ASC LIMIT 300
   `).all(...site.params, start, end);
 
-  const delivered = db.prepare(`
+  const delivered = await db.prepare(`
     SELECT ${selectCols} ${join} WHERE ${base} AND w.delivered_at BETWEEN ? AND ? ORDER BY w.delivered_at ASC LIMIT 300
   `).all(...site.params, start, end);
 
-  const closed = db.prepare(`
+  const closed = await db.prepare(`
     SELECT ${selectCols} ${join} WHERE ${base} AND w.closed_at BETWEEN ? AND ? ORDER BY w.closed_at ASC LIMIT 300
   `).all(...site.params, start, end);
 
-  const previousOpen = db.prepare(`
+  const previousOpen = await db.prepare(`
     SELECT ${selectCols} ${join}
     WHERE ${base} AND w.status <> 'closed' AND w.created_at < ? AND w.delivered_at IS NOT NULL
     ORDER BY w.delivered_at ASC LIMIT 200
@@ -87,7 +87,7 @@ module.exports = (route) => {
   });
 
   route('GET', '/api/reports/daily.csv', { action: 'export' }, async (ctx) => {
-    const report = buildReport(ctx.user, ctx.query.date, ctx.query.site || '');
+    const report = await buildReport(ctx.user, ctx.query.date, ctx.query.site || '');
     const fmt = (ms) => (ms ? new Date(ms + 3 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19) : '');
 
     const rows = [];
@@ -107,6 +107,6 @@ module.exports = (route) => {
       'Cache-Control': 'no-store',
     });
     ctx.res.end(csv);
-    audit(ctx.user, 'تصدير التقرير اليومي', 'report', null, report.date, ctx.ip);
+    await audit(ctx.user, 'تصدير التقرير اليومي', 'report', null, report.date, ctx.ip);
   });
 };

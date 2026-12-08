@@ -29,7 +29,7 @@ process.env.DATA_DIR = DATA_DIR;
 const { db, tx } = require('../db');
 const { seed } = require('../db/seed');
 
-seed({ quiet: true });
+
 
 const CONTRACTORS = 12;
 const CONTRACTS = 12;
@@ -58,12 +58,13 @@ function dayKey(ms) { return new Date(ms + 3 * 3600 * 1000).toISOString().slice(
 const now = Date.now();
 let t0 = Date.now();
 
-tx(() => {
+async function seedData() {
+ await tx(async () => {
   const insC = db.prepare(`INSERT INTO contractors (name, company, phone, specialty, status, created_at, updated_at, created_by, updated_by)
     VALUES (?, ?, ?, ?, 'active', ?, ?, 'perf', 'perf')`);
   const conIds = [];
   for (let i = 1; i <= CONTRACTORS; i++) {
-    conIds.push(Number(insC.run(`مقاول الأداء ${i}`, `شركة الصيانة المتكاملة ${i}`, `0500000${String(i).padStart(3, '0')}`, pick(DEPARTMENTS), now - 600 * 86400000, now).lastInsertRowid));
+    conIds.push(Number((await insC.run(`مقاول الأداء ${i}`, `شركة الصيانة المتكاملة ${i}`, `0500000${String(i).padStart(3, '0')}`, pick(DEPARTMENTS), now - 600 * 86400000, now)).lastInsertRowid));
   }
 
   const insK = db.prepare(`INSERT INTO contracts (contractor_id, number, title, start_date, end_date, value, scope, status, created_at, updated_at, created_by, updated_by)
@@ -71,10 +72,10 @@ tx(() => {
   const conIdsContracts = [];
   for (let i = 1; i <= CONTRACTS; i++) {
     const start = now - (400 - i * 10) * 86400000;
-    conIdsContracts.push(Number(insK.run(
+    conIdsContracts.push(Number((await insK.run(
       conIds[i % conIds.length], `PC-2026-${String(i).padStart(3, '0')}`, `عقد صيانة تجريبي رقم ${i}`,
       dayKey(start), dayKey(start + 365 * 86400000), 50000 + i * 7500,
-      'صيانة شاملة دورية حسب الجدول المعتمد', now - 400 * 86400000, now).lastInsertRowid));
+      'صيانة شاملة دورية حسب الجدول المعتمد', now - 400 * 86400000, now)).lastInsertRowid));
   }
 
   const insW = db.prepare(`
@@ -88,7 +89,7 @@ tx(() => {
     const created = now - Math.floor(Math.random() * spanMs);
     const closed = created + Math.floor(Math.random() * 8 * 86400000) + 3600000;
     const hasContractor = Math.random() < 0.35;
-    insW.run(
+    await insW.run(
       `P${site === 'Eye' ? 'E' : 'D'}-${100000 + i}`, site, pick(DEPARTMENTS),
       `مبنى ${String.fromCharCode(65 + (i % 5))}`, `الدور ${1 + (i % 4)}`,
       DESCRIPTIONS[i % DESCRIPTIONS.length], 'closed', pick(PRIORITIES),
@@ -103,7 +104,7 @@ tx(() => {
     const site = pick(SITES);
     const created = now - Math.floor(Math.random() * 60 * 86400000);
     const hasContractor = Math.random() < 0.5;
-    insW.run(
+    await insW.run(
       `A${site === 'Eye' ? 'E' : 'D'}-${200000 + i}`, site, pick(DEPARTMENTS),
       `مبنى ${String.fromCharCode(65 + (i % 5))}`, `الدور ${1 + (i % 4)}`,
       DESCRIPTIONS[i % DESCRIPTIONS.length], pick(ACTIVE_STATUSES), pick(PRIORITIES),
@@ -115,20 +116,17 @@ tx(() => {
 
   const insV = db.prepare(`INSERT INTO visits (contractor_id, work_order_id, site_id, visit_date, visit_time, representatives, location, work_done, notes, status, created_at, updated_at, created_by, updated_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'perf', 'perf')`);
-  const activeIds = db.prepare("SELECT id, site_id FROM work_orders WHERE status <> 'closed' LIMIT 2000").all();
+  const activeIds = await db.prepare("SELECT id, site_id FROM work_orders WHERE status <> 'closed' LIMIT 2000").all();
   for (let i = 0; activeIds.length && i < 2500; i++) {
     const wo = activeIds[i % activeIds.length];
     const vdate = now - Math.floor(Math.random() * 300 * 86400000);
-    insV.run(conIds[i % conIds.length], wo.id, wo.site_id, dayKey(vdate), `${String(8 + (i % 9)).padStart(2, '0')}:${String((i * 7) % 60).padStart(2, '0')}`,
+    await insV.run(conIds[i % conIds.length], wo.id, wo.site_id, dayKey(vdate), `${String(8 + (i % 9)).padStart(2, '0')}:${String((i * 7) % 60).padStart(2, '0')}`,
       `فني ${i % 20}`, `مبنى ${String.fromCharCode(65 + (i % 5))}`, pick(DESCRIPTIONS), null,
       pick(['pending', 'completed', 'completed', 'cancelled']), vdate, vdate);
   }
 });
+}
 
-console.log(`[perf] seeded ${CLOSED} closed + ${ACTIVE} active orders, ${CONTRACTORS} contractors, ${CONTRACTS} contracts in ${Date.now() - t0}ms`);
-console.log(`[perf] data dir: ${DATA_DIR}`);
-
-db.close();
 
 /* ---------------- قياس API الحقيقي ---------------- */
 function startServer() {
@@ -167,6 +165,14 @@ async function measure(cookie, label, pathname) {
 }
 
 (async () => {
+  const { close, init } = require('../db');
+  const { seed } = require('../db/seed');
+  await init();
+  await seed({ quiet: true });
+  await seedData();
+  console.log(`[perf] seeded ${CLOSED} closed + ${ACTIVE} active orders, ${CONTRACTORS} contractors, ${CONTRACTS} contracts in ${Date.now() - t0}ms`);
+  console.log(`[perf] data dir: ${DATA_DIR}`);
+  await close();
   const child = startServer();
   try {
     await waitUp(child);

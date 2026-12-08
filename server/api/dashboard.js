@@ -39,14 +39,14 @@ module.exports = (route) => {
     const site = siteClause(user, 'w');
     const key = `dash:${user.role}:${(user.allowedSites || []).join(',')}:${period.from}:${period.to}`;
 
-    return cache.wrap(key, 10 * 1000, () => {
+    return cache.wrap(key, 10 * 1000, async () => {
       const now = Date.now();
       const today = util.todayKey();
       const slaMs = config.SLA_DAYS * 86400000;
 
       const baseWhere = `w.archived = 0${site.sql}`;
 
-      const counts = db.prepare(`
+      const counts = (await db.prepare(`
         SELECT
           COUNT(*) AS total,
           SUM(CASE WHEN w.status = 'open' THEN 1 ELSE 0 END) AS open,
@@ -55,45 +55,45 @@ module.exports = (route) => {
           SUM(CASE WHEN w.status = 'waiting_contractor' THEN 1 ELSE 0 END) AS waiting_contractor,
           SUM(CASE WHEN w.status = 'closed' THEN 1 ELSE 0 END) AS closed
         FROM work_orders w WHERE ${baseWhere}
-      `).get(...site.params);
+      `).get(...site.params));
 
-      const overdue = db.prepare(`
+      const overdue = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM work_orders w
         WHERE ${baseWhere} AND w.status <> 'closed'
           AND ((w.due_date IS NOT NULL AND w.due_date < ?) OR (w.due_date IS NULL AND w.created_at < ?))
-      `).get(...site.params, today, now - slaMs).c;
+      `).get(...site.params, today, now - slaMs)).c);
 
-      const periodStats = db.prepare(`
+      const periodStats = (await db.prepare(`
         SELECT
           SUM(CASE WHEN w.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS created,
           SUM(CASE WHEN w.closed_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS closed,
           SUM(CASE WHEN w.delivered_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS delivered
         FROM work_orders w WHERE ${baseWhere}
-      `).get(period.fromMs, period.toMs, period.fromMs, period.toMs, period.fromMs, period.toMs, ...site.params);
+      `).get(period.fromMs, period.toMs, period.fromMs, period.toMs, period.fromMs, period.toMs, ...site.params));
 
-      const avgClose = db.prepare(`
+      const avgClose = ((await db.prepare(`
         SELECT AVG(w.closed_at - w.created_at) AS ms FROM work_orders w
         WHERE ${baseWhere} AND w.closed_at BETWEEN ? AND ? AND w.closed_at > w.created_at
-      `).get(...site.params, period.fromMs, period.toMs).ms;
+      `).get(...site.params, period.fromMs, period.toMs)).ms);
 
-      const visitsCount = db.prepare(`
+      const visitsCount = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM visits v
         WHERE v.visit_date BETWEEN ? AND ?
         ${site.sql.replace('w.', 'v.')}
-      `).get(period.from, period.to, ...site.params).c;
+      `).get(period.from, period.to, ...site.params)).c);
 
-      const contractorsActive = db.prepare(`
+      const contractorsActive = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM contractors WHERE status = 'active'
-      `).get().c;
+      `).get()).c);
 
-      const contractsActive = db.prepare(`
+      const contractsActive = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM contracts
         WHERE status = 'active' AND (end_date IS NULL OR end_date >= ?)
-      `).get(today).c;
-      const contractsExpiring = db.prepare(`
+      `).get(today)).c);
+      const contractsExpiring = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM contracts
         WHERE status = 'active' AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?
-      `).get(today, util.todayKey(config.CONTRACT_WARN_DAYS)).c;
+      `).get(today, util.todayKey(config.CONTRACT_WARN_DAYS))).c);
 
       const statusBreakdown = constants.STATUSES.map((s) => ({
         status: s.key,
@@ -112,18 +112,18 @@ module.exports = (route) => {
         trendDays.push(dayKey(start.getTime() + i * 86400000));
       }
 
-      const createdRows = db.prepare(`
+      const createdRows = (await db.prepare(`
         SELECT date(w.created_at / 1000, 'unixepoch', '+3 hours') AS day, COUNT(*) AS c
         FROM work_orders w
         WHERE ${baseWhere} AND w.created_at BETWEEN ? AND ?
         GROUP BY day
-      `).all(...site.params, start.getTime(), period.toMs);
-      const closedRows = db.prepare(`
+      `).all(...site.params, start.getTime(), period.toMs));
+      const closedRows = (await db.prepare(`
         SELECT date(w.closed_at / 1000, 'unixepoch', '+3 hours') AS day, COUNT(*) AS c
         FROM work_orders w
         WHERE ${baseWhere} AND w.closed_at BETWEEN ? AND ?
         GROUP BY day
-      `).all(...site.params, start.getTime(), period.toMs);
+      `).all(...site.params, start.getTime(), period.toMs));
       const createdMap = new Map(createdRows.map((r) => [r.day, r.c]));
       const closedMap = new Map(closedRows.map((r) => [r.day, r.c]));
       const trend = trendDays.map((d) => ({
@@ -140,46 +140,46 @@ module.exports = (route) => {
         const e = new Date(s.getTime() + 6 * 86400000);
         const sKey = s.toISOString().slice(0, 10);
         const eKey = e.toISOString().slice(0, 10);
-        const c = db.prepare(`
+        const c = ((await db.prepare(`
           SELECT COUNT(*) AS c FROM visits v
           WHERE v.visit_date BETWEEN ? AND ?${site.sql.replace('w.', 'v.')}
-        `).get(sKey, eKey, ...site.params).c;
+        `).get(sKey, eKey, ...site.params)).c);
         visitsTrend.push({ weekStart: sKey, weekEnd: eKey, count: c });
       }
 
-      const recentOrders = db.prepare(`
+      const recentOrders = (await db.prepare(`
         SELECT w.id, w.wo_number, w.site_id, w.department, w.description, w.status, w.priority,
                w.created_at, w.due_date, w.contractor_id, c.name AS contractor_name
         FROM work_orders w LEFT JOIN contractors c ON c.id = w.contractor_id
         WHERE ${baseWhere}
         ORDER BY w.created_at DESC LIMIT 6
-      `).all(...site.params);
+      `).all(...site.params));
 
-      const recentVisits = db.prepare(`
+      const recentVisits = (await db.prepare(`
         SELECT v.id, v.visit_date, v.visit_time, v.status, v.work_done, v.contractor_id,
                c.name AS contractor_name, w.wo_number, w.id AS wo_id
         FROM visits v JOIN contractors c ON c.id = v.contractor_id
         LEFT JOIN work_orders w ON w.id = v.work_order_id
         WHERE 1=1${site.sql.replace('w.', 'v.')}
         ORDER BY v.visit_date DESC, v.id DESC LIMIT 5
-      `).all(...site.params);
+      `).all(...site.params));
 
-      const recentActivity = db.prepare(`
+      const recentActivity = (await db.prepare(`
         SELECT h.id, h.action, h.details, h.username, h.name, h.created_at,
                w.wo_number, w.id AS wo_id
         FROM wo_history h JOIN work_orders w ON w.id = h.work_order_id
         WHERE ${site.sql ? baseWhere : '1=1'}
         ORDER BY h.created_at DESC LIMIT 8
-      `).all(...site.params);
+      `).all(...site.params));
 
-      const expiringContracts = db.prepare(`
+      const expiringContracts = (await db.prepare(`
         SELECT c.id, c.number, c.title, c.end_date, c.value, c.status,
                ctr.id AS contractor_id, ctr.name AS contractor_name,
                CAST(julianday(c.end_date) - julianday(?) AS INTEGER) AS days_left
         FROM contracts c JOIN contractors ctr ON ctr.id = c.contractor_id
         WHERE c.status = 'active' AND c.end_date IS NOT NULL AND c.end_date >= ? AND c.end_date <= ?
         ORDER BY c.end_date ASC LIMIT 6
-      `).all(today, today, util.todayKey(config.CONTRACT_WARN_DAYS));
+      `).all(today, today, util.todayKey(config.CONTRACT_WARN_DAYS)));
 
       return {
         period,

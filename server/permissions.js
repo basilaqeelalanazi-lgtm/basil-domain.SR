@@ -21,7 +21,7 @@ const ACTIONS = {
     'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
     'visit.create', 'visit.edit', 'visit.delete',
     'contractor.manage', 'contract.manage',
-    'user.manage', 'activity.view', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import',
+    'user.manage', 'activity.view', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
   ]),
   editor: new Set([
     'wo.create', 'wo.edit', 'wo.status', 'wo.deliver', 'wo.note',

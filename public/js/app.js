@@ -11,6 +11,7 @@ import { render as contractorsView } from './views/contractors.js';
 import { render as contractorProfileView } from './views/contractor.js';
 import { render as contractsView } from './views/contracts.js';
 import { render as contractDetailView } from './views/contract.js';
+import { render as driveView } from './views/drive.js';
 import { render as reportsView } from './views/reports.js';
 import { render as activityView } from './views/activity.js';
 import { render as usersView } from './views/users.js';
@@ -40,6 +41,7 @@ const ROUTES = [
   { re: /^\/contractors\/(?<id>\d+)\/?$/, name: 'contractor-profile', nav: 'contractors', title: 'ملف المقاول', crumbs: 'مقاولو الباطن', view: contractorProfileView },
   { re: /^\/contracts\/?$/, name: 'contracts', nav: 'contracts', title: 'إدارة العقود', crumbs: 'العقود والارتباطات', view: contractsView },
   { re: /^\/contracts\/(?<id>\d+)\/?$/, name: 'contract-detail', nav: 'contracts', title: 'تفاصيل العقد', crumbs: 'إدارة العقود', view: contractDetailView },
+  { re: /^\/drive\/?$/, name: 'drive', nav: 'drive', title: 'ملفات المقاولين — Drive', crumbs: 'المقاولات', view: driveView },
   { re: /^\/reports\/?$/, name: 'reports', nav: 'reports', title: 'التقارير اليومية', crumbs: 'ملخص الحركة اليومية', view: reportsView },
   { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
   { re: /^\/users\/?$/, name: 'users', nav: 'users', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },

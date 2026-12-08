@@ -81,7 +81,7 @@ module.exports = (route) => {
     const key = `${ctx.ip}|${username.toLowerCase()}`;
     checkRateLimit(key);
 
-    const row = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
+    const row = (await db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username));
     const ok = row && row.active && auth.verifyPassword(password, row.password_hash);
     if (!ok) {
       noteFailure(key);
@@ -90,7 +90,7 @@ module.exports = (route) => {
     loginAttempts.delete(key);
 
     const remember = body.remember !== false;
-    const session = auth.createSession(row, {
+    const session = await auth.createSession(row, {
       ip: ctx.ip,
       userAgent: ctx.req.headers['user-agent'],
       remember,
@@ -99,17 +99,17 @@ module.exports = (route) => {
     ctx.res.setHeader('Set-Cookie', cookieValue(ctx.req, session.token,
       Math.floor((session.expiresAt - Date.now()) / 1000)));
 
-    const user = auth.publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(row.id));
-    audit(user, 'تسجيل دخول', 'user', user.id, null, ctx.ip);
+    const user = auth.publicUser((await db.prepare('SELECT * FROM users WHERE id = ?').get(row.id)));
+    await audit(user, 'تسجيل دخول', 'user', user.id, null, ctx.ip);
     return sessionPayload(user);
   });
 
   route('POST', '/api/auth/logout', {}, async (ctx) => {
     if (ctx.token) {
       const user = ctx.user;
-      auth.destroySession(ctx.token);
+      await auth.destroySession(ctx.token);
       ctx.res.setHeader('Set-Cookie', `${config.SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
-      audit(user, 'تسجيل خروج', 'user', user.id, null, ctx.ip);
+      await audit(user, 'تسجيل خروج', 'user', user.id, null, ctx.ip);
     }
     return { success: true };
   });
@@ -125,20 +125,20 @@ module.exports = (route) => {
     if (newPassword.length < 8) throw util.badRequest('كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف.');
     if (newPassword === oldPassword) throw util.badRequest('كلمة المرور الجديدة يجب أن تختلف عن القديمة.');
 
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id);
+    const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id));
     if (!auth.verifyPassword(oldPassword, row.password_hash)) {
       throw util.badRequest('كلمة المرور الحالية غير صحيحة.');
     }
 
     const now = Date.now();
-    db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?')
-      .run(auth.hashPassword(newPassword), now, row.id);
+    (await db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?')
+      .run(auth.hashPassword(newPassword), now, row.id));
 
     // إبطال بقية الجلسات مع الإبقاء على الجلسة الحالية
     const currentHash = util.sha256(ctx.token);
-    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(row.id, currentHash);
+    (await db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(row.id, currentHash));
 
-    audit(ctx.user, 'تغيير كلمة المرور', 'user', row.id, null, ctx.ip);
+    await audit(ctx.user, 'تغيير كلمة المرور', 'user', row.id, null, ctx.ip);
     return { success: true, message: 'تم تغيير كلمة المرور بنجاح.' };
   });
 };

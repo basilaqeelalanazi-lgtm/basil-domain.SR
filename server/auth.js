@@ -46,49 +46,49 @@ function publicUser(row) {
   };
 }
 
-function createSession(userRow, { ip, userAgent, remember }) {
+async function createSession(userRow, { ip, userAgent, remember }) {
   const raw = randomToken(32);
   const hash = sha256(raw);
   const now = Date.now();
   const ttl = remember ? config.SESSION_REMEMBER_MS : config.SESSION_TTL_MS;
-  db.prepare(`INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, ip, user_agent)
+  await db.prepare(`INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, ip, user_agent)
               VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(hash, userRow.id, now, now + ttl, now, ip || '', String(userAgent || '').slice(0, 300));
-  db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, userRow.id);
+  await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, userRow.id);
   sessionCache.delete(hash);
   return { token: raw, expiresAt: now + ttl };
 }
 
-function destroySession(rawToken) {
+async function destroySession(rawToken) {
   if (!rawToken) return;
   const hash = sha256(rawToken);
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(hash);
+  await db.prepare('DELETE FROM sessions WHERE id = ?').run(hash);
   sessionCache.delete(hash);
 }
 
-function touchSession(hash, expiresAt) {
+async function touchSession(hash, expiresAt) {
   const now = Date.now();
-  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(now, hash);
+  await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(now, hash);
   if (expiresAt - now < 24 * 3600 * 1000) {
     const extended = now + 7 * 24 * 3600 * 1000;
-    db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(extended, hash);
+    await db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(extended, hash);
   }
 }
 
-function getSession(rawToken) {
+async function getSession(rawToken) {
   if (!rawToken) return null;
   const hash = sha256(rawToken);
   const cached = sessionCache.get(hash);
   if (cached && cached.expiresAt > Date.now()) return cached.user;
 
-  const row = db.prepare(`
+  const row = await db.prepare(`
     SELECT s.id AS sid, s.expires_at, u.*
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > ?
   `).get(hash, Date.now());
 
   if (!row || !row.active) {
-    if (row) db.prepare('DELETE FROM sessions WHERE id = ?').run(hash);
+    if (row) await db.prepare('DELETE FROM sessions WHERE id = ?').run(hash);
     sessionCache.delete(hash);
     return null;
   }
@@ -101,12 +101,12 @@ function getSession(rawToken) {
   }, SESSION_CACHE_TTL).unref?.();
 
   // تحديث خفيف بحد أقصى مرة كل دقيقة
-  touchSession(hash, row.expires_at);
+  await touchSession(hash, row.expires_at);
   return user;
 }
 
-function invalidateUserSessions(userId) {
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+async function invalidateUserSessions(userId) {
+  await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
   sessionCache.clear();
 }
 

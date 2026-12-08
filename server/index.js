@@ -6,7 +6,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 
 const config = require('./config');
-const { db } = require('../db');
+const { db, init } = require('../db');
 const { seed } = require('../db/seed');
 const util = require('./util');
 const auth = require('./auth');
@@ -43,7 +43,7 @@ function matchRoute(method, pathname) {
 for (const mod of [
   './api/auth', './api/lookups', './api/dashboard', './api/workorders',
   './api/visits', './api/contractors', './api/contracts', './api/attachments',
-  './api/users', './api/activity', './api/reports', './api/legacy',
+  './api/users', './api/activity', './api/reports', './api/legacy', './api/drive',
 ]) {
   require(mod)(addRoute);
 }
@@ -201,7 +201,7 @@ async function handleApi(req, res, url) {
   const cookies = util.parseCookies(req.headers.cookie);
   const token = cookies[config.SESSION_COOKIE];
   ctx.token = token;
-  if (token) ctx.user = auth.getSession(token);
+  if (token) ctx.user = await auth.getSession(token);
 
   if (!route.opts.public && !ctx.user) {
     util.sendJson(res, 401, { error: { code: 'unauthorized', message: 'انتهت الجلسة. يرجى تسجيل الدخول.' } });
@@ -226,8 +226,10 @@ async function handleApi(req, res, url) {
     }
     if (err instanceof util.HttpError) {
       util.sendJson(res, err.status, { error: { code: err.code, message: err.message } });
-    } else if (err && err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    } else if (err && (err.code === 'SQLITE_CONSTRAINT_UNIQUE' || err.code === '23505')) {
       util.sendJson(res, 409, { error: { code: 'conflict', message: 'هذه القيمة مسجلة مسبقاً.' } });
+    } else if (err && err.code === 'drive_not_configured') {
+      util.sendJson(res, 400, { error: { code: 'drive_not_configured', message: err.message } });
     } else {
       console.error('[api]', req.method, url.pathname, err);
       util.sendJson(res, 500, { error: { code: 'server_error', message: 'حدث خطأ غير متوقع.' } });
@@ -265,8 +267,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-function start(port = config.PORT, host = config.HOST) {
-  seed();
+async function start(port = config.PORT, host = config.HOST) {
+  await init();
+  await seed();
   fs.mkdirSync(config.UPLOADS_DIR, { recursive: true });
   return new Promise((resolve) => {
     server.listen(port, host, () => {

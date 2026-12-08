@@ -23,12 +23,12 @@ module.exports = (route) => {
     }
     const whereSql = where.length ? where.join(' AND ') : '1=1';
 
-    const total = db.prepare(`SELECT COUNT(*) AS c FROM audit_log WHERE ${whereSql}`).get(...params).c;
-    const items = db.prepare(`
+    const total = ((await db.prepare(`SELECT COUNT(*) AS c FROM audit_log WHERE ${whereSql}`).get(...params)).c);
+    const items = (await db.prepare(`
       SELECT * FROM audit_log WHERE ${whereSql} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?
-    `).all(...params, size, (page - 1) * size);
+    `).all(...params, size, (page - 1) * size));
 
-    const users = db.prepare(`SELECT DISTINCT username FROM audit_log WHERE username IS NOT NULL ORDER BY username`).all().map((r) => r.username);
+    const users = ((await db.prepare(`SELECT DISTINCT username FROM audit_log WHERE username IS NOT NULL ORDER BY username`).all()).map((r) => r.username));
 
     return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), users };
   });

@@ -10,8 +10,8 @@ const { invalidateData } = require('../cache');
 
 const ROLE_KEYS = Object.values(perms.ROLES);
 
-function countActiveAdmins() {
-  return db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1`).get().c;
+async function countActiveAdmins() {
+  return ((await db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1`).get()).c);
 }
 
 function validateSites(value, role) {
@@ -25,11 +25,11 @@ function validateSites(value, role) {
 
 module.exports = (route) => {
   route('GET', '/api/users', { action: 'user.manage' }, async () => {
-    const items = db.prepare(`
+    const items = (await db.prepare(`
       SELECT id, username, name, position, role, active, allowed_sites, phone, email,
              must_change_password, created_at, last_login_at
       FROM users ORDER BY active DESC, name COLLATE NOCASE
-    `).all();
+    `).all());
     return { items };
   });
 
@@ -43,26 +43,26 @@ module.exports = (route) => {
     const role = util.oneOf(body.role, ROLE_KEYS, 'الدور');
     const password = String(body.password || '');
     if (password.length < 8) throw util.badRequest('كلمة المرور يجب ألا تقل عن 8 أحرف.');
-    if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username)) {
+    if ((await db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username))) {
       throw util.conflict('اسم المستخدم مستخدم مسبقاً.');
     }
     const now = Date.now();
-    const info = db.prepare(`
+    const info = (await db.prepare(`
       INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, phone, email,
         must_change_password, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
       role, body.active === false ? 0 : 1, validateSites(body.allowedSites, role),
-      util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now);
+      util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now));
 
-    audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
+    await audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
     invalidateData();
     return { id: Number(info.lastInsertRowid), message: 'تم إضافة المستخدم.' };
   });
 
   route('PATCH', '/api/users/:id', { action: 'user.manage' }, async (ctx) => {
     const id = util.toInt(ctx.params.id);
-    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    const existing = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     if (!existing) throw util.notFound('المستخدم غير موجود.');
 
     const body = await ctx.json();
@@ -75,7 +75,7 @@ module.exports = (route) => {
 
     if (id === ctx.user.id && !active) throw util.badRequest('لا يمكنك تعطيل حسابك الحالي.');
     if (existing.role === 'admin' && (role !== 'admin' || !active)) {
-      if (countActiveAdmins() <= 1) throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
+      if (await countActiveAdmins() <= 1) throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
     }
 
     let passwordHash = existing.password_hash;
@@ -87,31 +87,31 @@ module.exports = (route) => {
       mustChange = 1;
     }
 
-    db.prepare(`
+    (await db.prepare(`
       UPDATE users SET name = ?, position = ?, role = ?, active = ?, allowed_sites = ?, phone = ?, email = ?,
         password_hash = ?, must_change_password = ?, updated_at = ? WHERE id = ?
     `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
       role, active, allowedSites,
       body.phone !== undefined ? util.optStr(body.phone, 50) : existing.phone,
       body.email !== undefined ? util.optStr(body.email, 150) : existing.email,
-      passwordHash, mustChange, Date.now(), id);
+      passwordHash, mustChange, Date.now(), id));
 
-    if (!active || body.password !== undefined) auth.invalidateUserSessions(id);
-    audit(ctx.user, 'تعديل مستخدم', 'user', id, `${existing.username}${body.password ? ' (إعادة تعيين كلمة المرور)' : ''}`, ctx.ip);
+    if (!active || body.password !== undefined) await auth.invalidateUserSessions(id);
+    await audit(ctx.user, 'تعديل مستخدم', 'user', id, `${existing.username}${body.password ? ' (إعادة تعيين كلمة المرور)' : ''}`, ctx.ip);
     return { success: true, message: 'تم تحديث بيانات المستخدم.' };
   });
 
   route('DELETE', '/api/users/:id', { action: 'user.manage' }, async (ctx) => {
     const id = util.toInt(ctx.params.id);
     if (id === ctx.user.id) throw util.badRequest('لا يمكنك حذف حسابك الحالي.');
-    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    const existing = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     if (!existing) throw util.notFound('المستخدم غير موجود.');
-    if (existing.role === 'admin' && existing.active && countActiveAdmins() <= 1) {
+    if (existing.role === 'admin' && existing.active && await countActiveAdmins() <= 1) {
       throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
     }
-    db.prepare('UPDATE users SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
-    auth.invalidateUserSessions(id);
-    audit(ctx.user, 'تعطيل مستخدم', 'user', id, existing.username, ctx.ip);
+    (await db.prepare('UPDATE users SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id));
+    await auth.invalidateUserSessions(id);
+    await audit(ctx.user, 'تعطيل مستخدم', 'user', id, existing.username, ctx.ip);
     return { success: true, message: 'تم تعطيل المستخدم.' };
   });
 };

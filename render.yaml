@@ -1,10 +1,10 @@
-# Render Blueprint — نشر دائم مع قرص تخزين لقاعدة SQLite والمرفقات
-# ملاحظة: القرص الدائم يتطلب خطة Starter على الأقل.
+# Render Blueprint — خطة Free (بلا بطاقة ائتمانية)
+# قاعدة البيانات: Supabase PostgreSQL مجاناً. الملفات: Google Drive + مرفقات داخل قاعدة البيانات.
 services:
   - type: web
     name: sraco-maintenance
     runtime: node
-    plan: starter
+    plan: free
     region: frankfurt
     buildCommand: npm install --omit=dev
     startCommand: node server/index.js
@@ -17,14 +17,16 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: DATA_DIR
-        value: /var/data
       - key: TRUST_PROXY
         value: "1"
-      # كلمة مرور المدير الأولية — تُطلب أثناء إنشاء Blueprint
+      # اتصال Supabase (Project Settings → Database → Connection string → URI)
+      - key: DATABASE_URL
+        sync: false
+      # كلمة مرور المدير الأولية (تُستخدم فقط عند إنشاء قاعدة فارغة)
       - key: ADMIN_PASSWORD
         sync: false
-    disk:
-      name: sraco-data
-      mountPath: /var/data
-      sizeGB: 1
+      # تكامل Google Drive (قسم ثانٍ في التقرير)
+      - key: GOOGLE_SA_JSON
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        sync: false

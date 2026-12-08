@@ -33,26 +33,26 @@ const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
 };
 
-function loadEntity(type, id, user) {
+async function loadEntity(type, id, user) {
   if (type === 'work_order') {
-    const row = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id));
+    const row = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id)));
     if (!row) throw util.notFound('أمر العمل غير موجود.');
     if (!perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية على هذا الملف.');
     return row;
   }
   if (type === 'visit') {
-    const row = db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id));
+    const row = (await db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id)));
     if (!row) throw util.notFound('الزيارة غير موجودة.');
     if (row.site_id && !perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية على هذا الملف.');
     return row;
   }
   if (type === 'contract') {
-    const row = db.prepare('SELECT * FROM contracts WHERE id = ?').get(util.toInt(id));
+    const row = (await db.prepare('SELECT * FROM contracts WHERE id = ?').get(util.toInt(id)));
     if (!row) throw util.notFound('العقد غير موجود.');
     return row;
   }
   if (type === 'contractor') {
-    const row = db.prepare('SELECT * FROM contractors WHERE id = ?').get(util.toInt(id));
+    const row = (await db.prepare('SELECT * FROM contractors WHERE id = ?').get(util.toInt(id)));
     if (!row) throw util.notFound('المقاول غير موجود.');
     return row;
   }
@@ -81,7 +81,7 @@ module.exports = (route) => {
     if (!entityId) throw util.badRequest('معرّف السجل مطلوب.');
     if (!files.length) throw util.badRequest('لم يتم اختيار أي ملف.');
 
-    const entity = loadEntity(type, entityId, ctx.user);
+    const entity = await loadEntity(type, entityId, ctx.user);
     assertCanUpload(ctx.user, type, entity);
 
     const created = [];
@@ -96,13 +96,12 @@ module.exports = (route) => {
       }
       const ext = EXT_BY_MIME[file.mime] || path.extname(file.filename).toLowerCase().slice(0, 10);
       const storedName = crypto.randomBytes(18).toString('hex') + ext;
-      fs.writeFileSync(path.join(config.UPLOADS_DIR, storedName), file.data);
 
       const original = path.basename(file.filename).slice(0, 255) || 'ملف';
-      const info = db.prepare(`
-        INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(type, entityId, original, storedName, file.mime, file.data.length, ctx.user.username, now);
+      const info = (await db.prepare(`
+        INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(type, entityId, original, storedName, file.mime, file.data.length, ctx.user.username, now, file.data));
 
       created.push({
         id: Number(info.lastInsertRowid),
@@ -117,45 +116,49 @@ module.exports = (route) => {
     }
 
     if (!created.length) throw util.badRequest('الملفات المرفوعة فارغة.');
-    audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، '), ctx.ip);
+    await audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، '), ctx.ip);
     return { attachments: created, message: `تم رفع ${created.length} ملف بنجاح.` };
   });
 
   route('GET', '/api/attachments/:id', {}, async (ctx) => {
-    const row = db.prepare('SELECT * FROM attachments WHERE id = ?').get(util.toInt(ctx.params.id));
+    const row = (await db.prepare('SELECT * FROM attachments WHERE id = ?').get(util.toInt(ctx.params.id)));
     if (!row) throw util.notFound('الملف غير موجود.');
-    loadEntity(row.entity_type, row.entity_id, ctx.user);
+    await loadEntity(row.entity_type, row.entity_id, ctx.user);
 
-    const filePath = path.join(config.UPLOADS_DIR, row.stored_name);
-    if (!fs.existsSync(filePath)) throw util.notFound('الملف غير موجود على الخادم.');
+    // الملفات الجديدة مخزّنة في قاعدة البيانات؛ القديمة على القرص المحلي.
+    let buf = row.data ? Buffer.from(row.data) : null;
+    if (!buf) {
+      const filePath = path.join(config.UPLOADS_DIR, row.stored_name);
+      if (!fs.existsSync(filePath)) throw util.notFound('الملف غير موجود على الخادم.');
+      buf = fs.readFileSync(filePath);
+    }
 
     const inline = ctx.query.inline === '1' && row.mime.startsWith('image/');
-    const stat = fs.statSync(filePath);
     const encoded = encodeURIComponent(row.original_name);
     ctx.res.writeHead(200, {
       'Content-Type': row.mime,
-      'Content-Length': stat.size,
+      'Content-Length': buf.length,
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`,
       'Cache-Control': 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; img-src 'self'; sandbox",
     });
-    fs.createReadStream(filePath).pipe(ctx.res);
+    ctx.res.end(buf);
   });
 
   route('DELETE', '/api/attachments/:id', { action: 'attach.delete' }, async (ctx) => {
-    const row = db.prepare('SELECT * FROM attachments WHERE id = ?').get(util.toInt(ctx.params.id));
+    const row = (await db.prepare('SELECT * FROM attachments WHERE id = ?').get(util.toInt(ctx.params.id)));
     if (!row) throw util.notFound('الملف غير موجود.');
-    loadEntity(row.entity_type, row.entity_id, ctx.user);
+    await loadEntity(row.entity_type, row.entity_id, ctx.user);
 
     const isAdmin = ctx.user.role === perms.ROLES.ADMIN;
     if (!isAdmin && row.uploaded_by !== ctx.user.username) {
       throw util.forbidden('يمكنك حذف الملفات التي رفعتها فقط.');
     }
 
-    db.prepare('DELETE FROM attachments WHERE id = ?').run(row.id);
+    (await db.prepare('DELETE FROM attachments WHERE id = ?').run(row.id));
     try { fs.unlinkSync(path.join(config.UPLOADS_DIR, row.stored_name)); } catch (_) { /* ignore */ }
-    audit(ctx.user, 'حذف مرفق', row.entity_type, row.entity_id, row.original_name, ctx.ip);
+    await audit(ctx.user, 'حذف مرفق', row.entity_type, row.entity_id, row.original_name, ctx.ip);
     return { success: true, message: 'تم حذف الملف.' };
   });
 };

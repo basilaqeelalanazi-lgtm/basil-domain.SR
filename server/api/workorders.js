@@ -26,10 +26,10 @@ const FIELD_LABELS = {
 };
 
 let ftsSupported = null;
-function ftsAvailable(ftsQuery) {
+async function ftsAvailable(ftsQuery) {
   if (ftsSupported === null) {
     try {
-      db.prepare('SELECT rowid FROM work_orders_fts WHERE work_orders_fts MATCH ? LIMIT 1').get('test*');
+      (await db.prepare('SELECT rowid FROM work_orders_fts WHERE work_orders_fts MATCH ? LIMIT 1').get('test*'));
       ftsSupported = true;
     } catch (_) {
       ftsSupported = false;
@@ -37,7 +37,7 @@ function ftsAvailable(ftsQuery) {
   }
   if (!ftsSupported) return false;
   try {
-    db.prepare('SELECT rowid FROM work_orders_fts WHERE work_orders_fts MATCH ? LIMIT 1').get(ftsQuery);
+    (await db.prepare('SELECT rowid FROM work_orders_fts WHERE work_orders_fts MATCH ? LIMIT 1').get(ftsQuery));
     return true;
   } catch (_) {
     return false;
@@ -51,14 +51,14 @@ function siteClause(user, alias = 'w') {
   return { sql: ` AND ${alias}.site_id IN (${sites.map(() => '?').join(',')})`, params: sites };
 }
 
-function getWo(id, user) {
-  const row = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id));
+async function getWo(id, user) {
+  const row = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id)));
   if (!row) throw util.notFound('أمر العمل غير موجود.');
   if (!perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية الوصول لهذا الموقع.');
   return row;
 }
 
-function buildStatusCounts(user, filters) {
+async function buildStatusCounts(user, filters) {
   const where = ['w.archived = 0'];
   const params = [];
   const site = siteClause(user);
@@ -70,7 +70,7 @@ function buildStatusCounts(user, filters) {
   if (filters.fromMs) { where.push('w.created_at >= ?'); params.push(filters.fromMs); }
   if (filters.toMs) { where.push('w.created_at <= ?'); params.push(filters.toMs); }
 
-  const rows = db.prepare(`SELECT w.status, COUNT(*) AS c FROM work_orders w WHERE ${where.join(' AND ')} GROUP BY w.status`).all(...params);
+  const rows = (await db.prepare(`SELECT w.status, COUNT(*) AS c FROM work_orders w WHERE ${where.join(' AND ')} GROUP BY w.status`).all(...params));
   const counts = Object.fromEntries(constants.STATUS_KEYS.map((k) => [k, 0]));
   let total = 0;
   let closed = 0;
@@ -82,7 +82,7 @@ function buildStatusCounts(user, filters) {
   return { ...counts, total, active: total - closed, closedTotal: closed };
 }
 
-function buildListWhere(user, q) {
+async function buildListWhere(user, q) {
   const where = [];
   const params = [];
 
@@ -122,7 +122,7 @@ function buildListWhere(user, q) {
     const like = util.safeLike(text);
     const tokens = text.split(/\s+/).filter(Boolean).slice(0, 6);
     const ftsQuery = tokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' AND ');
-    if (ftsAvailable(ftsQuery)) {
+    if (await ftsAvailable(ftsQuery)) {
       const parts = [`w.id IN (SELECT rowid FROM work_orders_fts WHERE work_orders_fts MATCH ?)`];
       params.push(ftsQuery);
       if (/^\d+$/.test(text)) {
@@ -176,22 +176,22 @@ function decorate(row) {
   return { ...row, is_overdue: row.status !== 'closed' && !row.archived && late ? 1 : 0 };
 }
 
-function writeHistory(woId, user, action, details, changes) {
-  db.prepare(`INSERT INTO wo_history (work_order_id, action, details, changes, username, name, created_at)
+async function writeHistory(woId, user, action, details, changes) {
+  (await db.prepare(`INSERT INTO wo_history (work_order_id, action, details, changes, username, name, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(woId, action, details || null, changes ? JSON.stringify(changes) : null,
-      user.username, user.name, Date.now());
+      user.username, user.name, Date.now()));
 }
 
-function validateRefs(contractorId, contractId) {
+async function validateRefs(contractorId, contractId) {
   let contractor = null;
   let contract = null;
   if (contractorId) {
-    contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(util.toInt(contractorId));
+    contractor = (await db.prepare('SELECT * FROM contractors WHERE id = ?').get(util.toInt(contractorId)));
     if (!contractor) throw util.badRequest('المقاول المحدد غير موجود.');
   }
   if (contractId) {
-    contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(util.toInt(contractId));
+    contract = (await db.prepare('SELECT * FROM contracts WHERE id = ?').get(util.toInt(contractId)));
     if (!contract) throw util.badRequest('العقد المحدد غير موجود.');
     if (contractor && contract.contractor_id !== contractor.id) {
       throw util.badRequest('العقد لا ينتمي للمقاول المحدد.');
@@ -201,7 +201,7 @@ function validateRefs(contractorId, contractId) {
   return { contractor, contract };
 }
 
-function applyStatus(wo, status, user) {
+async function applyStatus(wo, status, user) {
   if (!constants.STATUS_KEYS.includes(status)) throw util.badRequest('حالة أمر العمل غير صحيحة.');
   if (user.role === perms.ROLES.EYE_FOLLOW_UP || user.role === perms.ROLES.DHAHRAN_FOLLOW_UP) {
     if (wo.status === 'waiting_parts' || wo.status === 'waiting_contractor') {
@@ -215,12 +215,12 @@ function applyStatus(wo, status, user) {
 
   const now = Date.now();
   const closedAt = status === 'closed' ? (wo.closed_at || now) : null;
-  db.prepare('UPDATE work_orders SET status = ?, closed_at = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-    .run(status, closedAt, now, user.username, wo.id);
+  (await db.prepare('UPDATE work_orders SET status = ?, closed_at = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+    .run(status, closedAt, now, user.username, wo.id));
 
   const statusAr = constants.STATUSES.find((s) => s.key === status)?.ar || status;
-  writeHistory(wo.id, user, 'status', `تغيير الحالة إلى «${statusAr}»`, [{ field: 'status', from: wo.status, to: status }]);
-  audit(user, 'تغيير حالة أمر عمل', 'work_order', wo.id, `${wo.wo_number}: ${wo.status} → ${status}`);
+  await writeHistory(wo.id, user, 'status', `تغيير الحالة إلى «${statusAr}»`, [{ field: 'status', from: wo.status, to: status }]);
+  await audit(user, 'تغيير حالة أمر عمل', 'work_order', wo.id, `${wo.wo_number}: ${wo.status} → ${status}`);
   return true;
 }
 
@@ -239,27 +239,27 @@ module.exports = (route) => {
       toMs: util.isDateStr(q.to) ? Date.parse(q.to + 'T23:59:59+03:00') : null,
     };
 
-    const where = buildListWhere(user, q);
-    const total = db.prepare(`
+    const where = await buildListWhere(user, q);
+    const total = ((await db.prepare(`
       SELECT COUNT(*) AS c FROM work_orders w
       LEFT JOIN contractors c ON c.id = w.contractor_id
       WHERE ${where.sql}
-    `).get(...where.params).c;
+    `).get(...where.params)).c);
 
-    const rows = db.prepare(`
+    const rows = ((await db.prepare(`
       ${SELECT_ROW} WHERE ${where.sql}
       ORDER BY ${orderClause(q.sort)}
       LIMIT ? OFFSET ?
-    `).all(...where.params, size, (page - 1) * size).map(decorate);
+    `).all(...where.params, size, (page - 1) * size)).map(decorate));
 
     const scopeKey = `${user.role}:${(user.allowedSites || []).join(',')}`;
     const countsKey = `counts:${scopeKey}:${JSON.stringify(filters)}`;
-    const statusCounts = cache.wrap(countsKey, 15 * 1000, () => buildStatusCounts(user, filters));
+    const statusCounts = await cache.wrap(countsKey, 15 * 1000, () => buildStatusCounts(user, filters));
 
     const archSite = siteClause(user);
-    const archivedCount = cache.wrap(`counts:arch:${scopeKey}`, 30 * 1000, () =>
-      db.prepare(`SELECT COUNT(*) AS c FROM work_orders w WHERE w.archived = 1${archSite.sql}`)
-        .get(...archSite.params).c);
+    const archivedCount = await cache.wrap(`counts:arch:${scopeKey}`, 30 * 1000, async () =>
+      (await db.prepare(`SELECT COUNT(*) AS c FROM work_orders w WHERE w.archived = 1${archSite.sql}`)
+        .get(...archSite.params)).c);
 
     return {
       items: rows,
@@ -276,20 +276,20 @@ module.exports = (route) => {
   route('GET', '/api/work-orders/next-number', {}, async (ctx) => {
     const site = ctx.query.site || (ctx.user.allowedSites[0] || 'Eye');
     if (!perms.canSite(ctx.user, site)) throw util.forbidden();
-    const row = db.prepare(`
+    const row = (await db.prepare(`
       SELECT MAX(CAST(wo_number AS INTEGER)) AS m FROM work_orders
       WHERE site_id = ? AND wo_number GLOB '[0-9]*'
-    `).get(site);
+    `).get(site));
     const next = (row && row.m) ? row.m + 1 : 1001;
     return { next: String(next) };
   });
 
   route('GET', '/api/work-orders/export', { action: 'export' }, async (ctx) => {
     const q = ctx.query;
-    const where = buildListWhere(ctx.user, { ...q, status: q.status || 'all', archived: q.archived || '0' });
-    const rows = db.prepare(`
+    const where = await buildListWhere(ctx.user, { ...q, status: q.status || 'all', archived: q.archived || '0' });
+    const rows = (await db.prepare(`
       ${SELECT_ROW} WHERE ${where.sql} ORDER BY ${orderClause(q.sort)} LIMIT 20000
-    `).all(...where.params);
+    `).all(...where.params));
 
     const headers = ['رقم أمر العمل', 'الموقع', 'القسم', 'الموقع/التحويلة', 'المكتب/الوحدة', 'وصف المشكلة',
       'الحالة', 'الأولوية', 'المقاول', 'العقد', 'تاريخ الإنشاء', 'تاريخ الاستحقاق', 'تاريخ الإغلاق'];
@@ -309,46 +309,46 @@ module.exports = (route) => {
       'Cache-Control': 'no-store',
     });
     ctx.res.end(csv);
-    audit(ctx.user, 'تصدير أوامر العمل', 'work_order', null, `${rows.length} سجل`, ctx.ip);
+    await audit(ctx.user, 'تصدير أوامر العمل', 'work_order', null, `${rows.length} سجل`, ctx.ip);
   });
 
   route('GET', '/api/work-orders/:id', {}, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
-    const detail = decorate(db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id));
+    const wo = await getWo(ctx.params.id, ctx.user);
+    const detail = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id)));
 
-    const history = db.prepare(`
+    const history = (await db.prepare(`
       SELECT * FROM wo_history WHERE work_order_id = ? ORDER BY created_at DESC, id DESC LIMIT 200
-    `).all(wo.id);
+    `).all(wo.id));
 
-    const notes = db.prepare(`
+    const notes = (await db.prepare(`
       SELECT * FROM notes WHERE work_order_id = ? ORDER BY created_at DESC, id DESC LIMIT 200
-    `).all(wo.id);
+    `).all(wo.id));
 
-    const attachments = db.prepare(`
+    const attachments = (await db.prepare(`
       SELECT id, original_name, mime, size, uploaded_by, created_at FROM attachments
       WHERE entity_type = 'work_order' AND entity_id = ?
       ORDER BY created_at DESC
-    `).all(wo.id);
+    `).all(wo.id));
 
-    const visits = db.prepare(`
+    const visits = (await db.prepare(`
       SELECT v.*, c.name AS contractor_name
       FROM visits v JOIN contractors c ON c.id = v.contractor_id
       WHERE v.work_order_id = ? ORDER BY v.visit_date DESC, v.id DESC
-    `).all(wo.id);
+    `).all(wo.id));
 
     let contractor = null;
     let contract = null;
     let relatedOrders = [];
     if (wo.contractor_id) {
-      contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(wo.contractor_id);
-      relatedOrders = db.prepare(`
+      contractor = (await db.prepare('SELECT * FROM contractors WHERE id = ?').get(wo.contractor_id));
+      relatedOrders = (await db.prepare(`
         SELECT id, wo_number, status, site_id, created_at FROM work_orders
         WHERE contractor_id = ? AND id <> ? AND archived = 0
         ORDER BY created_at DESC LIMIT 5
-      `).all(wo.contractor_id, wo.id);
+      `).all(wo.contractor_id, wo.id));
     }
     if (wo.contract_id) {
-      contract = db.prepare('SELECT c.*, ctr.name AS contractor_name FROM contracts c JOIN contractors ctr ON ctr.id = c.contractor_id WHERE c.id = ?').get(wo.contract_id);
+      contract = (await db.prepare('SELECT c.*, ctr.name AS contractor_name FROM contracts c JOIN contractors ctr ON ctr.id = c.contractor_id WHERE c.id = ?').get(wo.contract_id));
     }
 
     return {
@@ -384,17 +384,17 @@ module.exports = (route) => {
 
     const contractorId = body.contractorId ? util.toInt(body.contractorId) : null;
     const contractId = body.contractId ? util.toInt(body.contractId) : null;
-    const { contractor, contract } = validateRefs(contractorId, contractId);
+    const { contractor, contract } = await validateRefs(contractorId, contractId);
 
     const dueDate = body.dueDate ? (util.isDateStr(body.dueDate) ? body.dueDate : null) : null;
     const now = Date.now();
     const closedAt = status === 'closed' ? now : null;
 
-    const id = tx(() => {
-      const exists = db.prepare('SELECT id FROM work_orders WHERE wo_number = ? AND site_id = ?').get(number, site);
+    const id = await tx(async () => {
+      const exists = (await db.prepare('SELECT id FROM work_orders WHERE wo_number = ? AND site_id = ?').get(number, site));
       if (exists) throw util.conflict(`رقم أمر العمل «${number}» مستخدم مسبقاً في هذا الموقع.`);
 
-      const info = db.prepare(`
+      const info = (await db.prepare(`
         INSERT INTO work_orders (wo_number, site_id, department, location, office, description, description_en,
           status, priority, contractor_id, contract_id, due_date, created_at, updated_at, closed_at, created_by, updated_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -403,20 +403,20 @@ module.exports = (route) => {
         description, util.optStr(body.descriptionEn, 5000), status, priority,
         contractor ? contractor.id : null, contract ? contract.id : null, dueDate, now, now, closedAt,
         user.username, user.username,
-      );
+      ));
       const newId = Number(info.lastInsertRowid);
-      writeHistory(newId, user, 'created', `إنشاء أمر العمل رقم ${number}`, null);
-      audit(user, 'إضافة أمر عمل', 'work_order', newId, `${number} — ${department}`);
+      await writeHistory(newId, user, 'created', `إنشاء أمر العمل رقم ${number}`, null);
+      await audit(user, 'إضافة أمر عمل', 'work_order', newId, `${number} — ${department}`);
       return newId;
     });
 
     invalidateData();
-    const row = decorate(db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(id));
+    const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(id)));
     return { order: row, message: `تم إضافة أمر العمل رقم ${number} بنجاح.` };
   });
 
   route('PATCH', '/api/work-orders/:id', { action: 'wo.edit' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
+    const wo = await getWo(ctx.params.id, ctx.user);
     if (!perms.canSite(ctx.user, wo.site_id)) throw util.forbidden();
     const body = await ctx.json();
     const user = ctx.user;
@@ -460,15 +460,15 @@ module.exports = (route) => {
       else if (body.contractId !== undefined) contractId = util.toInt(body.contractId);
       else contractId = wo.contract_id;
 
-      const refs = validateRefs(contractorId, contractId);
+      const refs = await validateRefs(contractorId, contractId);
       set('contractor_id', refs.contractor ? refs.contractor.id : null);
       set('contract_id', refs.contract ? refs.contract.id : null);
     }
 
     if (body.status !== undefined && body.status !== wo.status) {
       if (!perms.can(user, 'wo.status')) throw util.forbidden('ليست لديك صلاحية تغيير الحالة.');
-      applyStatus(wo, body.status, user);
-      const fresh = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(wo.id);
+      await applyStatus(wo, body.status, user);
+      const fresh = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(wo.id));
       Object.assign(wo, fresh);
     }
 
@@ -476,14 +476,14 @@ module.exports = (route) => {
       if (updates.wo_number || updates.site_id) {
         const number = updates.wo_number || wo.wo_number;
         const site = updates.site_id || wo.site_id;
-        const dup = db.prepare('SELECT id FROM work_orders WHERE wo_number = ? AND site_id = ? AND id <> ?').get(number, site, wo.id);
+        const dup = (await db.prepare('SELECT id FROM work_orders WHERE wo_number = ? AND site_id = ? AND id <> ?').get(number, site, wo.id));
         if (dup) throw util.conflict(`رقم أمر العمل «${number}» مستخدم مسبقاً في هذا الموقع.`);
       }
 
       const fields = Object.keys(updates);
       const setSql = fields.map((f) => `${f} = ?`).join(', ');
-      db.prepare(`UPDATE work_orders SET ${setSql}, updated_at = ?, updated_by = ? WHERE id = ?`)
-        .run(...fields.map((f) => updates[f]), Date.now(), user.username, wo.id);
+      (await db.prepare(`UPDATE work_orders SET ${setSql}, updated_at = ?, updated_by = ? WHERE id = ?`)
+        .run(...fields.map((f) => updates[f]), Date.now(), user.username, wo.id));
 
       for (const f of fields) {
         if (String(wo[f] ?? '') !== String(updates[f] ?? '')) {
@@ -493,73 +493,73 @@ module.exports = (route) => {
       if (changes.length) {
         const summary = changes.filter((c) => c.field !== 'status')
           .map((c) => FIELD_LABELS[c.field] || c.field).join('، ');
-        writeHistory(wo.id, user, 'updated', summary ? `تحديث: ${summary}` : 'تحديث بيانات الأمر', changes);
+        await writeHistory(wo.id, user, 'updated', summary ? `تحديث: ${summary}` : 'تحديث بيانات الأمر', changes);
       }
-      audit(user, 'تعديل أمر عمل', 'work_order', wo.id, `${wo.wo_number}`);
+      await audit(user, 'تعديل أمر عمل', 'work_order', wo.id, `${wo.wo_number}`);
       invalidateData();
     }
 
-    const row = decorate(db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id));
+    const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id)));
     return { order: row, message: 'تم حفظ التعديلات.' };
   });
 
   route('POST', '/api/work-orders/:id/status', { action: 'wo.status' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
+    const wo = await getWo(ctx.params.id, ctx.user);
     const body = await ctx.json();
-    const changed = applyStatus(wo, body.status, ctx.user);
+    const changed = await applyStatus(wo, body.status, ctx.user);
     if (changed) invalidateData();
     return { success: true, changed, message: changed ? 'تم تحديث الحالة.' : 'الحالة لم تتغير.' };
   });
 
   route('POST', '/api/work-orders/:id/deliver', { action: 'wo.deliver' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
+    const wo = await getWo(ctx.params.id, ctx.user);
     if (wo.status === 'closed') throw util.badRequest('أمر العمل مغلق. أعد فتحه أولاً إن كان الإغلاق غير صحيح.');
     const body = await ctx.json();
     const deliveredTo = util.requireStr(body.deliveredTo, 'الشخص المستلم', 120);
     const now = Date.now();
 
-    db.prepare(`UPDATE work_orders SET delivered_at = ?, delivered_to = ?, delivered_by = ?, status = CASE WHEN status = 'open' THEN 'in_progress' ELSE status END, updated_at = ?, updated_by = ? WHERE id = ?`)
-      .run(now, deliveredTo, ctx.user.name, now, ctx.user.username, wo.id);
-    writeHistory(wo.id, ctx.user, 'delivered', `تم التسليم إلى ${deliveredTo}`, null);
-    audit(ctx.user, 'تسليم أمر عمل', 'work_order', wo.id, `${wo.wo_number} → ${deliveredTo}`, ctx.ip);
+    (await db.prepare(`UPDATE work_orders SET delivered_at = ?, delivered_to = ?, delivered_by = ?, status = CASE WHEN status = 'open' THEN 'in_progress' ELSE status END, updated_at = ?, updated_by = ? WHERE id = ?`)
+      .run(now, deliveredTo, ctx.user.name, now, ctx.user.username, wo.id));
+    await writeHistory(wo.id, ctx.user, 'delivered', `تم التسليم إلى ${deliveredTo}`, null);
+    await audit(ctx.user, 'تسليم أمر عمل', 'work_order', wo.id, `${wo.wo_number} → ${deliveredTo}`, ctx.ip);
     invalidateData();
     return { success: true, message: `تم تسليم أمر العمل رقم ${wo.wo_number}.` };
   });
 
   route('POST', '/api/work-orders/:id/archive', { action: 'wo.archive' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
+    const wo = await getWo(ctx.params.id, ctx.user);
     const body = await ctx.json();
     const archived = body.archived !== false;
-    db.prepare('UPDATE work_orders SET archived = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-      .run(archived ? 1 : 0, Date.now(), ctx.user.username, wo.id);
-    writeHistory(wo.id, ctx.user, archived ? 'archived' : 'restored', archived ? 'أرشفة الأمر' : 'استعادة الأمر', null);
-    audit(ctx.user, archived ? 'أرشفة أمر عمل' : 'استعادة أمر عمل', 'work_order', wo.id, wo.wo_number, ctx.ip);
+    (await db.prepare('UPDATE work_orders SET archived = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+      .run(archived ? 1 : 0, Date.now(), ctx.user.username, wo.id));
+    await writeHistory(wo.id, ctx.user, archived ? 'archived' : 'restored', archived ? 'أرشفة الأمر' : 'استعادة الأمر', null);
+    await audit(ctx.user, archived ? 'أرشفة أمر عمل' : 'استعادة أمر عمل', 'work_order', wo.id, wo.wo_number, ctx.ip);
     invalidateData();
     return { success: true, message: archived ? 'تم أرشفة أمر العمل.' : 'تمت استعادة أمر العمل.' };
   });
 
   route('DELETE', '/api/work-orders/:id', { action: 'wo.delete' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
-    const attachments = db.prepare(`SELECT stored_name FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).all(wo.id);
-    db.prepare('DELETE FROM work_orders WHERE id = ?').run(wo.id);
+    const wo = await getWo(ctx.params.id, ctx.user);
+    const attachments = (await db.prepare(`SELECT stored_name FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).all(wo.id));
+    (await db.prepare('DELETE FROM work_orders WHERE id = ?').run(wo.id));
     for (const a of attachments) {
       try { fs.unlinkSync(path.join(config.UPLOADS_DIR, a.stored_name)); } catch (_) { /* ignore */ }
     }
-    audit(ctx.user, 'حذف أمر عمل', 'work_order', wo.id, `${wo.wo_number} — ${wo.description || ''}`, ctx.ip);
+    await audit(ctx.user, 'حذف أمر عمل', 'work_order', wo.id, `${wo.wo_number} — ${wo.description || ''}`, ctx.ip);
     invalidateData();
     return { success: true, message: `تم حذف أمر العمل رقم ${wo.wo_number}.` };
   });
 
   route('POST', '/api/work-orders/:id/notes', { action: 'wo.note' }, async (ctx) => {
-    const wo = getWo(ctx.params.id, ctx.user);
+    const wo = await getWo(ctx.params.id, ctx.user);
     const body = await ctx.json();
     const text = util.requireStr(body.text, 'نص الملاحظة', 3000);
     const now = Date.now();
-    const info = db.prepare('INSERT INTO notes (work_order_id, text, username, name, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(wo.id, text, ctx.user.username, ctx.user.name, now);
-    db.prepare('UPDATE work_orders SET updated_at = ? WHERE id = ?').run(now, wo.id);
-    writeHistory(wo.id, ctx.user, 'note', 'إضافة ملاحظة', null);
-    audit(ctx.user, 'إضافة ملاحظة', 'work_order', wo.id, wo.wo_number, ctx.ip);
+    const info = (await db.prepare('INSERT INTO notes (work_order_id, text, username, name, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(wo.id, text, ctx.user.username, ctx.user.name, now));
+    (await db.prepare('UPDATE work_orders SET updated_at = ? WHERE id = ?').run(now, wo.id));
+    await writeHistory(wo.id, ctx.user, 'note', 'إضافة ملاحظة', null);
+    await audit(ctx.user, 'إضافة ملاحظة', 'work_order', wo.id, wo.wo_number, ctx.ip);
     return {
       success: true,
       note: { id: Number(info.lastInsertRowid), work_order_id: wo.id, text, username: ctx.user.username, name: ctx.user.name, created_at: now },

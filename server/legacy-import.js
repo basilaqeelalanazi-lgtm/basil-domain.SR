@@ -143,7 +143,7 @@ function detectType(header) {
   return 'orders';
 }
 
-function importOrders({ header, body, site, dryRun }) {
+async function importOrders({ header, body, site, dryRun }) {
   const cDate = findCol(header, (h) => /timestamp|تاريخ/.test(h));
   const cDescEn = findCol(header, (h) => /english|إنجليزي|انجليزي|column\s*8/.test(h));
   const cDesc = findCol(header, (h) => /problem description|وصف المشكلة|المشكلة/.test(h));
@@ -169,11 +169,11 @@ function importOrders({ header, body, site, dryRun }) {
   let skipped = 0;
   const now = Date.now();
 
-  const run = () => {
-    body.forEach((r, i) => {
+  const run = async () => {
+    for (const [i, r] of body.entries()) {
       const number = norm(r[cNumber]);
-      if (!number) { skipped++; return; }
-      if (exists.get(number, site)) { skipped++; return; }
+      if (!number) { skipped++; continue; }
+      if (await exists.get(number, site)) { skipped++; continue; }
       const legacyStatus = norm(r[cStatus]);
       const status = mapLegacyStatus(legacyStatus);
       const created = getDate(cDate >= 0 ? r[cDate] : r[0], i) || now;
@@ -182,7 +182,7 @@ function importOrders({ header, body, site, dryRun }) {
       const location = site === 'Dhahran' ? rawLocation : rawCol4;
       const office = site === 'Dhahran' ? rawCol4 : rawLocation;
       if (!dryRun) {
-        ins.run(number, site,
+        await ins.run(number, site,
           norm(cDept >= 0 ? r[cDept] : r[1]) || null,
           location || null, office || null,
           norm(r[cDesc]) || null,
@@ -191,14 +191,14 @@ function importOrders({ header, body, site, dryRun }) {
           status === 'closed' ? created : null);
       }
       inserted++;
-    });
+    }
   };
 
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
-function importEnglish({ header, body, site, dryRun }) {
+async function importEnglish({ header, body, site, dryRun }) {
   const cNumber = findCol(header, (h) => /request\s*(no|number)|رقم الطلب/.test(h));
   const cDesc = findCol(header, (h) => /problem description|المشكلة|problem/.test(h));
   if (cNumber < 0 || cDesc < 0) throw new Error('ملف الوصف الإنجليزي لا يحتوي رقم الطلب ووصف المشكلة.');
@@ -209,27 +209,27 @@ function importEnglish({ header, body, site, dryRun }) {
   let updated = 0;
   let skipped = 0;
 
-  const run = () => {
+  const run = async () => {
     for (const r of body) {
       const number = norm(r[cNumber]);
       const text = norm(r[cDesc]);
       if (!number || !text) { skipped++; continue; }
-      const wo = find.get(number, site);
+      const wo = await find.get(number, site);
       if (!wo) { skipped++; continue; }
       if (dryRun) {
         if (norm(wo.description_en)) skipped++; else updated++;
       } else {
-        const info = upd.run(text, wo.id);
+        const info = await upd.run(text, wo.id);
         if (info.changes > 0) updated++;
         else skipped++;
       }
     }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { updated, skipped };
 }
 
-function importUsers({ header, body, dryRun }) {
+async function importUsers({ header, body, dryRun }) {
   const cUser = findCol(header, (h) => /username|اسم المستخدم/.test(h));
   const cPass = findCol(header, (h) => /password|كلمة المرور/.test(h));
   const cName = findCol(header, (h) => /^name$|^الاسم$|اسم الموظف/.test(h));
@@ -270,14 +270,14 @@ function importUsers({ header, body, dryRun }) {
   let inserted = 0;
   let skipped = 0;
 
-  const run = () => {
+  const run = async () => {
     for (const r of body) {
       const username = norm(r[cUser]);
       if (!username) { skipped++; continue; }
-      if (exists.get(username)) { skipped++; continue; }
+      if (await exists.get(username)) { skipped++; continue; }
       const password = (cPass >= 0 ? norm(r[cPass]) : '') || 'ChangeMe@12345';
       if (!dryRun) {
-        ins.run(username, hashPassword(password),
+        await ins.run(username, hashPassword(password),
           norm(cName >= 0 ? r[cName] : username) || username,
           (cPosition >= 0 ? norm(r[cPosition]) : '') || null,
           mapRole(cRole >= 0 ? r[cRole] : ''),
@@ -288,11 +288,11 @@ function importUsers({ header, body, dryRun }) {
       inserted++;
     }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
-function importNotes({ header, body, site, dryRun }) {
+async function importNotes({ header, body, site, dryRun }) {
   const cPage = findCol(header, (h) => /الصفحة|page/.test(h));
   const cNumber = findCol(header, (h) => /رقم الطلب|request/.test(h));
   const cText = findCol(header, (h) => /^النص$|^text$|نص/.test(h));
@@ -309,29 +309,29 @@ function importNotes({ header, body, site, dryRun }) {
   let inserted = 0;
   let skipped = 0;
 
-  const run = () => {
-    body.forEach((r, i) => {
+  const run = async () => {
+    for (const [i, r] of body.entries()) {
       const number = norm(r[cNumber]);
       const text = norm(r[cText]);
       const rowSite = siteFromText(cPage >= 0 ? r[cPage] : '') || site;
-      if (!number || !text || !rowSite) { skipped++; return; }
-      const wo = findWo.get(number, rowSite);
-      if (!wo) { skipped++; return; }
+      if (!number || !text || !rowSite) { skipped++; continue; }
+      const wo = await findWo.get(number, rowSite);
+      if (!wo) { skipped++; continue; }
       const at = getDate(r[cAt], i) || now;
-      if (exists.get(wo.id, text, at)) { skipped++; return; }
+      if (await exists.get(wo.id, text, at)) { skipped++; continue; }
       if (!dryRun) {
-        ins.run(wo.id, text,
+        await ins.run(wo.id, text,
           (cUser >= 0 ? norm(r[cUser]) : '') || 'legacy',
           (cName >= 0 ? norm(r[cName]) : '') || null, at);
       }
       inserted++;
-    });
+    }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
-function importHistory({ header, body, site, dryRun }) {
+async function importHistory({ header, body, site, dryRun }) {
   const cPage = findCol(header, (h) => /الصفحة|page/.test(h));
   const cNumber = findCol(header, (h) => /رقم الطلب|request/.test(h));
   const cAction = findCol(header, (h) => /الإجراء|action/.test(h));
@@ -354,38 +354,38 @@ function importHistory({ header, body, site, dryRun }) {
   let inserted = 0;
   let skipped = 0;
 
-  const run = () => {
-    body.forEach((r, i) => {
+  const run = async () => {
+    for (const [i, r] of body.entries()) {
       const number = norm(r[cNumber]);
       const rowSite = siteFromText(cPage >= 0 ? r[cPage] : '') || site;
-      if (!number || !rowSite) { skipped++; return; }
-      const wo = findWo.get(number, rowSite);
-      if (!wo) { skipped++; return; }
+      if (!number || !rowSite) { skipped++; continue; }
+      const wo = await findWo.get(number, rowSite);
+      if (!wo) { skipped++; continue; }
       const at = getDate(r[cAt], i) || now;
       const actionRaw = lower(cAction >= 0 ? r[cAction] : '');
       const action = /deliver|تسليم/.test(actionRaw) ? 'delivered'
         : (/clos|إغلاق|اغلاق/.test(actionRaw) ? 'closed' : 'imported');
-      if (exists.get(wo.id, action, at)) { skipped++; return; }
+      if (await exists.get(wo.id, action, at)) { skipped++; continue; }
       const parts = [];
       if (cDept >= 0 && norm(r[cDept])) parts.push(`القسم: ${norm(r[cDept])}`);
       if (cDelivered >= 0 && norm(r[cDelivered])) parts.push(`سُلِّم إلى: ${norm(r[cDelivered])}`);
       if (cNote >= 0 && norm(r[cNote])) parts.push(norm(r[cNote]));
       const details = parts.join(' — ') || 'سجل مستورد من النظام القديم';
       if (!dryRun) {
-        ins.run(wo.id, action, details,
+        await ins.run(wo.id, action, details,
           (cUser >= 0 ? norm(r[cUser]) : '') || 'legacy',
           (cName >= 0 ? norm(r[cName]) : '') || null, at);
-        if (action === 'delivered') updDelivered.run(at, cDelivered >= 0 ? norm(r[cDelivered]) : null, wo.id);
-        if (action === 'closed') updClosed.run(at, wo.id);
+        if (action === 'delivered') await updDelivered.run(at, cDelivered >= 0 ? norm(r[cDelivered]) : null, wo.id);
+        if (action === 'closed') await updClosed.run(at, wo.id);
       }
       inserted++;
-    });
+    }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
-function importAudit({ header, body, dryRun }) {
+async function importAudit({ header, body, dryRun }) {
   const cAt = findCol(header, (h) => /التاريخ والوقت|timestamp|date/.test(h));
   const cUser = findCol(header, (h) => /اسم المستخدم|username/.test(h));
   const cAction = findCol(header, (h) => /الإجراء|action/.test(h));
@@ -396,15 +396,15 @@ function importAudit({ header, body, dryRun }) {
 
   const getDate = dateGetter(body.map((r) => r[cAt] || ''));
   const exists = db.prepare(`SELECT id FROM audit_log
-    WHERE at = ? AND IFNULL(username, '') = ? AND action = ? AND IFNULL(entity_id, '') = ? AND IFNULL(details, '') = ? LIMIT 1`);
+    WHERE at = ? AND COALESCE(username, '') = ? AND action = ? AND COALESCE(entity_id, '') = ? AND COALESCE(details, '') = ? LIMIT 1`);
   const ins = db.prepare(`INSERT INTO audit_log (at, username, name, action, entity_type, entity_id, details, ip)
     VALUES (?, ?, NULL, ?, ?, ?, ?, NULL)`);
   const now = Date.now();
   let inserted = 0;
   let skipped = 0;
 
-  const run = () => {
-    body.forEach((r, i) => {
+  const run = async () => {
+    for (const [i, r] of body.entries()) {
       const at = getDate(r[cAt], i) || now;
       const username = (cUser >= 0 ? norm(r[cUser]) : '') || 'legacy';
       const action = norm(r[cAction]) || 'سجل قديم';
@@ -413,34 +413,34 @@ function importAudit({ header, body, dryRun }) {
       const details = cDetails >= 0 ? norm(r[cDetails]) : '';
       const entityType = request ? 'work_order' : (siteFromText(page) ? 'site' : 'legacy');
       const entityId = request || page || null;
-      if (exists.get(at, username, action, entityId || '', details || '')) { skipped++; return; }
-      if (!dryRun) ins.run(at, username, action, entityType, entityId, details || null);
+      if (await exists.get(at, username, action, entityId || '', details || '')) { skipped++; continue; }
+      if (!dryRun) await ins.run(at, username, action, entityType, entityId, details || null);
       inserted++;
-    });
+    }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
-function importArchive({ header, body, source, dryRun }) {
+async function importArchive({ header, body, source, dryRun }) {
   if (!source) throw new Error('اسم مصدر الأرشيف مطلوب.');
   const ins = db.prepare('INSERT OR IGNORE INTO legacy_archive (source, row_no, data, imported_at) VALUES (?, ?, ?, ?)');
   const now = Date.now();
   let inserted = 0;
   let skipped = 0;
 
-  const run = () => {
-    body.forEach((r, i) => {
+  const run = async () => {
+    for (const [i, r] of body.entries()) {
       const obj = {};
       header.forEach((h, idx) => { if (norm(h)) obj[norm(h)] = r[idx] == null ? '' : r[idx]; });
-      if (!Object.keys(obj).length) { skipped++; return; }
+      if (!Object.keys(obj).length) { skipped++; continue; }
       if (!dryRun) {
-        const info = ins.run(source.slice(0, 200), i + 1, JSON.stringify(obj), now);
+        const info = await ins.run(source.slice(0, 200), i + 1, JSON.stringify(obj), now);
         if (info.changes > 0) inserted++; else skipped++;
       } else inserted++;
-    });
+    }
   };
-  if (dryRun) run(); else tx(run);
+  if (dryRun) await run(); else await tx(run);
   return { inserted, skipped };
 }
 
@@ -448,7 +448,7 @@ function importArchive({ header, body, source, dryRun }) {
  * استيراد CSV قديم.
  * @param {object} opts { csvText, type, site, source, dryRun }
  */
-function importCsv({ csvText, type, site, source, dryRun }) {
+async function importCsv({ csvText, type, site, source, dryRun }) {
   if (!TYPES.has(type)) throw new Error('نوع الاستيراد غير صحيح.');
   let siteId = null;
   if (site) {
@@ -468,13 +468,13 @@ function importCsv({ csvText, type, site, source, dryRun }) {
   const base = { type, site: siteId, source: source || null, total: body.length, dryRun: !!dryRun };
   let result;
   switch (type) {
-    case 'orders': result = importOrders({ header, body, site: siteId, dryRun }); break;
-    case 'english': result = importEnglish({ header, body, site: siteId, dryRun }); break;
-    case 'users': result = importUsers({ header, body, dryRun }); break;
-    case 'notes': result = importNotes({ header, body, site: siteId, dryRun }); break;
-    case 'history': result = importHistory({ header, body, site: siteId, dryRun }); break;
-    case 'audit': result = importAudit({ header, body, dryRun }); break;
-    case 'archive': result = importArchive({ header, body, source, dryRun }); break;
+    case 'orders': result = await importOrders({ header, body, site: siteId, dryRun }); break;
+    case 'english': result = await importEnglish({ header, body, site: siteId, dryRun }); break;
+    case 'users': result = await importUsers({ header, body, dryRun }); break;
+    case 'notes': result = await importNotes({ header, body, site: siteId, dryRun }); break;
+    case 'history': result = await importHistory({ header, body, site: siteId, dryRun }); break;
+    case 'audit': result = await importAudit({ header, body, dryRun }); break;
+    case 'archive': result = await importArchive({ header, body, source, dryRun }); break;
     default: throw new Error('نوع الاستيراد غير صحيح.');
   }
   return { ...base, ...result };

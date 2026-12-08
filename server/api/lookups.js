@@ -8,24 +8,24 @@ module.exports = (route) => {
   route('GET', '/api/lookups', {}, async (ctx) => {
     const user = ctx.user;
     const key = `lookups:${user.role}:${(user.allowedSites || []).join(',')}`;
-    return cache.wrap(key, 60 * 1000, () => {
-      const contractors = db.prepare(`
+    return cache.wrap(key, 60 * 1000, async () => {
+      const contractors = (await db.prepare(`
         SELECT id, name, company, status FROM contractors
         WHERE status <> 'archived' ORDER BY name COLLATE NOCASE
-      `).all();
+      `).all());
 
-      const contracts = db.prepare(`
+      const contracts = (await db.prepare(`
         SELECT c.id, c.number, c.title, c.contractor_id, c.status, c.end_date
         FROM contracts c WHERE c.status <> 'archived' ORDER BY c.number
-      `).all();
+      `).all());
 
-      const users = db.prepare(`
+      const users = ((await db.prepare(`
         SELECT name FROM users WHERE active = 1 ORDER BY name COLLATE NOCASE
-      `).all().map((r) => r.name);
+      `).all()).map((r) => r.name));
 
-      const departments = db.prepare(`
+      const departments = ((await db.prepare(`
         SELECT DISTINCT department AS value FROM work_orders WHERE department IS NOT NULL AND department <> ''
-      `).all().map((r) => r.value);
+      `).all()).map((r) => r.value));
 
       return {
         contractors,
@@ -37,7 +37,7 @@ module.exports = (route) => {
   });
 
   route('GET', '/api/sites', {}, async () => {
-    return db.prepare('SELECT * FROM sites').all();
+    return (await db.prepare('SELECT * FROM sites').all());
   });
 
   route('GET', '/api/health', { public: true }, async () => {

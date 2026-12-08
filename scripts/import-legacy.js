@@ -16,6 +16,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { init } = require('../db');
 const { seed } = require('../db/seed');
 const { importCsv, parseCsv, detectType } = require('../server/legacy-import');
 
@@ -27,36 +28,37 @@ const getArg = (name, def = null) => {
 };
 const hasFlag = (name) => args.includes(`--${name}`);
 
-if (!file) {
-  console.error('الاستخدام: node scripts/import-legacy.js <file.csv> [--type=orders|users|notes|history|audit|english|archive] [--site=eye|dhahran] [--source=name] [--dry-run]');
-  process.exit(1);
-}
+async function main() {
+  if (!file) {
+    console.error('الاستخدام: node scripts/import-legacy.js <file.csv> [--type=orders|users|notes|history|audit|english|archive] [--site=eye|dhahran] [--source=name] [--dry-run]');
+    process.exit(1);
+  }
 
-const filePath = path.resolve(file);
-if (!fs.existsSync(filePath)) {
-  console.error(`[import] الملف غير موجود: ${filePath}`);
-  process.exit(1);
-}
+  const filePath = path.resolve(file);
+  if (!fs.existsSync(filePath)) {
+    console.error(`[import] الملف غير موجود: ${filePath}`);
+    process.exit(1);
+  }
 
-const siteArg = getArg('site');
-const site = siteArg
-  ? (/eye|عيون/i.test(siteArg) ? 'Eye' : (/dhahran|ظهران/i.test(siteArg) ? 'Dhahran' : null))
-  : null;
+  const siteArg = getArg('site');
+  const site = siteArg
+    ? (/eye|عيون/i.test(siteArg) ? 'Eye' : (/dhahran|ظهران/i.test(siteArg) ? 'Dhahran' : null))
+    : null;
 
-seed({ quiet: true });
+  await init();
+  await seed({ quiet: true });
 
-const csvText = fs.readFileSync(filePath, 'utf8');
-const rows = parseCsv(csvText);
-if (!rows.length) {
-  console.error('[import] الملف فارغ.');
-  process.exit(1);
-}
-const header = rows[0];
-const type = getArg('type') === 'auto' || !getArg('type') ? detectType(header) : getArg('type');
-const dryRun = hasFlag('dry-run');
+  const csvText = fs.readFileSync(filePath, 'utf8');
+  const rows = parseCsv(csvText);
+  if (!rows.length) {
+    console.error('[import] الملف فارغ.');
+    process.exit(1);
+  }
+  const header = rows[0];
+  const type = getArg('type') === 'auto' || !getArg('type') ? detectType(header) : getArg('type');
+  const dryRun = hasFlag('dry-run');
 
-try {
-  const result = importCsv({
+  const result = await importCsv({
     csvText,
     type,
     site,
@@ -66,7 +68,9 @@ try {
   console.log(`[import] ${type}${result.site ? ` / ${result.site}` : ''} ${dryRun ? '(معاينة فقط)' : ''}`);
   console.log(`[import] rows=${result.total} inserted=${result.inserted || 0} updated=${result.updated || 0} skipped=${result.skipped || 0}`);
   if (dryRun) console.log('[import] لم تتم أي كتابة بسبب --dry-run.');
-} catch (err) {
+}
+
+main().catch((err) => {
   console.error(`[import] فشل: ${err.message}`);
   process.exit(1);
-}
+});

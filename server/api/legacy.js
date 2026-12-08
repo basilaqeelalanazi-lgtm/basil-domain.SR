@@ -27,7 +27,7 @@ module.exports = (route) => {
 
     let result;
     try {
-      result = importCsv({
+      result = await importCsv({
         csvText: file.data.toString('utf8'),
         type,
         site,
@@ -39,7 +39,7 @@ module.exports = (route) => {
     }
 
     if (!dryRun) {
-      audit(ctx.user, 'استيراد بيانات قديمة', 'legacy', site || null,
+      await audit(ctx.user, 'استيراد بيانات قديمة', 'legacy', site || null,
         `${type} — مضاف ${result.inserted || 0}، محدث ${result.updated || 0}، متجاوز ${result.skipped || 0}`,
         ctx.ip);
     }

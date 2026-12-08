@@ -23,19 +23,19 @@ const SELECT_VISIT = `
   LEFT JOIN work_orders w ON w.id = v.work_order_id
 `;
 
-function getVisit(id, user) {
-  const row = db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id));
+async function getVisit(id, user) {
+  const row = (await db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id)));
   if (!row) throw util.notFound('الزيارة غير موجودة.');
   if (row.site_id && !perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية الوصول لهذه الزيارة.');
   return row;
 }
 
-function readPayload(body, user, existing) {
+async function readPayload(body, user, existing) {
   const contractorId = body.contractorId !== undefined
     ? util.toInt(body.contractorId)
     : (existing ? existing.contractor_id : null);
   if (!contractorId) throw util.badRequest('يجب اختيار مقاول الباطن.');
-  const contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(contractorId);
+  const contractor = (await db.prepare('SELECT * FROM contractors WHERE id = ?').get(contractorId));
   if (!contractor) throw util.badRequest('المقاول المحدد غير موجود.');
 
   const visitDate = body.visitDate !== undefined ? String(body.visitDate).slice(0, 10) : (existing ? existing.visit_date : '');
@@ -54,7 +54,7 @@ function readPayload(body, user, existing) {
   }
   let wo = null;
   if (workOrderId) {
-    wo = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(workOrderId);
+    wo = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(workOrderId));
     if (!wo) throw util.badRequest('أمر العمل المرتبط غير موجود.');
     if (!perms.canSite(user, wo.site_id)) throw util.forbidden('لا يمكنك ربط زيارة بأمر عمل خارج نطاقك.');
   }
@@ -111,20 +111,20 @@ module.exports = (route) => {
     }
 
     const whereSql = where.length ? where.join(' AND ') : '1=1';
-    const total = db.prepare(`
+    const total = ((await db.prepare(`
       SELECT COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
       LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql}
-    `).get(...params).c;
+    `).get(...params)).c);
 
-    const items = db.prepare(`
+    const items = (await db.prepare(`
       ${SELECT_VISIT} WHERE ${whereSql}
       ORDER BY v.visit_date DESC, v.id DESC LIMIT ? OFFSET ?
-    `).all(...params, size, (page - 1) * size);
+    `).all(...params, size, (page - 1) * size));
 
-    const countsRows = db.prepare(`
+    const countsRows = (await db.prepare(`
       SELECT v.status, COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
       LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql} GROUP BY v.status
-    `).all(...params);
+    `).all(...params));
     const counts = { all: 0, pending: 0, completed: 0, cancelled: 0 };
     for (const r of countsRows) { counts[r.status] = r.c; counts.all += r.c; }
 
@@ -132,72 +132,72 @@ module.exports = (route) => {
   });
 
   route('GET', '/api/visits/:id', {}, async (ctx) => {
-    const visit = getVisit(ctx.params.id, ctx.user);
-    const full = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(visit.id);
-    const attachments = db.prepare(`
+    const visit = await getVisit(ctx.params.id, ctx.user);
+    const full = (await db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(visit.id));
+    const attachments = (await db.prepare(`
       SELECT id, original_name, mime, size, uploaded_by, created_at FROM attachments
       WHERE entity_type = 'visit' AND entity_id = ? ORDER BY created_at DESC
-    `).all(visit.id);
+    `).all(visit.id));
     let order = null;
     if (visit.work_order_id) {
-      order = db.prepare('SELECT id, wo_number, status, site_id, department, description FROM work_orders WHERE id = ?').get(visit.work_order_id);
+      order = (await db.prepare('SELECT id, wo_number, status, site_id, department, description FROM work_orders WHERE id = ?').get(visit.work_order_id));
     }
-    const contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(visit.contractor_id);
+    const contractor = (await db.prepare('SELECT * FROM contractors WHERE id = ?').get(visit.contractor_id));
     return { visit: full, attachments, order, contractor };
   });
 
   route('POST', '/api/visits', { action: 'visit.create' }, async (ctx) => {
     const body = await ctx.json();
-    const data = readPayload(body, ctx.user);
+    const data = await readPayload(body, ctx.user);
     const now = Date.now();
 
-    const id = tx(() => {
-      const info = db.prepare(`
+    const id = await tx(async () => {
+      const info = (await db.prepare(`
         INSERT INTO visits (contractor_id, work_order_id, site_id, visit_date, visit_time, representatives,
           location, work_done, notes, status, created_at, updated_at, created_by, updated_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
         data.representatives, data.location, data.work_done, data.notes, data.status,
-        now, now, ctx.user.username, ctx.user.username);
+        now, now, ctx.user.username, ctx.user.username));
       return Number(info.lastInsertRowid);
     });
 
-    audit(ctx.user, 'إضافة زيارة مقاول', 'visit', id, `مقاول #${data.contractor_id} — ${data.visit_date}`, ctx.ip);
+    await audit(ctx.user, 'إضافة زيارة مقاول', 'visit', id, `مقاول #${data.contractor_id} — ${data.visit_date}`, ctx.ip);
     invalidateData();
-    const visit = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(id);
+    const visit = (await db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(id));
     return { visit, message: 'تم تسجيل الزيارة بنجاح.' };
   });
 
   route('PATCH', '/api/visits/:id', { action: 'visit.edit' }, async (ctx) => {
-    const existing = getVisit(ctx.params.id, ctx.user);
+    const existing = await getVisit(ctx.params.id, ctx.user);
     const body = await ctx.json();
-    const data = readPayload(body, ctx.user, existing);
+    const data = await readPayload(body, ctx.user, existing);
 
-    db.prepare(`
+    (await db.prepare(`
       UPDATE visits SET contractor_id = ?, work_order_id = ?, site_id = ?, visit_date = ?, visit_time = ?,
         representatives = ?, location = ?, work_done = ?, notes = ?, status = ?, updated_at = ?, updated_by = ?
       WHERE id = ?
     `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
       data.representatives, data.location, data.work_done, data.notes, data.status,
-      Date.now(), ctx.user.username, existing.id);
+      Date.now(), ctx.user.username, existing.id));
 
-    audit(ctx.user, 'تعديل زيارة مقاول', 'visit', existing.id, data.visit_date, ctx.ip);
+    await audit(ctx.user, 'تعديل زيارة مقاول', 'visit', existing.id, data.visit_date, ctx.ip);
     invalidateData();
-    const visit = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(existing.id);
+    const visit = (await db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(existing.id));
     return { visit, message: 'تم تحديث الزيارة.' };
   });
 
   route('DELETE', '/api/visits/:id', { action: 'visit.delete' }, async (ctx) => {
-    const visit = getVisit(ctx.params.id, ctx.user);
-    const files = db.prepare(`SELECT stored_name FROM attachments WHERE entity_type = 'visit' AND entity_id = ?`).all(visit.id);
-    db.prepare('DELETE FROM visits WHERE id = ?').run(visit.id);
+    const visit = await getVisit(ctx.params.id, ctx.user);
+    const files = (await db.prepare(`SELECT stored_name FROM attachments WHERE entity_type = 'visit' AND entity_id = ?`).all(visit.id));
+    (await db.prepare('DELETE FROM visits WHERE id = ?').run(visit.id));
     const fs = require('node:fs');
     const path = require('node:path');
     const config = require('../config');
     for (const f of files) {
       try { fs.unlinkSync(path.join(config.UPLOADS_DIR, f.stored_name)); } catch (_) { /* ignore */ }
     }
-    audit(ctx.user, 'حذف زيارة مقاول', 'visit', visit.id, visit.visit_date, ctx.ip);
+    await audit(ctx.user, 'حذف زيارة مقاول', 'visit', visit.id, visit.visit_date, ctx.ip);
     invalidateData();
     return { success: true, message: 'تم حذف الزيارة.' };
   });

@@ -1,6 +1,7 @@
 # basil-domain.SR — نظام إدارة الصيانة وأوامر العمل
 
-نظام إدارة أوامر العمل والصيانة ومقاولي الباطن والعقود والزيارات — Node.js 24 + SQLite بدون أي مكتبات خارجية.
+نظام إدارة أوامر العمل والصيانة ومقاولي الباطن والعقود والزيارات — Node.js 24.
+يعمل محلياً على SQLite، وفي الإنتاج على PostgreSQL (Supabase) مع ملفات المقاولين في Google Drive.
 
 ## التشغيل السريع
 
@@ -41,21 +42,23 @@ docker build -t sraco .
 docker run -p 3000:3000 -v sraco-data:/app/data sraco
 ```
 
-## النشر على Render (رابط عام دائم)
+## النشر: Render Free + Supabase + Google Drive
 
-المستودع يحتوي `render.yaml` جاهزاً (Node 24 + قرص دائم 1GB لقاعدة SQLite والمرفقات):
+- **قاعدة البيانات:** مشروع Supabase مجاني (PostgreSQL). انسخ Connection string (URI) من
+  `Project Settings → Database` وضعه في متغير `DATABASE_URL`.
+- **الملفات:** مجلد Google Drive جذري يحتوي مجلداً لكل مقاول باطن. أنشئ Service Account في
+  Google Cloud وفعّل Drive API، وشارك المجلد مع بريد الحساب (قراءة فقط)، ثم ضع:
+  `GOOGLE_SA_JSON` (محتوى ملف المفتاح) و `GOOGLE_DRIVE_FOLDER_ID` (معرّف المجلد).
+- **الاستضافة:** Render بخطة Free عبر `render.yaml` (بلا قرص دائم — المرفقات داخل قاعدة البيانات).
 
-1. ادخل إلى [dashboard.render.com](https://dashboard.render.com) وسجّل بحساب GitHub.
-2. **New +** ← **Blueprint** ← اختر مستودع `basil-domain.SR` ووافق على صلاحية الوصول.
-3. Render يقرأ `render.yaml` تلقائياً؛ أدخل قيمة **ADMIN_PASSWORD** (كلمة مرور المدير الأولى) ثم **Apply**.
-4. بعد اكتمال البناء يصبح الرابط جاهزاً بالشكل: `https://sraco-maintenance.onrender.com`.
-
-ملاحظات:
-- البيانات تُحفظ في القرص `/var/data` وتبقى بين عمليات إعادة النشر وإعادة التشغيل.
-- القرص الدائم يتطلب خطة **Starter** أو أعلى (الخطة المجانية تفقد البيانات).
-- كل push إلى `main` يعيد النشر تلقائياً (`autoDeploy`).
-- عند أول دخول سيُطلب تغيير كلمة المرور.
-- إن فشل البناء بسبب إصدار Node، غيّر `NODE_VERSION` في `render.yaml` إلى `22.13.1` ثم أعد الرفع.
+خطوات Render:
+1. [dashboard.render.com](https://dashboard.render.com) ← **New +** ← **Blueprint** ← اختر المستودع.
+2. أدخل `DATABASE_URL` و `ADMIN_PASSWORD` (وأضف متغيري Drive لاحقاً عند الحاجة) ثم **Apply**.
+3. الرابط النهائي مثل: `https://sraco-maintenance.onrender.com`.
+4. أضف Ping كل 10 دقائق على `/api/health` من [cron-job.org](https://cron-job.org) لمنع
+   السكون البطيء (cold start) ولإبقاء مشروع Supabase نشطاً.
+5. عند أول دخول: `admin` + `ADMIN_PASSWORD`، ثم استورد ملفات Google Sheets القديمة من صفحة
+   «استيراد البيانات» داخل النظام.
 
 ## ملاحظات
 
