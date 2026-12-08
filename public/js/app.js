@@ -1,0 +1,324 @@
+import { api, loadLookups, onUnauthorized } from './api.js';
+import { state, applySession, resetSession, setRerender, refresh } from './state.js';
+import { icon, initials } from './utils.js';
+import { skeletonPage, toast, errorToast } from './ui.js';
+
+import { render as dashboardView } from './views/dashboard.js';
+import { render as workOrdersView } from './views/workorders.js';
+import { renderDetail as orderDetailView, renderForm as orderFormView } from './views/order.js';
+import { render as visitsView } from './views/visits.js';
+import { render as contractorsView } from './views/contractors.js';
+import { render as contractorProfileView } from './views/contractor.js';
+import { render as contractsView } from './views/contracts.js';
+import { render as contractDetailView } from './views/contract.js';
+import { render as reportsView } from './views/reports.js';
+import { render as activityView } from './views/activity.js';
+import { render as usersView } from './views/users.js';
+import { render as profileView } from './views/profile.js';
+
+const $ = (sel) => document.querySelector(sel);
+const loginScreen = $('#login-screen');
+const shell = $('#app-shell');
+const viewEl = $('#view');
+const sidebar = $('#sidebar');
+const overlay = $('#sidebar-overlay');
+const themeBtn = $('#theme-btn');
+const userMenu = $('#user-menu');
+
+let renderSeq = 0;
+let entered = false;
+
+const ROUTES = [
+  { re: /^\/dashboard\/?$/, name: 'dashboard', nav: 'dashboard', title: 'لوحة التحكم', crumbs: 'نظرة عامة على العمليات', view: dashboardView },
+  { re: /^\/work-orders\/?$/, name: 'work-orders', nav: 'work-orders', title: 'أوامر العمل', crumbs: 'إدارة ومتابعة كافة الأوامر', view: workOrdersView },
+  { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView },
+  { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
+  { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView },
+  { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
+  { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
+  { re: /^\/contractors\/(?<id>\d+)\/?$/, name: 'contractor-profile', nav: 'contractors', title: 'ملف المقاول', crumbs: 'مقاولو الباطن', view: contractorProfileView },
+  { re: /^\/contracts\/?$/, name: 'contracts', nav: 'contracts', title: 'إدارة العقود', crumbs: 'العقود والارتباطات', view: contractsView },
+  { re: /^\/contracts\/(?<id>\d+)\/?$/, name: 'contract-detail', nav: 'contracts', title: 'تفاصيل العقد', crumbs: 'إدارة العقود', view: contractDetailView },
+  { re: /^\/reports\/?$/, name: 'reports', nav: 'reports', title: 'التقارير اليومية', crumbs: 'ملخص الحركة اليومية', view: reportsView },
+  { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
+  { re: /^\/users\/?$/, name: 'users', nav: 'users', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },
+  { re: /^\/profile\/?$/, name: 'profile', nav: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
+];
+
+/* ---------------- Theme ---------------- */
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  const use = themeBtn?.querySelector('use');
+  if (use) use.setAttribute('href', theme === 'dark' ? '#i-sun' : '#i-moon');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#070d14' : '#f2f5f8');
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('sraco-theme');
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+}
+
+/* ---------------- Auth screens ---------------- */
+function showLogin(message) {
+  resetSession();
+  entered = false;
+  shell.classList.add('hidden');
+  loginScreen.classList.remove('hidden');
+  const errEl = $('#login-error');
+  if (message) {
+    errEl.textContent = message;
+    errEl.classList.remove('hidden');
+  } else {
+    errEl.classList.add('hidden');
+    errEl.textContent = '';
+  }
+  setTimeout(() => $('#login-username')?.focus(), 60);
+}
+
+function fillUserUI() {
+  const u = state.user;
+  if (!u) return;
+  const av = initials(u.name);
+  $('#sidebar-avatar').textContent = av;
+  $('#top-avatar').textContent = av;
+  $('#sidebar-name').textContent = u.name;
+  $('#sidebar-role').textContent = state.roleLabel;
+  $('#top-name').textContent = u.name;
+  $('#top-role').textContent = state.roleLabel;
+  $('#menu-name').textContent = u.name;
+  $('#menu-role').textContent = `${state.roleLabel} · ${u.username}`;
+
+  document.querySelectorAll('.admin-only').forEach((el) => {
+    const perm = el.dataset.perm;
+    el.classList.toggle('hidden', !!perm && !state.perms[perm]);
+  });
+}
+
+function enterApp() {
+  entered = true;
+  loginScreen.classList.add('hidden');
+  shell.classList.remove('hidden');
+  fillUserUI();
+  onUnauthorized(handleExpired);
+  if (!location.hash) location.hash = '#/dashboard';
+  renderRoute();
+  loadLookups().catch(() => {});
+  if (state.user?.mustChangePassword) {
+    toast('يرجى تغيير كلمة المرور المؤقتة من صفحة الملف الشخصي.', 'info');
+  }
+}
+
+function handleExpired() {
+  if (!entered) return;
+  showLogin('انتهت الجلسة. يرجى تسجيل الدخول من جديد.');
+  toast('انتهت الجلسة. تم تسجيل الخروج تلقائياً.', 'error');
+}
+
+async function handleLogin(e) {
+  e.preventDefault();
+  const btn = $('#login-submit');
+  const errEl = $('#login-error');
+  errEl.classList.add('hidden');
+  btn.classList.add('loading');
+  btn.disabled = true;
+  try {
+    const payload = await api.post('/api/auth/login', {
+      username: $('#login-username').value.trim(),
+      password: $('#login-password').value,
+      remember: $('#login-remember').checked,
+    });
+    applySession(payload);
+    $('#login-password').value = '';
+    enterApp();
+    toast(`مرحباً ${state.user.name}.`, 'success');
+  } catch (err) {
+    errEl.textContent = err.message || 'تعذر تسجيل الدخول.';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+  }
+}
+
+async function handleLogout() {
+  try { await api.post('/api/auth/logout'); } catch (_) { /* ignore */ }
+  userMenu.classList.remove('open');
+  onUnauthorized(null);
+  showLogin('');
+  $('#login-username').value = '';
+  toast('تم تسجيل الخروج بنجاح.', 'success');
+}
+
+/* ---------------- Routing ---------------- */
+function parseHash() {
+  let raw = location.hash.replace(/^#/, '');
+  if (!raw) raw = '/dashboard';
+  const idx = raw.indexOf('?');
+  const path = idx >= 0 ? raw.slice(0, idx) : raw;
+  const query = Object.fromEntries(new URLSearchParams(idx >= 0 ? raw.slice(idx + 1) : ''));
+  return { path: path || '/dashboard', query };
+}
+
+function matchRoute(path) {
+  for (const r of ROUTES) {
+    const m = path.match(r.re);
+    if (m) {
+      const groups = m.groups || {};
+      return { ...r, params: groups, query: {} };
+    }
+  }
+  return null;
+}
+
+function highlightNav(navKey) {
+  document.querySelectorAll('.nav-item[data-route]').forEach((b) => {
+    b.classList.toggle('active', !!navKey && b.dataset.route === `#/${navKey}`);
+  });
+}
+
+function setPageTitle(title, crumbs) {
+  $('#page-title').textContent = title;
+  $('#page-crumbs').textContent = crumbs || '';
+  document.title = `${title} | SRACO`;
+}
+
+function closeSidebar() {
+  sidebar.classList.remove('open');
+  overlay.classList.add('hidden');
+}
+
+function errorPanel(message) {
+  return `<div class="panel" style="padding:52px 22px;text-align:center">
+    <div style="color:var(--danger)">${icon('alert', 'icon-lg')}</div>
+    <h3 style="margin:10px 0 4px">تعذر تحميل الصفحة</h3>
+    <div class="text-muted fs-12">${message || 'حدث خطأ غير متوقع.'}</div>
+    <button class="btn btn-primary mt-3" onclick="location.reload()">${icon('refresh')} إعادة المحاولة</button>
+  </div>`;
+}
+
+async function renderRoute() {
+  if (!state.user) return;
+  const seq = ++renderSeq;
+  const { path, query } = parseHash();
+  const found = matchRoute(path);
+
+  if (!found) {
+    setPageTitle('صفحة غير موجودة', '');
+    highlightNav('');
+    viewEl.innerHTML = `<div class="panel" style="padding:70px 20px;text-align:center">
+      <div class="text-muted">${icon('search', 'icon-lg')}</div>
+      <h2 style="margin:12px 0 6px">الصفحة غير موجودة</h2>
+      <p class="text-muted fs-12">تأكد من الرابط أو عد إلى لوحة التحكم.</p>
+      <a class="btn btn-primary mt-3" href="#/dashboard">${icon('dashboard')} لوحة التحكم</a>
+    </div>`;
+    return;
+  }
+
+  if (found.perm && !state.perms[found.perm]) {
+    toast('ليست لديك صلاحية الوصول لهذه الصفحة.', 'error');
+    location.hash = '#/dashboard';
+    return;
+  }
+
+  state.route = { name: found.name, params: found.params || {}, query };
+  highlightNav(found.nav);
+  setPageTitle(found.title, found.crumbs);
+  closeSidebar();
+  const modalRoot = document.getElementById('modal-root');
+  if (modalRoot && modalRoot.childElementCount) modalRoot.innerHTML = '';
+
+  const searchInput = $('#global-search-input');
+  searchInput.value = query.q || '';
+
+  viewEl.innerHTML = skeletonPage();
+  try {
+    await found.view(viewEl, { params: found.params || {}, query });
+    if (seq !== renderSeq) return;
+  } catch (err) {
+    if (seq !== renderSeq) return;
+    if (err?.status === 401) return;
+    console.error(err);
+    viewEl.innerHTML = errorPanel(err?.message);
+    errorToast(err);
+  }
+}
+
+/* ---------------- Events ---------------- */
+function bindEvents() {
+  $('#login-form').addEventListener('submit', handleLogin);
+  $('#logout-btn').addEventListener('click', handleLogout);
+
+  window.addEventListener('hashchange', () => { if (entered) renderRoute(); });
+
+  document.querySelectorAll('.nav-item[data-route]').forEach((b) => {
+    b.addEventListener('click', () => { location.hash = b.dataset.route; });
+  });
+
+  themeBtn.addEventListener('click', () => {
+    const next = state.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    localStorage.setItem('sraco-theme', next);
+    if (entered) refresh();
+  });
+
+  const chip = $('#user-chip');
+  chip.addEventListener('click', (e) => {
+    e.stopPropagation();
+    userMenu.classList.toggle('open');
+  });
+  document.addEventListener('click', (e) => {
+    if (!userMenu.contains(e.target) && !chip.contains(e.target)) userMenu.classList.remove('open');
+  });
+  userMenu.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => userMenu.classList.remove('open')));
+
+  $('#menu-btn').addEventListener('click', () => {
+    sidebar.classList.add('open');
+    overlay.classList.remove('hidden');
+  });
+  overlay.addEventListener('click', closeSidebar);
+
+  $('#global-search').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = $('#global-search-input').value.trim();
+    location.hash = q ? `#/work-orders?q=${encodeURIComponent(q)}` : '#/work-orders';
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target?.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
+    if (e.key === '/' && !typing && entered) {
+      e.preventDefault();
+      $('#global-search-input')?.focus();
+    }
+    if (e.key === 'Escape') {
+      closeSidebar();
+      userMenu.classList.remove('open');
+    }
+  });
+
+  const yearEl = $('#login-year');
+  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+}
+
+/* ---------------- Boot ---------------- */
+async function boot() {
+  initTheme();
+  bindEvents();
+  setRerender(renderRoute);
+  $('#login-year').textContent = String(new Date().getFullYear());
+  try {
+    const payload = await api.get('/api/auth/me');
+    applySession(payload);
+    enterApp();
+  } catch (err) {
+    if (err?.status === 401) showLogin('');
+    else {
+      showLogin('تعذر الاتصال بالخادم. تأكد من تشغيل النظام ثم أعد المحاولة.');
+    }
+  }
+}
+
+boot();

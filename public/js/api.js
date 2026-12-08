@@ -1,0 +1,110 @@
+export class ApiError extends Error {
+  constructor(message, status, code, data) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+let unauthorizedHandler = null;
+export function onUnauthorized(fn) { unauthorizedHandler = fn; }
+
+async function parseBody(res) {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return null;
+  try { return await res.json(); } catch (_) { return null; }
+}
+
+async function request(path, { method = 'GET', body } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (method !== 'GET' && method !== 'HEAD') headers['x-csrf'] = '1';
+  let payload;
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
+  } catch (_) {
+    throw new ApiError('تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.', 0, 'network');
+  }
+
+  const data = await parseBody(res);
+
+  if (res.status === 401) {
+    if (unauthorizedHandler) unauthorizedHandler();
+    throw new ApiError(data?.error?.message || 'انتهت الجلسة. يرجى تسجيل الدخول.', 401, 'unauthorized');
+  }
+  if (!res.ok) {
+    throw new ApiError(data?.error?.message || `تعذر إتمام العملية (${res.status}).`, res.status, data?.error?.code || 'error', data);
+  }
+  return data;
+}
+
+export const api = {
+  get: (path) => request(path),
+  post: (path, body) => request(path, { method: 'POST', body: body ?? {} }),
+  patch: (path, body) => request(path, { method: 'PATCH', body: body ?? {} }),
+  del: (path) => request(path, { method: 'DELETE', body: {} }),
+};
+
+export async function uploadAttachments(entityType, entityId, files) {
+  const fd = new FormData();
+  fd.append('entityType', entityType);
+  fd.append('entityId', String(entityId));
+  for (const f of files) fd.append('files', f, f.name);
+
+  let res;
+  try {
+    res = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: { 'x-csrf': '1' },
+      body: fd,
+      credentials: 'same-origin',
+    });
+  } catch (_) {
+    throw new ApiError('تعذر الاتصال بالخادم أثناء رفع الملف.', 0, 'network');
+  }
+  const data = await parseBody(res);
+  if (res.status === 401) {
+    if (unauthorizedHandler) unauthorizedHandler();
+    throw new ApiError('انتهت الجلسة. يرجى تسجيل الدخول.', 401, 'unauthorized');
+  }
+  if (!res.ok) {
+    throw new ApiError(data?.error?.message || 'تعذر رفع الملفات.', res.status, data?.error?.code || 'error', data);
+  }
+  return data;
+}
+
+let lookupsCache = null;
+
+export async function loadLookups(force = false) {
+  if (lookupsCache && !force) return lookupsCache;
+  lookupsCache = await api.get('/api/lookups');
+  return lookupsCache;
+}
+
+export function clearLookups() { lookupsCache = null; }
+
+export function qstring(params) {
+  const usp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    usp.set(k, String(v));
+  }
+  const s = usp.toString();
+  return s ? `?${s}` : '';
+}
+
+export function download(path) {
+  const a = document.createElement('a');
+  a.href = path;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}

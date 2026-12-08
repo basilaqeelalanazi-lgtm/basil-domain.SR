@@ -1,0 +1,46 @@
+'use strict';
+
+const { db, tx } = require('./index');
+const config = require('../server/config');
+const { hashPassword } = require('../server/auth');
+const { SITES } = require('../server/constants');
+
+function seed({ adminPassword = config.DEFAULT_ADMIN_PASSWORD, quiet = false } = {}) {
+  const log = (msg) => { if (!quiet) console.log(msg); };
+
+  tx(() => {
+    const siteCount = db.prepare('SELECT COUNT(*) AS c FROM sites').get().c;
+    if (!siteCount) {
+      const ins = db.prepare('INSERT INTO sites (id, name_ar, name_en) VALUES (?, ?, ?)');
+      for (const s of SITES) ins.run(s.id, s.nameAr, s.nameEn);
+      log('[seed] sites created');
+    }
+
+    const defaults = {
+      sla_days: String(config.SLA_DAYS),
+      contract_warn_days: String(config.CONTRACT_WARN_DAYS),
+      app_name: 'نظام إدارة الصيانة وأوامر العمل',
+    };
+    const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+    for (const [k, v] of Object.entries(defaults)) insSetting.run(k, v);
+
+    const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
+    if (!userCount) {
+      const now = Date.now();
+      db.prepare(`INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, must_change_password, created_at, updated_at)
+                  VALUES (?, ?, ?, ?, 'admin', 1, 'Eye,Dhahran', 1, ?, ?)`)
+        .run('admin', hashPassword(adminPassword), 'مدير النظام', 'مدير النظام', now, now);
+      log(`[seed] admin user created (username: admin)`);
+      if (!config.IS_TEST) {
+        log(`[seed] IMPORTANT: change the default admin password after first login.`);
+      }
+    }
+  });
+}
+
+module.exports = { seed };
+
+if (require.main === module) {
+  seed();
+  console.log('[seed] done');
+}

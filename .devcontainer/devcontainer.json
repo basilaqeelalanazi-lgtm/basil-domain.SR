@@ -1,0 +1,19 @@
+{
+  "name": "SRACO Maintenance",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "SRACO App", "onAutoForward": "openPreview" }
+  },
+  "containerEnv": {
+    "HOST": "0.0.0.0",
+    "PORT": "3000",
+    "NODE_ENV": "development"
+  },
+  "postStartCommand": "bash -lc 'nohup npm start > /tmp/sraco.log 2>&1 &'",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint"]
+    }
+  }
+}

@@ -1,0 +1,5042 @@
+/* ============================================================
+   00_Constants.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 00_Constants.gs
+ * ============================================================
+ * الثوابت العامة للنظام فقط (بدون أي منطق تنفيذي).
+ * أي قيمة ثابتة في النظام يجب أن تُعرَّف هنا مرة واحدة.
+ *
+ * ملاحظة: لا تعتمد هذه الملفات على ترتيب التحميل؛ كل ثابت
+ * يُعرَّف بقيمته الحرفية مباشرة (بدون اعتماد على ملف آخر).
+ * ============================================================
+ */
+
+// ============================================================
+// 1. عام
+// ============================================================
+
+var APP_NAME = 'نظام إدارة أوامر العمل';
+var APP_VERSION = '23.0';
+
+/** المنطقة الزمنية الرسمية للنظام (مستخدمة في كل التقارير والحسابات) */
+var APP_TIMEZONE = 'Asia/Riyadh';
+
+// ============================================================
+// 2. الأدوار
+// ============================================================
+
+var ROLES = {
+  ADMIN: 'admin',
+  EDITOR: 'editor',
+  EYE_FOLLOW_UP: 'eye_follow_up',
+  DHAHRAN_FOLLOW_UP: 'dhahran_follow_up',
+  VIEWER: 'viewer'
+};
+
+// ============================================================
+// 3. حالات أوامر العمل (النظام الحالي — لا تُغيَّر القيم)
+// ============================================================
+
+var STATUS_IN_PROGRESS = 'تحت الاجراء - In Progress';
+var STATUS_NEED_REQUEST = 'تحتاج موارد - Need Request';
+var STATUS_SPARE_PARTS = 'قطع غيار - Spare Parts';
+var STATUS_CLOSED = 'مغلقة - Closed';
+
+var FULL_STATUSES = [STATUS_IN_PROGRESS, STATUS_NEED_REQUEST, STATUS_SPARE_PARTS, STATUS_CLOSED];
+var LIMITED_STATUSES = [STATUS_IN_PROGRESS, STATUS_CLOSED];
+
+// ============================================================
+// 4. الأقسام الفعلية في النظام
+//    (نفس القيم الحرفية المستخدمة في فلتر الأقسام بالنظام الحالي)
+// ============================================================
+
+var DEPARTMENTS = [
+  'كهربائي - Electrical',
+  'مكانيكا - Mechanical',
+  'تكييف - AC',
+  'الكترونيات - Electronics',
+  'سباك - Plumping',
+  'نجار - Carpenty',
+  'دهان - Painting',
+  'بناء - Masonry',
+  'لحام - Welding',
+  'اجهزة منزلية - Home Appliances',
+  'اخرى - Others'
+];
+
+// ============================================================
+// 5. أسماء الشيتات
+// ============================================================
+
+var SHEET_USERS = 'Users';
+var SHEET_EYE = 'Eye';
+var SHEET_DHAHRAN = 'Dhahran';
+var SHEET_NOTES = 'Notes';
+var SHEET_AUDIT = 'AuditLog';
+var SHEET_BREAKS = 'Breaks';
+var SHEET_BREAK_SETTINGS = 'Set_Breaks';
+var SHEET_HISTORY = 'WorkOrderHistory';
+
+/** شيتات النسخة الإنجليزية (تُقرأ منها بيانات الجدول عند اختيار English) */
+var SHEET_EYE_EN = 'Eye_English';
+var SHEET_DHAHRAN_EN = 'Dhahran_English';
+
+// ============================================================
+// 6. أعمدة أوامر العمل (Eye / Dhahran) — 0-based
+// ============================================================
+
+var WO_COL_DATE = 0;        // A: التاريخ والوقت
+var WO_COL_DEPARTMENT = 1;  // B: القسم
+var WO_COL_COL3 = 2;        // C: الموقع (الظهران) / التحويلة (العيون)
+var WO_COL_COL4 = 3;        // D: اسم القسم (الظهران) / المكتب (العيون)
+var WO_COL_PROBLEM = 4;     // E: وصف المشكلة (عربي)
+var WO_COL_REQUEST = 5;     // F: رقم الطلب
+var WO_COL_STATUS = 6;      // G: الحالة
+var WO_COL_PROBLEM_EN = 7;  // H: وصف المشكلة (إنجليزي)
+
+/** عدد الأعمدة المعروضة في الجدول */
+var WO_DISPLAY_COLS = 7;
+/** عدد الأعمدة المقروءة/المكتوبة فعلياً في شيت أوامر العمل */
+var WO_READ_COLS = 8;
+
+// ============================================================
+// 7. أعمدة شيت المستخدمين — 0-based
+// ============================================================
+
+var USER_COL_USERNAME = 0;
+var USER_COL_PASSWORD = 1;
+var USER_COL_NAME = 2;
+var USER_COL_POSITION = 3;
+var USER_COL_ROLE = 4;
+var USER_COL_ALLOWED_SHEETS = 5;
+var USER_COL_ACTIVE = 6;
+var USER_COL_DEVICE_ID = 7;
+var USER_COL_IP_BYPASS = 8;
+/**
+ * العمود العاشر (J) مستخدم تاريخياً لغرضين:
+ *  - deviceName في loadUsersFromSheet
+ *  - nationality في getEligibleBreakUsers_ (تُقرأ قيمة "non_saudi" لتخطي الموظف)
+ * تم الحفاظ على السلوك كما هو حرفياً لعدم كسر أي منطق قائم.
+ */
+var USER_COL_FLAGS = 9;
+
+// ============================================================
+// 8. نظام تتبع أوامر العمل (الإضافة الجديدة)
+// ============================================================
+
+/** إجراءات سجل التتبع */
+var TRACK_ACTION_DELIVERED = 'delivered';
+var TRACK_ACTION_CLOSED = 'closed';
+var TRACK_ACTION_REOPENED = 'reopened'; // محجوز للتوسعة المستقبلية (غير مستخدم حالياً)
+
+/** حالات التتبع المشتقة */
+var TRACK_STATE_NOT_DELIVERED = 'NOT_DELIVERED';
+var TRACK_STATE_IN_PROGRESS = 'IN_PROGRESS';
+var TRACK_STATE_CLOSED = 'CLOSED';
+
+/** أعمدة شيت WorkOrderHistory — 0-based */
+var HIST_COL_ID = 0;
+var HIST_COL_PAGE = 1;
+var HIST_COL_REQUEST = 2;
+var HIST_COL_ACTION = 3;
+var HIST_COL_DEPARTMENT = 4;
+var HIST_COL_DELIVERED_TO = 5;
+var HIST_COL_USERNAME = 6;
+var HIST_COL_NAME = 7;
+var HIST_COL_AT = 8;
+var HIST_COL_NOTE = 9;
+
+var HISTORY_HEADERS = [
+  'ID',
+  'الصفحة',
+  'رقم الطلب',
+  'الإجراء',
+  'القسم',
+  'تم التسليم إلى',
+  'اسم المستخدم',
+  'اسم المنفذ',
+  'التاريخ والوقت',
+  'ملاحظات'
+];
+var HISTORY_COLS = HISTORY_HEADERS.length;
+
+/** أقصى طول مسموح لاسم الشخص المستلم */
+var MAX_DELIVERED_TO_LENGTH = 120;
+/** أقصى طول مسموح للقسم المسلَّم إليه */
+var MAX_DELIVERY_DEPARTMENT_LENGTH = 120;
+
+// ============================================================
+// 9. تقرير أوامر العمل اليومية
+// ============================================================
+
+/** تضمين قسم إضافي في التقرير: أوامر سابقة لم يتم إغلاقها (بيانات حقيقية فقط) */
+var REPORT_INCLUDE_PREVIOUS_OPEN = true;
+/** أقصى عدد لأوامر سابقة مفتوحة في التقرير */
+var REPORT_MAX_PREVIOUS_OPEN = 200;
+
+// ============================================================
+// 10. الكاش والمفاتيح
+// ============================================================
+
+var SESSION_TIMEOUT = 86400000;   // 24 ساعة
+var SESSION_CACHE_TTL = 86400;    // 24 ساعة
+var USERS_CACHE_TTL = 1800;       // 30 دقيقة
+var TABLE_CACHE_TTL = 21600;      // 6 ساعات
+var TRACKING_CACHE_TTL = 21600;   // 6 ساعات
+var REQUESTS_CACHE_TTL = 86400;   // 24 ساعة
+var TRANSLATION_CACHE_TTL = 21600; // 6 ساعات
+
+var USERS_CACHE_KEY = 'USERS_V1';
+var DELETE_REQUESTS_CACHE_KEY = 'pendingDeleteRequests';
+var DEVICE_CHANGE_CACHE_KEY = 'pendingDeviceChangeRequests';
+var ADMIN_REQUESTS_VERSION_KEY = 'VER_ADMIN_REQUESTS';
+var DATA_VERSION_PREFIX = 'VER_';
+var TRACKING_VERSION_PREFIX = 'VER_TRACK_';
+var TABLE_CACHE_PREFIX = 'TBL_FAST_';
+var TRACKING_CACHE_PREFIX = 'TRACK_SHEET_';
+
+/** حجم القطعة الواحدة عند تخزين الكاش (الحد الأقصى لقيمة الكاش 100KB) */
+var CACHE_CHUNK_SIZE = 90000;
+/** أقصى عدد قطع عند مسح مفتاح من الكاش */
+var CACHE_MAX_CHUNKS = 100;
+
+// ============================================================
+// 11. مهلات زمنية / قيود
+// ============================================================
+
+var LOCK_TIMEOUT_MS = 10000;
+var SEARCH_DEBOUNCE_MS = 250;
+var AUTO_REFRESH_INTERVAL_MS = 6000;   // نفس الفاصل الحالي في النظام (6 ثوانٍ)
+var ADMIN_BADGE_THROTTLE_MS = 2000;    // منع تكرار طلبات شارات الأدمن خلال نفس اللحظة
+
+/* ============================================================
+   01_Utils.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 01_Utils.gs
+ * ============================================================
+ * دوال مساعدة عامة (Utilities) خالية من أي منطق أعمال خاص.
+ * لا تعرف هذه الدوال شيئاً عن المستخدمين أو أوامر العمل.
+ * ============================================================
+ */
+
+// ============================================================
+// 1. النصوص
+// ============================================================
+
+/** يوحد قيمة اللغة إلى 'ar' أو 'en' */
+function normLang(lang) {
+  return (lang === 'en') ? 'en' : 'ar';
+}
+
+/** تحويل آمن إلى نص مع إزالة الفراغات */
+function str_(value) {
+  if (value === null || value === undefined) return '';
+  return value.toString().trim();
+}
+
+/** تحويل آمن إلى نص بدون trim */
+function rawStr_(value) {
+  if (value === null || value === undefined) return '';
+  return value.toString();
+}
+
+/** مفتاح MD5 مختصر يستخدم في مفاتيح الكاش */
+function md5Key(prefix, text) {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text || '', Utilities.Charset.UTF_8);
+  var hash = Utilities.base64EncodeWebSafe(digest).substring(0, 30).replace(/[^a-zA-Z0-9]/g, '');
+  return prefix + '_' + hash;
+}
+
+/** قراءة قيمة منطقية من خلية شيت بكل الصيغ المحتملة */
+function isTruthyFlag_(value) {
+  return (value === true || value === 'TRUE' || value === 'true' || value === 1 || value === '1');
+}
+
+/** حصر نص بطول أقصى */
+function clampText_(value, maxLength) {
+  var text = str_(value);
+  if (maxLength && text.length > maxLength) {
+    return text.substring(0, maxLength);
+  }
+  return text;
+}
+
+/** إضافة صفر بادئ لرقم */
+function pad2_(num) {
+  var n = parseInt(num, 10);
+  if (isNaN(n)) n = 0;
+  return (n < 10 ? '0' : '') + n;
+}
+
+/** معرّف فريد */
+function uuid_() {
+  return Utilities.getUuid();
+}
+
+// ============================================================
+// 2. الوقت والتاريخ
+// ============================================================
+
+/** الوقت الحالي بصيغة ISO (تخزين غير مرتبط بالمنطقة الزمنية) */
+function nowIso_() {
+  return new Date().toISOString();
+}
+
+/**
+ * تحويل قيمة خلية تاريخ/وقت إلى كائن Date.
+ * تدعم:
+ *  - كائن Date
+ *  - ISO مع منطقة زمنية ("...Z" أو "...+03:00")
+ *  - "yyyy-MM-dd HH:mm:ss"
+ *  - "dd/MM/yyyy HH:mm:ss"
+ *  - "dd/MM/yyyy - hh:mm AM/PM"
+ * ترجع null إذا تعذّر التحويل.
+ */
+function parseSheetDateTime_(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    return isNaN(value.getTime()) ? null : value;
+  }
+
+  var text = value.toString().trim();
+  if (!text) return null;
+
+  // نص يحمل منطقة زمنية صريحة → اتركه للمحرك
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(text)) {
+    var zoned = new Date(text);
+    return isNaN(zoned.getTime()) ? null : zoned;
+  }
+
+  // yyyy-MM-dd [HH:mm[:ss]]  (بتوقيت النظام Asia/Riyadh)
+  var iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (iso) {
+    var isoStr = iso[1] + '-' + pad2_(iso[2]) + '-' + pad2_(iso[3]) + 'T' +
+      pad2_(iso[4] || 0) + ':' + pad2_(iso[5] || 0) + ':' + pad2_(iso[6] || 0) + '+03:00';
+    var dIso = new Date(isoStr);
+    return isNaN(dIso.getTime()) ? null : dIso;
+  }
+
+  // dd/MM/yyyy [HH:mm[:ss]] [AM/PM]
+  var dmy = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,\-]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM|am|pm)?)?/);
+  if (dmy) {
+    var hour = parseInt(dmy[4] || '0', 10);
+    var ampm = dmy[7] ? dmy[7].toUpperCase() : '';
+    if (ampm === 'PM' && hour < 12) hour += 12;
+    if (ampm === 'AM' && hour === 12) hour = 0;
+    var dDmy = new Date(dmy[3] + '-' + pad2_(dmy[2]) + '-' + pad2_(dmy[1]) + 'T' +
+      pad2_(hour) + ':' + pad2_(dmy[5] || 0) + ':' + pad2_(dmy[6] || 0) + '+03:00');
+    return isNaN(dDmy.getTime()) ? null : dDmy;
+  }
+
+  var fallback = new Date(text);
+  return isNaN(fallback.getTime()) ? null : fallback;
+}
+
+/** تحويل ISO مخزَّن إلى ميلي ثانية */
+function isoToMillis_(iso) {
+  var d = parseSheetDateTime_(iso);
+  return d ? d.getTime() : null;
+}
+
+/** مفتاح اليوم (yyyy-MM-dd) بتوقيت النظام */
+function dateKeyOf_(date) {
+  if (!date) return '';
+  return Utilities.formatDate(date, APP_TIMEZONE, 'yyyy-MM-dd');
+}
+
+/** مفتاح اليوم الحالي */
+function todayKey_() {
+  return Utilities.formatDate(new Date(), APP_TIMEZONE, 'yyyy-MM-dd');
+}
+
+/** هل يقع هذا الوقت في نفس يوم المفتاح المعطى (بتوقيت النظام)؟ */
+function isSameDayKey_(date, dayKey) {
+  if (!date || !dayKey) return false;
+  return dateKeyOf_(date) === dayKey;
+}
+
+/** عرض التاريخ: dd/MM/yyyy */
+function formatDateDisplay_(date) {
+  if (!date) return '—';
+  return Utilities.formatDate(date, APP_TIMEZONE, 'dd/MM/yyyy');
+}
+
+/** عرض الوقت: hh:mm a */
+function formatTimeDisplay_(date) {
+  if (!date) return '—';
+  return Utilities.formatDate(date, APP_TIMEZONE, 'hh:mm a');
+}
+
+/** عرض التاريخ والوقت: dd/MM/yyyy - hh:mm a */
+function formatDateTimeDisplay_(date) {
+  if (!date) return '—';
+  return Utilities.formatDate(date, APP_TIMEZONE, 'dd/MM/yyyy') + ' - ' +
+    Utilities.formatDate(date, APP_TIMEZONE, 'hh:mm a');
+}
+
+/** عرض التاريخ والوقت بثوانٍ (لسجل التدقيق) */
+function formatDateTimeSeconds_(date) {
+  if (!date) return '—';
+  return Utilities.formatDate(date, APP_TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+}
+
+// ============================================================
+// 3. حساب المدد
+// ============================================================
+
+/**
+ * فرق المدة بالميلي ثانية.
+ * إذا كانت endDate غير محددة يُستخدم الوقت الحالي.
+ * ترجع null إذا لم تكن بداية المدة محددة.
+ */
+function durationMsBetween_(startDate, endDate) {
+  if (!startDate) return null;
+  var end = endDate ? endDate : new Date();
+  var diff = end.getTime() - startDate.getTime();
+  return diff < 0 ? 0 : diff;
+}
+
+/** مدة بصيغة مقروءة طويلة: "3 ساعات و30 دقيقة" */
+function formatDurationLong_(ms) {
+  if (ms === null || ms === undefined || isNaN(ms)) return '—';
+  if (ms < 0) ms = 0;
+
+  var totalSeconds = Math.floor(ms / 1000);
+  var days = Math.floor(totalSeconds / 86400);
+  var hours = Math.floor((totalSeconds % 86400) / 3600);
+  var minutes = Math.floor((totalSeconds % 3600) / 60);
+
+  var parts = [];
+  if (days > 0) parts.push(days === 1 ? 'يوم' : (days === 2 ? 'يومان' : days + ' أيام'));
+  if (hours > 0) parts.push(hours === 1 ? 'ساعة' : (hours === 2 ? 'ساعتان' : hours + ' ساعات'));
+  if (minutes > 0) parts.push(minutes === 1 ? 'دقيقة' : (minutes === 2 ? 'دقيقتان' : minutes + ' دقائق'));
+
+  if (parts.length === 0) return 'أقل من دقيقة';
+  return parts.join(' و');
+}
+
+/** مدة بصيغة مختصرة للجداول: "3س 30د" */
+function formatDurationShort_(ms) {
+  if (ms === null || ms === undefined || isNaN(ms)) return '—';
+  if (ms < 0) ms = 0;
+
+  var totalSeconds = Math.floor(ms / 1000);
+  var days = Math.floor(totalSeconds / 86400);
+  var hours = Math.floor((totalSeconds % 86400) / 3600);
+  var minutes = Math.floor((totalSeconds % 3600) / 60);
+
+  if (days > 0) return days + 'ي ' + hours + 'س';
+  if (hours > 0) return hours + 'س ' + minutes + 'د';
+  if (minutes > 0) return minutes + 'د';
+  return totalSeconds > 0 ? totalSeconds + 'ث' : '0د';
+}
+
+// ============================================================
+// 4. الحالات
+// ============================================================
+
+/**
+ * ترجمة الأشياء الثابتة (القسم / الحالة) عند اختيار الإنجليزية:
+ * "كهربائي - Electrical" → "Electrical" ، "مغلقة - Closed" → "Closed".
+ * النص الذي لا يحتوي عربي يُرجَع كما هو.
+ */
+function englishPart_(text) {
+  var t = str_(text);
+  if (!t) return t;
+  if (!/[\u0600-\u06FF]/.test(t)) return t;
+  var idx = t.lastIndexOf(' - ');
+  if (idx === -1) return t;
+  var tail = t.substring(idx + 3).trim();
+  return tail || t;
+}
+
+/** هل الحالة الحالية للنظام تعني "مغلقة"؟ */
+function isClosedStatus_(status) {
+  return str_(status).indexOf('مغلقة') !== -1;
+}
+
+/** تصنيف صف حسب الحالة الحالية للنظام */
+function statusRowClass_(status) {
+  var s = str_(status).toLowerCase();
+  if (s.indexOf('تحت الاجراء') !== -1) return 'red-row';
+  if (s.indexOf('تحتاج موارد') !== -1) return 'yellow-row';
+  if (s.indexOf('قطع غيار') !== -1) return 'blue-row';
+  if (s.indexOf('مغلقة') !== -1) return 'green-row';
+  return '';
+}
+
+/** أولوية ترتيب الحالات في الجدول (نفس المنطق الحالي) */
+function statusSortPriority_(status) {
+  var s = str_(status);
+  if (s.indexOf('تحت الاجراء') !== -1) return 1;
+  if (s.indexOf('تحتاج موارد') !== -1) return 2;
+  if (s.indexOf('قطع غيار') !== -1) return 3;
+  if (s.indexOf('مغلقة') !== -1) return 4;
+  return 5;
+}
+
+/* ============================================================
+   02_Cache.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 02_Cache.gs
+ * ============================================================
+ * طبقة الكاش والنسخ (Versions).
+ *
+ * الفكرة:
+ *  - كل مجموعة بيانات لها "نسخة" مخزَّنة في ScriptProperties.
+ *  - أي عملية كتابة ترفع النسخة فتصبح بيانات الكاش قديمة تلقائياً.
+ *  - الواجهة تسأل عن النسخ فقط (طلب واحد خفيف) وتعيد الجلب عند التغيير.
+ *
+ * أنواع النسخ:
+ *  - DATA  (VER_<sheet>)        : بيانات شيت أوامر العمل نفسه
+ *  - TRACK (VER_TRACK_<sheet>)  : بيانات التتبع (التسليم/الإغلاق)
+ *  - ADMIN (VER_ADMIN_REQUESTS) : طلبات الأدمن (حذف + تغيير جهاز)
+ * ============================================================
+ */
+
+// ============================================================
+// 1. كاش مجزّأ (يدعم قيَم أكبر من حد الكاش الواحد)
+// ============================================================
+
+function cachePut(key, obj, ttl) {
+  var s = JSON.stringify(obj);
+  var CH = CACHE_CHUNK_SIZE;
+  var n = Math.ceil(s.length / CH);
+  var parts = {};
+  for (var i = 0; i < n; i++) {
+    parts[key + '_' + i] = s.substr(i * CH, CH);
+  }
+  parts[key + '_n'] = String(n);
+  CacheService.getScriptCache().putAll(parts, ttl || 120);
+}
+
+function cacheGet(key) {
+  var c = CacheService.getScriptCache();
+  var n = c.get(key + '_n');
+  if (!n) return null;
+  n = parseInt(n, 10);
+  if (isNaN(n) || n <= 0) return null;
+
+  var keys = [];
+  for (var i = 0; i < n; i++) {
+    keys.push(key + '_' + i);
+  }
+  var got = c.getAll(keys);
+  var s = '';
+  for (var j = 0; j < n; j++) {
+    if (got[keys[j]] === undefined) return null;
+    s += got[keys[j]];
+  }
+  try {
+    return JSON.parse(s);
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearCacheKey(key) {
+  var c = CacheService.getScriptCache();
+  c.remove(key);
+  c.remove(key + '_n');
+  for (var i = 0; i < CACHE_MAX_CHUNKS; i++) {
+    c.remove(key + '_' + i);
+  }
+}
+
+// ============================================================
+// 2. نسخة بيانات أوامر العمل
+// ============================================================
+
+/** رفع نسخة بيانات شيت أوامر العمل + إسقاط كاش الجدول */
+function bumpVersion(sheetName) {
+  PropertiesService.getScriptProperties().setProperty(DATA_VERSION_PREFIX + sheetName, String(Date.now()));
+  clearCacheKey(TABLE_CACHE_PREFIX + sheetName + '_ar');
+  clearCacheKey(TABLE_CACHE_PREFIX + sheetName + '_en');
+}
+
+/** قراءة نسخة بيانات شيت أوامر العمل (بعد التحقق من الصلاحية) */
+function getDataVersion(sheetName, sessionToken) {
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return '0';
+  }
+  return PropertiesService.getScriptProperties().getProperty(DATA_VERSION_PREFIX + sheetName) || '0';
+}
+
+// ============================================================
+// 3. نسخة بيانات التتبع (التسليم / الإغلاق)
+// ============================================================
+
+/** رفع نسخة التتبع + إسقاط كاش حالات التتبع */
+function bumpTrackingVersion(sheetName) {
+  PropertiesService.getScriptProperties().setProperty(TRACKING_VERSION_PREFIX + sheetName, String(Date.now()));
+  clearCacheKey(TRACKING_CACHE_PREFIX + sheetName);
+}
+
+// ============================================================
+// 3ب. بصمة عدد صفوف سجل التتبع (WorkOrderHistory)
+// ============================================================
+// السبب: مفتاح حالة التتبع يعتمد على أحداث السجل. فلو حذف المستخدم صفوفاً
+// يدوياً من الشيت لا يتغيّر أي "نسخة" ⇒ تبقى الحالة القديمة (شبحية) وتظهر
+// «مضى على التسليم» لأمر لم يعد له تسليم. بصمة عدد الصفوف تكشف ذلك فوراً.
+
+var HISTORY_FP_CACHE_KEY = 'HISTORY_ROW_COUNT';
+var HISTORY_FP_CACHE_TTL = 15; // ثانية (كاش مشترك لكل المستخدمين)
+
+/** عدد صفوف سجل التتبع — قراءة مباشرة (بلا كاش) */
+function getHistoryRowCount_() {
+  try {
+    var sheet = getSheet_(SHEET_HISTORY);
+    if (!sheet) return 0;
+    return Math.max(0, sheet.getLastRow() - 1); // ناقص صف الترويسة
+  } catch (e) {
+    return -1;
+  }
+}
+
+/** عدد صفوف سجل التتبع — مع كاش قصير (يُستخدم في فحص النسخ الدوري) */
+function getHistoryRowCountCached_() {
+  var cached = cacheGet(HISTORY_FP_CACHE_KEY);
+  if (cached && typeof cached.n === 'number') return cached.n;
+
+  var n = getHistoryRowCount_();
+  cachePut(HISTORY_FP_CACHE_KEY, { n: n }, HISTORY_FP_CACHE_TTL);
+  return n;
+}
+
+/** قراءة نسخة التتبع */
+function getTrackingVersion(sheetName) {
+  if (!sheetName) return '0';
+  return PropertiesService.getScriptProperties().getProperty(TRACKING_VERSION_PREFIX + sheetName) || '0';
+}
+
+// ============================================================
+// 4. نسخة طلبات الأدمن (حذف + تغيير جهاز)
+// ============================================================
+
+function bumpAdminRequestsVersion() {
+  PropertiesService.getScriptProperties().setProperty(ADMIN_REQUESTS_VERSION_KEY, String(Date.now()));
+}
+
+function getAdminRequestsVersion(sessionToken) {
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return '0';
+  }
+  return PropertiesService.getScriptProperties().getProperty(ADMIN_REQUESTS_VERSION_KEY) || '0';
+}
+
+// ============================================================
+// 5. طلب موحّد لكل النسخ (تقليل عدد الطلبات إلى الباكند)
+// ============================================================
+
+/**
+ * يرجع كل النسخ المطلوبة للواجهة في طلب واحد:
+ *  - dataVersion          : لتحديث جدول أوامر العمل
+ *  - trackingVersion      : لتحديث بيانات التسليم/الإغلاق
+ *  - adminRequestsVersion : لتحديث شارات الأدمن (أدمن فقط)
+ *
+ * الواجهة كانت تُرسل طلبين كل 6 ثوانٍ (getDataVersion + getAdminRequestsVersion)
+ * والآن ترسل طلباً واحداً.
+ */
+function getVersions(sheetName, sessionToken) {
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { dataVersion: '0', trackingVersion: '0', adminRequestsVersion: '0' };
+  }
+
+  var allowed = canAccessSheet(sessionToken, sheetName);
+  var adminIsAdmin = (user.role === ROLES.ADMIN);
+
+  // قراءة واحدة لكل خصائص السكربت (أسرع من ثلاث قراءات منفصلة)
+  var props = PropertiesService.getScriptProperties().getProperties();
+
+  // نسخة التتبع + بصمة عدد صفوف السجل:
+  // أي حذف/إضافة يدوية لصفوف WorkOrderHistory تُغيّر هذه القيمة ⇒ تُحدَّث الواجهة فوراً
+  // وتُلغى أي حالة تتبع «شبحية» لأمر حُذف سجله.
+  var trackingVersion = allowed
+    ? (props[TRACKING_VERSION_PREFIX + sheetName] || '0') + '-' + getHistoryRowCountCached_()
+    : '0';
+
+  return {
+    dataVersion: allowed ? (props[DATA_VERSION_PREFIX + sheetName] || '0') : '0',
+    trackingVersion: trackingVersion,
+    adminRequestsVersion: adminIsAdmin ? (props[ADMIN_REQUESTS_VERSION_KEY] || '0') : '0'
+  };
+}
+
+/* ============================================================
+   03_Messages.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 03_Messages.gs
+ * ============================================================
+ * كل نصوص النظام (عربي / إنجليزي) في مكان واحد + دوال الترجمة.
+ * لإضافة نص جديد: أضف مفتاحاً واحداً هنا واستخدمه عبر M('key', lang).
+ * ============================================================
+ */
+
+var MESSAGES = {
+  noUsers: { ar: "❌ لا يوجد مستخدمين في شيت 'Users'", en: "❌ No users found in the 'Users' sheet" },
+  invalidCredentials: { ar: "❌ اسم المستخدم أو كلمة المرور غير صحيحة", en: "❌ Incorrect username or password" },
+  invalidSession: { ar: "❌ جلسة غير صالحة. يرجى تسجيل الدخول مرة أخرى.", en: "❌ Invalid session. Please log in again." },
+  noAccessPage: { ar: "⛔ غير مصرح لك بالوصول إلى هذه الصفحة", en: "⛔ You are not authorized to access this page" },
+  sheetNotFound: { ar: "❌ لم يتم العثور على الصفحة", en: "❌ Sheet not found" },
+  pageNotFoundNamed: { ar: "❌ لم يتم العثور على صفحة {name}", en: "❌ Sheet '{name}' not found" },
+  deleteRequestSent: { ar: "✅ تم إرسال طلب الحذف إلى الأدمن. في انتظار الموافقة.", en: "✅ Delete request sent to the admin. Awaiting approval." },
+  notAuthorized: { ar: "غير مصرح", en: "Not authorized" },
+  requestNotFound: { ar: "لم يتم العثور على الطلب", en: "Request not found" },
+  deleteRequestRejected: { ar: "✅ تم رفض طلب الحذف", en: "✅ Delete request rejected" },
+  orderDeleted: { ar: "✅ تم حذف أمر العمل رقم {num} بنجاح", en: "✅ Work order #{num} deleted successfully" },
+  requestNumberNotFound: { ar: "❌ لم يتم العثور على رقم الطلب: {num}", en: "❌ Request number not found: {num}" },
+  genericError: { ar: "❌ خطأ: {err}", en: "❌ Error: {err}" },
+  readOnlyStatus: { ar: "⛔ ليس لديك صلاحية تغيير الحالة (صلاحية قراءة فقط)", en: "⛔ You don't have permission to change status (read-only access)" },
+  statusLockedByRequest: { ar: "⛔ لا يمكنك تغيير هذه الحالة. الطلبات التي حالتها 'تحتاج موارد' أو 'قطع غيار' لا يمكن تعديلها.", en: "⛔ You cannot change this status. Orders marked 'Need Request' or 'Spare Parts' cannot be edited." },
+  statusNotAllowed: { ar: "⛔ غير مسموح لك بتغيير الحالة إلى '{status}'. مسموح فقط بـ: تحت الاجراء - In Progress / مغلقة - Closed", en: "⛔ You are not allowed to set status to '{status}'. Only allowed: In Progress / Closed" },
+  noPermissionStatus: { ar: "⛔ غير مصرح لك. ليس لديك صلاحية تغيير الحالة.", en: "⛔ Not authorized. You don't have permission to change status." },
+  statusUpdated: { ar: "✅ تم تحديث الحالة بنجاح", en: "✅ Status updated successfully" },
+  readOnlyAdd: { ar: "⛔ ليس لديك صلاحية إضافة أوامر عمل (صلاحية قراءة فقط)", en: "⛔ You don't have permission to add work orders (read-only access)" },
+  noPermissionAdd: { ar: "⛔ غير مصرح لك. ليس لديك صلاحية إضافة أوامر عمل.", en: "⛔ Not authorized. You don't have permission to add work orders." },
+  requestNumberExists: { ar: "❌ رقم الطلب '{num}' موجود مسبقاً! الرجاء استخدام رقم آخر.", en: "❌ Request number '{num}' already exists! Please use a different number." },
+  orderAdded: { ar: "✅ تم إضافة أمر العمل رقم {num} بنجاح", en: "✅ Work order #{num} added successfully" },
+  readOnlyDelete: { ar: "⛔ ليس لديك صلاحية حذف أوامر العمل (صلاحية قراءة فقط)", en: "⛔ You don't have permission to delete work orders (read-only access)" },
+  pwMismatch: { ar: "❌ الرقم السري الجديد وتأكيده غير متطابقين", en: "❌ New password and confirmation do not match" },
+  pwEmpty: { ar: "❌ الرقم السري الجديد لا يمكن أن يكون فارغاً", en: "❌ New password cannot be empty" },
+  pwSameAsOld: { ar: "❌ الرقم السري الجديد يجب أن يختلف عن القديم", en: "❌ New password must be different from the old one" },
+  usersSheetMissing: { ar: "❌ شيت 'Users' غير موجود", en: "❌ 'Users' sheet not found" },
+  oldPwWrong: { ar: "❌ الرقم السري الحالي غير صحيح", en: "❌ Current password is incorrect" },
+  accountInactive: { ar: "❌ حسابك غير نشط. لا يمكن تغيير الرقم السري.", en: "❌ Your account is inactive. Cannot change password." },
+  accountNotFound: { ar: "❌ لم يتم العثور على حسابك في النظام", en: "❌ Your account was not found in the system" },
+  pwChanged: { ar: "تم تغيير الرقم السري بنجاح. يرجى استخدام الرقم الجديد في تسجيل الدخول ✅.", en: "Password changed successfully. Please use the new password to log in ✅." },
+  readOnlyNotes: { ar: "⛔ ليس لديك صلاحية إضافة ملاحظات (صلاحية قراءة فقط)", en: "⛔ You don't have permission to add notes (read-only access)" },
+  noteEmpty: { ar: "❌ نص الملاحظة لا يمكن أن يكون فارغاً", en: "❌ Note text cannot be empty" },
+  noteAdded: { ar: "✅ تم إضافة الملاحظة بنجاح", en: "✅ Note added successfully" },
+  logoutSuccess: { ar: "✅ تم تسجيل الخروج بنجاح", en: "✅ Logged out successfully" },
+  breakOutsideTime: { ar: "⏰ البريك متاح من {start} إلى {end} فقط (مع مرونة {flex} دقائق)", en: "⏰ Break is available from {start} to {end} only (with {flex} min flexibility)" },
+  breakOutsideLocation: { ar: "📍 أنت خارج نطاق موقع العمل. المسافة الحالية {distance} متر.", en: "📍 You are outside the work location. Current distance: {distance} meters." },
+  breakLocationDenied: { ar: "📍 لم يتم الحصول على موقعك بشكل صحيح. اسمح للموقع الجغرافي.", en: "📍 Your location could not be obtained correctly." },
+  breakSuccess: { ar: "✅ تم تسجيل بداية البريك بنجاح", en: "✅ Break started successfully" },
+  breakEndSuccess: { ar: "✅ تم تسجيل نهاية البريك بنجاح", en: "✅ Break ended successfully" },
+  breakAlreadyStarted: { ar: "⚠️ تم تسجيل البريك مسبقًا اليوم.", en: "⚠️ Break has already been recorded today." },
+  breakNotStarted: { ar: "⚠️ لم يتم بدء البريك لهذا اليوم.", en: "⚠️ No break has been started today." },
+  breakAlreadyEnded: { ar: "⚠️ تم إنهاء البريك مسبقًا.", en: "⚠️ Break has already been ended." },
+  breakSettingsMissing: { ar: "❌ حدد بداية ونهاية البريك في Set_Breaks في الخليتين B2 و B3.", en: "❌ Set the break start/end in Set_Breaks cells B2 and B3." },
+  breakDurationMissing: { ar: "❌ لم يتم تحديد مدة البريك في Set_Breaks! حدد القيمة في الخلية B5 (بالدقائق).", en: "❌ Break duration not set in Set_Breaks! Set the value in cell B5 (in minutes)." },
+  breakDurationInvalid: { ar: "❌ مدة البريك في Set_Breaks غير صحيحة! يجب أن تكون رقماً موجباً (مثال: 15).", en: "❌ Break duration in Set_Breaks is invalid! Must be a positive number (e.g., 15)." },
+  breakRadiusInvalid: { ar: "❌ نصف قطر الموقع في Set_Breaks غير صحيح! حدد قيمة موجبة في B4.", en: "❌ Location radius in Set_Breaks is invalid! Set a positive value in B4." },
+  breakTimeInvalid: { ar: "❌ وقت البريك في Set_Breaks غير صحيح.", en: "❌ Break time in Set_Breaks is invalid." },
+  breakLatMissing: { ar: "❌ لم يتم تحديد Latitude (خط العرض) في Set_Breaks! حدد القيمة في الخلية B6.", en: "❌ Latitude not set in Set_Breaks! Set the value in cell B6." },
+  breakLatInvalid: { ar: "❌ Latitude (خط العرض) في Set_Breaks غير صحيح! يجب أن يكون رقماً بين -90 و 90.", en: "❌ Latitude in Set_Breaks is invalid! Must be a number between -90 and 90." },
+  breakLngMissing: { ar: "❌ لم يتم تحديد Longitude (خط الطول) في Set_Breaks! حدد القيمة في الخلية B7.", en: "❌ Longitude not set in Set_Breaks! Set the value in cell B7." },
+  breakLngInvalid: { ar: "❌ Longitude (خط الطول) في Set_Breaks غير صحيح! يجب أن يكون رقماً بين -180 و 180.", en: "❌ Longitude in Set_Breaks is invalid! Must be a number between -180 and 180." },
+  breakFlexibilityMissing: { ar: "❌ لم يتم تحديد مرونة بداية البريك في Set_Breaks! حدد القيمة في الخلية B8 (بالدقائق).", en: "❌ Break flexibility not set in Set_Breaks! Set the value in cell B8 (in minutes)." },
+  breakFlexibilityInvalid: { ar: "❌ مرونة بداية البريك في Set_Breaks غير صحيحة! يجب أن تكون رقماً صحيحاً غير سالب.", en: "❌ Break flexibility in Set_Breaks is invalid! Must be a non-negative number." },
+  breakMinDurationMissing: { ar: "❌ لم يتم تحديد الحد الأدنى لمدة البريك في Set_Breaks! حدد القيمة في الخلية B9 (بالدقائق).", en: "❌ Minimum break duration not set in Set_Breaks! Set the value in cell B9 (in minutes)." },
+  breakMinDurationInvalid: { ar: "❌ الحد الأدنى لمدة البريك في Set_Breaks غير صحيح! يجب أن يكون رقماً موجباً.", en: "❌ Minimum break duration in Set_Breaks is invalid! Must be a positive number." },
+  breakTooShort: { ar: "⛔ مدة البريك الحالية ({actual} دقائق) أقل من الحد الأدنى المطلوب ({min} دقائق). يتبقى {remaining} دقيقة للوصول إلى الحد الأدنى.", en: "⛔ Current break duration ({actual} minutes) is less than the minimum required ({min} minutes). {remaining} minutes remaining to reach the minimum." },
+  breakEndPrevented: { ar: "⛔ لا يمكن إنهاء الاستراحة قبل {remaining} دقيقة من الوصول للحد الأدنى", en: "⛔ Cannot end break before {remaining} minutes to reach minimum" },
+  breakCancelSuccess: { ar: "✅ تم إلغاء البريك بنجاح", en: "✅ Break cancelled successfully" },
+  breakCancelOutsideLocation: { ar: "📍 أنت خارج نطاق موقع العمل. لا يمكن إلغاء البريك من الخارج. المسافة {distance} متر.", en: "📍 You are outside the work location. Cannot cancel break from outside. Distance: {distance} meters." },
+  breakOldOpenFound: { ar: "⚠️ لديك بريك سابق لم يتم إنهاؤه. يجب إنهاء البريك السابق أولًا قبل بدء بريك جديد.", en: "⚠️ You have a previous break that has not been ended. You must end the previous break before starting a new one." },
+  breakExpired: { ar: "⏰ انتهت صلاحية البريك تلقائيًا بسبب تجاوز 24 ساعة.", en: "⏰ Break expired automatically after exceeding 24 hours." },
+  deviceMissing: { ar: "❌ تعذر التعرف على الجهاز. يرجى تحديث الصفحة.", en: "❌ Could not identify your device. Please refresh the page." },
+  deviceMismatch: { ar: "⛔ تم تسجيل الدخول من جهاز مختلف. تم إرسال طلب تغيير إلى الأدمن.", en: "⛔ Login attempted from different device. Device change request sent to admin." },
+  deviceSaved: { ar: "تم ربط حسابك بهذا الجهاز.", en: "Your account has been linked to this device." },
+  deviceChangeApproved: { ar: "✅ تم تحديث الجهاز للمستخدم {username} إلى: {newDevice}", en: "✅ Device updated for user {username} to: {newDevice}" },
+  deviceChangeRejected: { ar: "❌ تم رفض طلب تغيير الجهاز للمستخدم {username}", en: "❌ Device change request rejected for user {username}" },
+  deviceChangeRequestSent: { ar: "📨 تم إرسال طلب تغيير الجهاز إلى الأدمن. يرجى الانتظار حتى الموافقة.", en: "📨 Device change request sent to admin. Please wait for approval." },
+  deviceRequestNotFound: { ar: "❌ طلب تغيير الجهاز غير موجود", en: "❌ Device change request not found" },
+  deviceRequestAlreadyProcessed: { ar: "⚠️ هذا الطلب تمت معالجته مسبقاً", en: "⚠️ This request has already been processed" },
+
+  // ==========================================================
+  // نظام تتبع أوامر العمل (الإضافة الجديدة)
+  // ==========================================================
+  trackingNotAuthorized: { ar: "⛔ غير مصرح لك. تسليم وإغلاق أوامر العمل متاح للمدير والمحرر فقط.", en: "⛔ Not authorized. Delivering and closing work orders is limited to Admin and Editor." },
+  trackingDepartmentRequired: { ar: "❌ يجب اختيار القسم قبل التسليم", en: "❌ Department is required before delivering" },
+  trackingDeliveredToRequired: { ar: "❌ يجب تحديد الشخص المستلم", en: "❌ The recipient is required" },
+  trackingDeliveredToTooLong: { ar: "❌ اسم الشخص المستلم طويل جداً (الحد الأقصى {max} حرف)", en: "❌ Recipient name is too long (max {max} characters)" },
+  trackingDepartmentTooLong: { ar: "❌ اسم القسم طويل جداً (الحد الأقصى {max} حرف)", en: "❌ Department name is too long (max {max} characters)" },
+  trackingOrderClosed: { ar: "⛔ أمر العمل مغلق حالياً. لا يمكن تسليمه. غيّر حالة الأمر أولاً إذا كان الإغلاق غير صحيح.", en: "⛔ The work order is currently closed and cannot be delivered. Change its status first if the closure is incorrect." },
+  trackingAlreadyClosed: { ar: "⚠️ أمر العمل مغلق مسبقاً وتم تسجيل وقت الإغلاق.", en: "⚠️ The work order is already closed and its closing time is recorded." },
+  trackingNotDeliveredYet: { ar: "❌ لا يمكن إغلاق أمر العمل قبل تسليمه. قم بتسليم أمر العمل أولاً.", en: "❌ The work order cannot be closed before it is delivered. Deliver it first." },
+  trackingDeliverSuccess: { ar: "✅ تم تسليم أمر العمل رقم {num} إلى {name} - قسم {dept}", en: "✅ Work order #{num} delivered to {name} - {dept} department" },
+  trackingRedeliverSuccess: { ar: "✅ تم تحديث تسليم أمر العمل رقم {num} إلى {name} - قسم {dept}", en: "✅ Delivery of work order #{num} updated to {name} - {dept} department" },
+  trackingCloseSuccess: { ar: "✅ تم إغلاق أمر العمل رقم {num}. المدة الإجمالية: {duration}", en: "✅ Work order #{num} closed. Total duration: {duration}" },
+  trackingHistorySheetMissing: { ar: "❌ تعذر إنشاء شيت سجل التتبع 'WorkOrderHistory'", en: "❌ Could not create the tracking history sheet 'WorkOrderHistory'" },
+  trackingNotFound: { ar: "❌ لم يتم العثور على بيانات تتبع لهذا الأمر", en: "❌ No tracking data found for this work order" },
+  lockBusy: { ar: "⛔ النظام مشغول حالياً بعملية أخرى على نفس الأمر. أعد المحاولة بعد لحظة.", en: "⛔ The system is busy with another operation on the same order. Please try again in a moment." },
+
+  // ==========================================================
+  // تقرير أوامر العمل اليومية
+  // ==========================================================
+  reportNotAuthorized: { ar: "⛔ غير مصرح لك بطباعة تقرير أوامر العمل اليومية.", en: "⛔ You are not authorized to print the daily work orders report." },
+  reportSheetNotFound: { ar: "❌ تعذر إنشاء التقرير: الصفحة غير موجودة", en: "❌ Could not build the report: sheet not found" },
+  reportTitle: { ar: "أوامر العمل اليومية", en: "Daily Work Orders" },
+  reportTotalOrders: { ar: "إجمالي أوامر العمل", en: "Total work orders" },
+  reportNotDeliveredCount: { ar: "لم يتم التسليم", en: "Not delivered" },
+  reportDeliveredCount: { ar: "تم التسليم", en: "Delivered" },
+  reportInProgressCount: { ar: "قيد التنفيذ", en: "In progress" },
+  reportClosedCount: { ar: "مغلقة", en: "Closed" },
+  reportPreviousOpenTitle: { ar: "أوامر سابقة لم يتم إغلاقها", en: "Previous orders still open" },
+  reportScopeNote: { ar: "يعرض هذا التقرير كل أمر عمل له نشاط في اليوم (تم إنشاؤه أو تسليمه أو إغلاقه اليوم).", en: "This report lists every work order with activity today (created, delivered or closed today)." },
+  reportPreviousOpenNote: { ar: "أوامر أُنشئت في أيام سابقة وما زالت مُسلَّمة ولم تُغلق — لا يوجد لها نشاط اليوم.", en: "Orders created on previous days that are still delivered and not closed — no activity today." },
+  reportDeliveryIndexTitle: { ar: "فهرس التسليمات", en: "Deliveries index" },
+  reportDeliveryIndexNote: { ar: "كل تسليم بصف مستقل: رقم أمر العمل، رقم التسليم (كم مرة سُلّم)، القسم، الشخص المستلم، من قام بالتسليم، وقت التسليم، والمدة من فتح الأمر حتى التسليم ومن التسليم حتى الإغلاق.", en: "Each delivery is a separate row: work order number, delivery number, department, recipient, delivered by, delivery time, and durations." }
+};
+
+/**
+ * ترجمة مفتاح نصي إلى اللغة المطلوبة مع استبدال المتغيرات.
+ */
+function M(key, lang, params) {
+  var entry = MESSAGES[key];
+  if (!entry) return key;
+  var text = (lang === 'en' && entry.en) ? entry.en : entry.ar;
+  if (params) {
+    for (var k in params) {
+      if (Object.prototype.hasOwnProperty.call(params, k)) {
+        text = text.split('{' + k + '}').join(params[k]);
+      }
+    }
+  }
+  return text;
+}
+
+// ============================================================
+// عناوين الصفحات
+// ============================================================
+
+function getSheetTitle(sheetName, lang) {
+  lang = normLang(lang);
+  if (sheetName === SHEET_EYE) {
+    return lang === 'en' ? 'Eye Specialist Hospital' : 'مستشفى العيون التخصصي';
+  }
+  if (sheetName === SHEET_DHAHRAN) {
+    return lang === 'en' ? 'Extended Care Hospital' : 'مستشفى الرعاية المديدة';
+  }
+  return sheetName;
+}
+
+function getSheetIcon(sheetName) {
+  if (sheetName === SHEET_EYE) return 'fa-eye';
+  if (sheetName === SHEET_DHAHRAN) return 'fa-building';
+  return 'fa-folder';
+}
+
+// ============================================================
+// الترجمة الآلية
+// ============================================================
+
+/**
+ * ترجمة مجموعة نصوص إلى الإنجليزية مع استخدام الكاش لتقليل استدعاءات الترجمة.
+ */
+function translateFieldsToEnglish(texts) {
+  var cache = CacheService.getScriptCache();
+  var results = new Array(texts.length);
+  var keys = new Array(texts.length);
+
+  for (var i = 0; i < texts.length; i++) {
+    var txt = (texts[i] || '').toString();
+    if (!txt.trim()) {
+      results[i] = txt;
+      keys[i] = null;
+      continue;
+    }
+    keys[i] = md5Key('TR_EN', txt);
+  }
+
+  var validKeys = keys.filter(function (k) { return k !== null; });
+  var cached = validKeys.length > 0 ? cache.getAll(validKeys) : {};
+  var needTranslate = [];
+
+  for (var j = 0; j < texts.length; j++) {
+    if (keys[j] === null) continue;
+    if (cached[keys[j]] !== undefined) {
+      results[j] = cached[keys[j]];
+    } else {
+      needTranslate.push(j);
+    }
+  }
+
+  var toPut = {};
+  for (var k = 0; k < needTranslate.length; k++) {
+    var idx = needTranslate[k];
+    var original = (texts[idx] || '').toString();
+    try {
+      var translated = LanguageApp.translate(original, '', 'en');
+      results[idx] = translated || original;
+      toPut[keys[idx]] = results[idx];
+    } catch (e) {
+      results[idx] = original;
+    }
+  }
+
+  if (Object.keys(toPut).length > 0) {
+    cache.putAll(toPut, TRANSLATION_CACHE_TTL);
+  }
+
+  return results;
+}
+
+/* ============================================================
+   04_Users.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 04_Users.gs
+ * ============================================================
+ * طبقة الوصول لبيانات المستخدمين (Data Access) + منطق القراءة.
+ * لا تحتوي على أي صلاحيات ولا على أي منطق واجهة.
+ * ============================================================
+ */
+
+/** كاش داخلي للمستخدمين أثناء تنفيذ الطلب الواحد */
+var USERS = null;
+
+/**
+ * قراءة المستخدمين من شيت Users.
+ * (نفس المنطق السابق حرفياً: نفس الأعمدة ونفس شروط النشاط والأدوار)
+ */
+function loadUsersFromSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  if (!sheet) {
+    console.error("❌ 'Users' غير موجود!");
+    return [];
+  }
+
+  var data = sheet.getDataRange().getValues();
+  var users = [];
+  if (data.length < 2) return [];
+
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var username = row[USER_COL_USERNAME] ? row[USER_COL_USERNAME].toString().trim() : "";
+    var password = row[USER_COL_PASSWORD] ? row[USER_COL_PASSWORD].toString().trim() : "";
+    var name = row[USER_COL_NAME] ? row[USER_COL_NAME].toString().trim() : "";
+    var position = row[USER_COL_POSITION] ? row[USER_COL_POSITION].toString().trim() : "";
+    var roleStr = row[USER_COL_ROLE] ? row[USER_COL_ROLE].toString().trim().toUpperCase() : "";
+    var allowedSheetsStr = row[USER_COL_ALLOWED_SHEETS] ? row[USER_COL_ALLOWED_SHEETS].toString().trim() : "";
+    var isActive = row[USER_COL_ACTIVE];
+    var deviceId = row[USER_COL_DEVICE_ID] ? row[USER_COL_DEVICE_ID].toString().trim() : "";
+    var ipBypassValue = row[USER_COL_IP_BYPASS];
+    var ipBypass = (ipBypassValue === true || ipBypassValue === "TRUE" || ipBypassValue === "true" || ipBypassValue === 1 || ipBypassValue === "1");
+    var deviceName = row[USER_COL_FLAGS] ? row[USER_COL_FLAGS].toString().trim() : "";
+
+    var active = isTruthyFlag_(isActive);
+    if (!active || username === "") continue;
+
+    var role;
+    switch (roleStr) {
+      case "ADMIN": role = ROLES.ADMIN; break;
+      case "EDITOR": role = ROLES.EDITOR; break;
+      case "EYE_FOLLOW_UP": role = ROLES.EYE_FOLLOW_UP; break;
+      case "DHAHRAN_FOLLOW_UP": role = ROLES.DHAHRAN_FOLLOW_UP; break;
+      case "VIEWER": role = ROLES.VIEWER; break;
+      default: continue;
+    }
+
+    var allowedSheets = allowedSheetsStr !== ""
+      ? allowedSheetsStr.split(',').map(function (s) { return s.trim(); })
+      : [];
+
+    var finalPosition = position;
+    if (!finalPosition) {
+      switch (role) {
+        case ROLES.ADMIN: finalPosition = "مدير"; break;
+        case ROLES.EDITOR: finalPosition = "محرر"; break;
+        case ROLES.EYE_FOLLOW_UP: finalPosition = "متابعة العيون"; break;
+        case ROLES.DHAHRAN_FOLLOW_UP: finalPosition = "متابعة الظهران"; break;
+        case ROLES.VIEWER: finalPosition = "مشاهد"; break;
+        default: finalPosition = "مستخدم";
+      }
+    }
+
+    users.push({
+      username: username,
+      password: password,
+      name: name,
+      position: finalPosition,
+      role: role,
+      allowedSheets: allowedSheets,
+      deviceId: deviceId,
+      ipBypass: ipBypass,
+      deviceName: deviceName
+    });
+  }
+
+  return users;
+}
+
+/** قراءة المستخدمين مع كاش (30 دقيقة) */
+function getUsers() {
+  if (USERS) return USERS;
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get(USERS_CACHE_KEY);
+  if (cached) {
+    USERS = JSON.parse(cached);
+    return USERS;
+  }
+  USERS = loadUsersFromSheet();
+  cache.put(USERS_CACHE_KEY, JSON.stringify(USERS), USERS_CACHE_TTL);
+  return USERS;
+}
+
+/** إجبار إعادة قراءة المستخدمين */
+function refreshUsers() {
+  CacheService.getScriptCache().remove(USERS_CACHE_KEY);
+  USERS = loadUsersFromSheet();
+  CacheService.getScriptCache().put(USERS_CACHE_KEY, JSON.stringify(USERS), USERS_CACHE_TTL);
+  return USERS;
+}
+
+/**
+ * المستخدمون المؤهلون لسجل البريك.
+ * (نفس المنطق السابق: نشط + ليس دور متابعة + ليس non_saudi)
+ */
+function getEligibleBreakUsers_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  if (!sheet) return [];
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return [];
+
+  var users = [];
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var username = row[USER_COL_USERNAME] ? row[USER_COL_USERNAME].toString().trim() : "";
+    if (!username) continue;
+
+    var active = isTruthyFlag_(row[USER_COL_ACTIVE]);
+    if (!active) continue;
+
+    var roleStr = row[USER_COL_ROLE] ? row[USER_COL_ROLE].toString().trim().toUpperCase() : "";
+    if (roleStr.indexOf("FOLLOW_UP") !== -1) continue;
+
+    var nationality = row[USER_COL_FLAGS] ? row[USER_COL_FLAGS].toString().trim().toLowerCase() : "";
+    if (nationality === "non_saudi") continue;
+
+    users.push({
+      username: username,
+      name: row[USER_COL_NAME] ? row[USER_COL_NAME].toString().trim() : ""
+    });
+  }
+  return users;
+}
+
+/**
+ * أسماء المستخدمين النشطين (بيانات حقيقية من شيت Users)
+ * تُستخدم كخيارات "الشخص المستلم" في نافذة تسليم أمر العمل.
+ */
+function getActiveUserNames_() {
+  var list = getUsers();
+  var names = [];
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var name = str_(list[i].name) || str_(list[i].username);
+    if (!name) continue;
+    var key = name.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    names.push(name);
+  }
+  names.sort(function (a, b) { return a.localeCompare(b, 'ar'); });
+  return names;
+}
+
+/* ============================================================
+   05_Sessions.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 05_Sessions.gs
+ * ============================================================
+ * إدارة الجلسات (إنشاء/تحقق/إنهاء) — مع الحفاظ على نفس المنطق الحالي.
+ * ============================================================
+ */
+
+var SessionCache = CacheService.getScriptCache();
+
+/**
+ * التحقق من صحة الجلسة.
+ * (نفس المنطق السابق: مدة 24 ساعة + حذف الجلسة المنتهية)
+ */
+function validateSession(sessionToken) {
+  if (!sessionToken || sessionToken === "undefined" || sessionToken === "null") {
+    return null;
+  }
+
+  try {
+    var sessionData = SessionCache.get(sessionToken);
+    if (!sessionData) {
+      console.log("⚠️ جلسة منتهية أو غير موجودة: " + sessionToken.substring(0, 8) + "...");
+      return null;
+    }
+
+    var parsedData = JSON.parse(sessionData);
+    if (!parsedData.loginTime) {
+      console.log("⚠️ بيانات جلسة غير صحيحة");
+      return null;
+    }
+
+    var loginTime = new Date(parsedData.loginTime).getTime();
+    var now = new Date().getTime();
+    var sessionDuration = now - loginTime;
+
+    if (sessionDuration > SESSION_TIMEOUT) {
+      console.log("⚠️ انتهت صلاحية الجلسة - المدة الكاملة انقضت");
+      SessionCache.remove(sessionToken);
+      return null;
+    }
+
+    return parsedData;
+  } catch (e) {
+    console.error("❌ خطأ في التحقق من الجلسة: " + e.toString());
+    return null;
+  }
+}
+
+/**
+ * إنشاء جلسة جديدة من بيانات المستخدم وإرجاع التوكن.
+ */
+function createSession_(user) {
+  var sessionToken = Utilities.getUuid();
+  var sessionData = {
+    username: user.username,
+    name: user.name,
+    position: user.position,
+    role: user.role,
+    allowedSheets: user.allowedSheets,
+    defaultSheet: user.allowedSheets[0],
+    loginTime: new Date().toISOString(),
+    deviceId: user.deviceId || "",
+    ipBypass: user.ipBypass === true
+  };
+  SessionCache.put(sessionToken, JSON.stringify(sessionData), SESSION_CACHE_TTL);
+  return sessionToken;
+}
+
+/** نموذج بيانات المستخدم المُرجَع للواجهة (لا يحتوي كلمة المرور) */
+function publicUser_(user) {
+  return {
+    username: user.username,
+    name: user.name,
+    position: user.position,
+    role: user.role,
+    allowedSheets: user.allowedSheets,
+    defaultSheet: user.allowedSheets[0]
+  };
+}
+
+/**
+ * تسجيل الخروج.
+ * (نفس المنطق السابق: إنهاء الجلسة + إسقاط كل كاشات العرض)
+ */
+function logout(sessionToken) {
+  if (sessionToken && sessionToken !== "undefined" && sessionToken !== "null") {
+    SessionCache.remove(sessionToken);
+  }
+  var cache = CacheService.getScriptCache();
+  cache.remove(USERS_CACHE_KEY);
+  clearCacheKey(TABLE_CACHE_PREFIX + SHEET_EYE + '_ar');
+  clearCacheKey(TABLE_CACHE_PREFIX + SHEET_EYE + '_en');
+  clearCacheKey(TABLE_CACHE_PREFIX + SHEET_DHAHRAN + '_ar');
+  clearCacheKey(TABLE_CACHE_PREFIX + SHEET_DHAHRAN + '_en');
+  cache.remove(DELETE_REQUESTS_CACHE_KEY);
+  cache.remove(DEVICE_CHANGE_CACHE_KEY);
+  return { success: true, message: M('logoutSuccess', 'ar') };
+}
+
+/**
+ * تنظيف كاشات الجلسات عند تحميل الصفحة.
+ *
+ * ⚠️ تصحيح مهم: الكود السابق كان يمسح cache مفاتيح
+ *    'pendingDeleteRequests' و 'pendingDeviceChangeRequests'
+ *    عند كل تحميل للصفحة، وهذا كان يُفقد طلبات الحذف/تغيير الجهاز
+ *    المعلّقة (وهي مخزّنة في الكاش فقط) فيختفي عداد شارة الأدمن.
+ *    الآن يتم مسح كاش المستخدمين فقط (وهو كاش آمن يُعاد بناؤه تلقائياً)،
+ *    وطلبات الأدمن تبقى حتى انتهاء صلاحيتها (24 ساعة) أو معالجتها.
+ */
+function cleanExpiredSessions() {
+  try {
+    CacheService.getScriptCache().remove(USERS_CACHE_KEY);
+  } catch (e) {
+    console.error("Error cleaning sessions: " + e.toString());
+  }
+}
+
+/**
+ * التحقق من تطابق الجهاز مع الجلسة.
+ * (مستخدَمة من الواجهة عند الحاجة — نفس السلوك السابق)
+ */
+function validateSessionConsistency(sessionToken, deviceId) {
+  var serverUser = validateSession(sessionToken);
+  if (!serverUser) {
+    console.log("❌ جلسة منتهية");
+    return { valid: false, reason: "session_expired" };
+  }
+
+  if (serverUser.deviceId && serverUser.deviceId !== deviceId) {
+    console.log("⚠️ عدم تطابق معرف الجهاز");
+    return { valid: false, reason: "device_mismatch" };
+  }
+
+  console.log("✅ الجلسة متطابقة");
+  return { valid: true, user: serverUser };
+}
+
+/* ============================================================
+   06_Permissions.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 06_Permissions.gs
+ * ============================================================
+ * مصدر الحقيقة الوحيد للصلاحيات.
+ *
+ * ⚠️ قاعدة أساسية في النظام:
+ *   التحكم (تسليم / تعديل التسليم / إغلاق) = Admin + Editor فقط.
+ *   المشاهدة (قراءة معلومات التسليم والإغلاق) = أي دور يستطيع مشاهدة الأمر.
+ *
+ * لا تعتمد أي حماية على إخفاء الأزرار في الواجهة فقط؛
+ * كل عملية مُتحقَّقة هنا في الباكند قبل التنفيذ.
+ * ============================================================
+ */
+
+/**
+ * صلاحيات المستخدم الكاملة (تُرسل للواجهة لإظهار/إخفاء الأزرار).
+ * نفس الحقول السابقة + حقول التتبع الجديدة.
+ */
+function getUserPermissions(sessionToken) {
+  var user = validateSession(sessionToken);
+
+  if (!user) {
+    return {
+      canAdd: false,
+      canDelete: false,
+      canDeleteWithApproval: false,
+      canChangeStatus: false,
+      canApproveDelete: false,
+      canSwitchSheets: false,
+      allowedSheets: [],
+      defaultSheet: null,
+      role: null,
+      roleName: '',
+      userPosition: '',
+      availableStatuses: FULL_STATUSES,
+      badge: null,
+      // حقول نظام التتبع
+      canDeliver: false,
+      canCloseWorkOrder: false,
+      canViewTracking: false,
+      canPrintDailyReport: false,
+      departments: DEPARTMENTS
+    };
+  }
+
+  var userPosition = user.position;
+  var icon = 'fa-user';
+  if (user.role === ROLES.EYE_FOLLOW_UP) icon = 'fa-eye';
+  else if (user.role === ROLES.DHAHRAN_FOLLOW_UP) icon = 'fa-hospital';
+  else if (user.role === ROLES.ADMIN) icon = 'fa-crown';
+  else if (user.role === ROLES.EDITOR) icon = 'fa-pen-to-square';
+  else if (user.role === ROLES.VIEWER) icon = 'fa-eye-slash';
+
+  var badge = { icon: icon, text: userPosition, type: user.role };
+
+  var permissions = {
+    canAdd: false,
+    canDelete: false,
+    canDeleteWithApproval: false,
+    canChangeStatus: false,
+    canApproveDelete: false,
+    canSwitchSheets: user.role === ROLES.ADMIN,
+    allowedSheets: user.allowedSheets || [],
+    defaultSheet: user.defaultSheet,
+    role: user.role,
+    roleName: user.name,
+    userPosition: userPosition,
+    availableStatuses: FULL_STATUSES,
+    badge: badge,
+    // حقول نظام التتبع: تُملأ بالأسفل حسب الدور
+    canDeliver: false,
+    canCloseWorkOrder: false,
+    canViewTracking: true,
+    canPrintDailyReport: false,
+    departments: DEPARTMENTS
+  };
+
+  switch (user.role) {
+    case ROLES.ADMIN:
+      permissions.canAdd = true;
+      permissions.canDelete = true;
+      permissions.canChangeStatus = true;
+      permissions.canApproveDelete = true;
+      break;
+    case ROLES.EDITOR:
+      permissions.canAdd = true;
+      permissions.canDeleteWithApproval = true;
+      permissions.canChangeStatus = true;
+      break;
+    case ROLES.EYE_FOLLOW_UP:
+    case ROLES.DHAHRAN_FOLLOW_UP:
+      permissions.canAdd = true;
+      permissions.canDeleteWithApproval = true;
+      permissions.canChangeStatus = true;
+      permissions.availableStatuses = LIMITED_STATUSES;
+      break;
+    case ROLES.VIEWER:
+      permissions.canAdd = false;
+      permissions.canDelete = false;
+      permissions.canDeleteWithApproval = false;
+      permissions.canChangeStatus = false;
+      permissions.canApproveDelete = false;
+      permissions.availableStatuses = [];
+      break;
+  }
+
+  // ==========================================================
+  // صلاحيات نظام تتبع أوامر العمل
+  // ==========================================================
+  if (canManageTracking_(user)) {
+    permissions.canDeliver = true;
+    permissions.canCloseWorkOrder = true;
+    permissions.canPrintDailyReport = true;
+  }
+  // canViewTracking = true لكل من لديه جلسة صالحة؛
+  // أما رؤية أمر عمل بعينه فمحكومة بـ canAccessSheet.
+  permissions.canViewTracking = true;
+
+  return permissions;
+}
+
+/** صلاحية التحكم في التتبع: تسليم + إغلاق (Admin أو Editor فقط) */
+function canManageTracking_(user) {
+  if (!user) return false;
+  return user.role === ROLES.ADMIN || user.role === ROLES.EDITOR;
+}
+
+/** صلاحية طباعة تقرير أوامر العمل اليومية (Admin أو Editor فقط) */
+function canPrintDailyReport_(user) {
+  return canManageTracking_(user);
+}
+
+/** صلاحية مشاهدة معلومات التتبع (أي مستخدم لديه جلسة صالحة) */
+function canViewTracking_(user) {
+  return !!user;
+}
+
+/**
+ * الصفحات المتاحة للمستخدم (نفس المنطق السابق حرفياً).
+ */
+function getUserAccessibleSheets(sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, sheets: [], defaultSheet: null };
+  }
+
+  var eyeName = getSheetTitle(SHEET_EYE, lang);
+  var dhahranName = getSheetTitle(SHEET_DHAHRAN, lang);
+  var sheets = [];
+  var defaultSheet = null;
+
+  if (user.role === ROLES.ADMIN || user.role === ROLES.EDITOR || user.role === ROLES.VIEWER) {
+    sheets = [
+      { id: SHEET_EYE, name: eyeName, icon: "fa-eye", visible: user.allowedSheets.indexOf(SHEET_EYE) !== -1 },
+      { id: SHEET_DHAHRAN, name: dhahranName, icon: "fa-building", visible: user.allowedSheets.indexOf(SHEET_DHAHRAN) !== -1 }
+    ];
+    defaultSheet = user.allowedSheets[0] || SHEET_EYE;
+  } else if (user.role === ROLES.EYE_FOLLOW_UP) {
+    sheets = [
+      { id: SHEET_EYE, name: eyeName, icon: "fa-eye", visible: true },
+      { id: SHEET_DHAHRAN, name: dhahranName, icon: "fa-building", visible: false }
+    ];
+    defaultSheet = SHEET_EYE;
+  } else if (user.role === ROLES.DHAHRAN_FOLLOW_UP) {
+    sheets = [
+      { id: SHEET_EYE, name: eyeName, icon: "fa-eye", visible: false },
+      { id: SHEET_DHAHRAN, name: dhahranName, icon: "fa-building", visible: true }
+    ];
+    defaultSheet = SHEET_DHAHRAN;
+  } else {
+    sheets = [
+      { id: SHEET_EYE, name: eyeName, icon: "fa-eye", visible: true },
+      { id: SHEET_DHAHRAN, name: dhahranName, icon: "fa-building", visible: true }
+    ];
+    defaultSheet = SHEET_EYE;
+  }
+
+  return {
+    success: true,
+    sheets: sheets,
+    defaultSheet: defaultSheet,
+    role: user.role,
+    userPosition: user.position,
+    userName: user.name
+  };
+}
+
+/**
+ * هل يستطيع المستخدم الوصول لهذه الصفحة؟
+ * (نفس المنطق السابق حرفياً)
+ */
+function canAccessSheet(sessionToken, sheetName) {
+  var user = validateSession(sessionToken);
+  if (!user) return false;
+  if (user.role === ROLES.ADMIN) return true;
+  if (user.role === ROLES.EDITOR) return true;
+  if (user.role === ROLES.VIEWER) {
+    return (user.allowedSheets && user.allowedSheets.indexOf(sheetName) !== -1);
+  }
+  if (user.role === ROLES.EYE_FOLLOW_UP && sheetName === SHEET_EYE) return true;
+  if (user.role === ROLES.DHAHRAN_FOLLOW_UP && sheetName === SHEET_DHAHRAN) return true;
+  return (user.allowedSheets && user.allowedSheets.indexOf(sheetName) !== -1);
+}
+
+/* ============================================================
+   07_Sheets.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 07_Sheets.gs
+ * ============================================================
+ * طبقة الوصول للبيانات (Data Access Layer).
+ * كل تعامل مباشر مع SpreadsheetApp يمر من هنا.
+ * لا تحتوي هذه الطبقة على أي صلاحيات أو منطق أعمال.
+ * ============================================================
+ */
+
+/** الشيت الحالي للنظام */
+function getSS_() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+/** قراءة شيت بالاسم أو null */
+function getSheet_(sheetName) {
+  return getSS_().getSheetByName(sheetName);
+}
+
+/**
+ * اسم شيت النسخة الإنجليزية المقابل لشيت أوامر العمل.
+ *   Eye      → Eye_English
+ *   Dhahran  → Dhahran_English
+ * ترجع '' إذا لم يكن للصفحة نسخة إنجليزية.
+ */
+function getEnglishSheetName_(sheetName) {
+  if (sheetName === SHEET_EYE) return SHEET_EYE_EN;
+  if (sheetName === SHEET_DHAHRAN) return SHEET_DHAHRAN_EN;
+  return '';
+}
+
+/**
+ * إرجاع شيت النسخة الإنجليزية (Eye_English / Dhahran_English).
+ * يبحث بالاسم الحرفي أولاً، ثم بمطابقة مرنة (تجاهل حالة الأحرف والمسافات و _ و -).
+ * ترجع null إذا لم يوجد.
+ */
+function getEnglishSheet_(sheetName) {
+  var target = getEnglishSheetName_(sheetName);
+  if (!target) return null;
+
+  var exact = getSheet_(target);
+  if (exact) return exact;
+
+  var sheets = getSS_().getSheets();
+  var wanted = target.toLowerCase().replace(/[\s_\-]+/g, '');
+  var i, norm;
+  for (i = 0; i < sheets.length; i++) {
+    norm = sheets[i].getName().toLowerCase().replace(/[\s_\-]+/g, '');
+    if (norm === wanted) return sheets[i];
+  }
+  var base = sheetName.toLowerCase();
+  for (i = 0; i < sheets.length; i++) {
+    norm = sheets[i].getName().toLowerCase();
+    if (norm.indexOf(base) !== -1 && norm.indexOf('english') !== -1) return sheets[i];
+  }
+  return null;
+}
+
+/** عدد الأعمدة المحجوزة في شيت */
+function getSheetLastRow_(sheet) {
+  if (!sheet) return 0;
+  return sheet.getLastRow();
+}
+
+/**
+ * إنشاء شيت إن لم يكن موجوداً مع ترويسة، وإرجاعه.
+ * @param {string} sheetName
+ * @param {Array<string>} headers
+ * @param {boolean=} freezeFirstRow
+ */
+function ensureSheetWithHeaders_(sheetName, headers, freezeFirstRow) {
+  var ss = getSS_();
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+  if (freezeFirstRow !== false) {
+    try { sheet.setFrozenRows(1); } catch (e) { /* لا يمنع التنفيذ */ }
+  }
+  return sheet;
+}
+
+/**
+ * قراءة كل الصفوف (بدون الترويسة) من شيت.
+ * @return {Array<Array>} صفوف البيانات فقط
+ */
+function readDataRows_(sheet, numCols) {
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var cols = numCols || sheet.getLastColumn();
+  if (cols < 1) return [];
+  var values = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
+  return values;
+}
+
+/** قراءة الترويسة فقط */
+function readHeaderRow_(sheet, numCols) {
+  if (!sheet) return [];
+  var cols = numCols || sheet.getLastColumn();
+  if (cols < 1) return [];
+  return sheet.getRange(1, 1, 1, cols).getValues()[0];
+}
+
+/**
+ * البحث عن رقم صف (1-based) بمساواة قيمة عمود معينة.
+ * @return {number} رقم الصف أو -1
+ */
+function findRowNumberByValue_(sheet, colIndex, value) {
+  if (!sheet) return -1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return -1;
+
+  var search = str_(value);
+  var values = sheet.getRange(2, colIndex + 1, lastRow - 1, 1).getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (str_(values[i][0]) === search) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
+/**
+ * تنفيذ عملية كتابة داخل قفل نصي (لمنع التعارض بين المستخدمين).
+ */
+function withScriptLock_(fn) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(LOCK_TIMEOUT_MS);
+    locked = true;
+  } catch (e) {
+    console.error('تعذر الحصول على القفل: ' + e.toString());
+  }
+
+  // ⚠️ مهم: إذا لم يتم الحصول على القفل فلا تُنفَّذ العملية إطلاقاً.
+  // تشغيل عمليات "اقرأ ثم اكتب" بدون قفل قد ينتج سجلات مكررة أو حالة خاطئة.
+  if (!locked) {
+    throw new Error('LOCK_BUSY');
+  }
+
+  try {
+    return fn();
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) { /* تم التحرير مسبقاً */ }
+  }
+}
+
+/**
+ * التأكد من وجود سعة كافية في الشيت قبل الكتابة في صف معيّن.
+ * (يمنع خطأ "Range not found" عندما يكون الشيت ممتلئاً حتى آخر صف)
+ */
+function ensureRowCapacity_(sheet, rowNumber) {
+  var maxRows = sheet.getMaxRows();
+  if (rowNumber > maxRows) {
+    sheet.insertRowsAfter(maxRows, rowNumber - maxRows);
+  }
+}
+
+/**
+ * إضافة صف إلى شيت مع التأكد من عدد الأعمدة.
+ */
+function appendRowValues_(sheet, rowValues, numCols) {
+  var cols = numCols || rowValues.length;
+  var row = [];
+  for (var i = 0; i < cols; i++) {
+    row.push(rowValues[i] !== undefined && rowValues[i] !== null ? rowValues[i] : '');
+  }
+  sheet.appendRow(row);
+  return row;
+}
+
+/* ============================================================
+   08_WorkOrders.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 08_WorkOrders.gs
+ * ============================================================
+ * منطق أوامر العمل: القراءة المجمّعة للجدول، الإضافة، الحذف،
+ * تغيير الحالة، والتحقق من رقم الطلب.
+ *
+ * كل الدوال هنا تفترض أن الجلسة سليمة والصلاحية مُتحقَّقة داخلياً.
+ * ============================================================
+ */
+
+// ============================================================
+// 1. جلب بيانات الجدول (مع كاش + دمج بيانات التتبع)
+// ============================================================
+
+/**
+ * جلب كل بيانات أوامر العمل لصفحة معيّنة.
+ * نفس المنطق السابق + دمج بيانات التتبع (تسليم/إغلاق) لكل صف.
+ *
+ * عند اختيار الإنجليزية (lang = 'en'):
+ *   - تُسحب النصوص من شيت النسخة الإنجليزية (Eye → Eye_English ، Dhahran → Dhahran_English)
+ *     ويُربط كل صف برقم الطلب.
+ *   - الحالة (والتلوين والعدّادات والفلاتر الأربعة) تُحسب دائماً من الشيت الأصلي
+ *     حتى تبقى تعمل: In Progress / Need Request / Spare Parts / Closed.
+ *   - القسم يُعرض بالإنجليزية، والحالة تبقى بصيغتها الأصلية ليعمل التصنيف والعدّادات.
+ *   - إذا لم يوجد الشيت الإنجليزي أو لم يوجد الصف فيه، يُستخدم الشيت الأصلي (العمود H) كما كان.
+ */
+function getFullTableDataFast(sheetName, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { error: M('invalidSession', lang), sessionExpired: true };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { error: M('noAccessPage', lang), sessionExpired: false };
+  }
+
+  var cacheKey = TABLE_CACHE_PREFIX + sheetName + '_' + lang;
+  var cachedData = cacheGet(cacheKey);
+  // كاش قديم (من نسخ سابقة من الكود) فيه حالات/عدّادات خاطئة ⇒ يُتجاهل ويُعاد بناؤه
+  if (cachedData && cachedData.cacheRev !== 'R3') {
+    cachedData = null;
+  }
+  if (cachedData) {
+    console.log("✅ بيانات من الكاش: " + sheetName);
+    return attachTrackingToTable_(cachedData, sheetName, lang);
+  }
+
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) {
+      return { error: M('pageNotFoundNamed', lang, { name: sheetName }) };
+    }
+
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) {
+      var emptyResult = {
+        cacheRev: 'R3',
+        headers: [],
+        rows: [],
+        totalCount: 0,
+        inProgressCount: 0,
+        needRequestCount: 0,
+        sparePartsCount: 0,
+        closedCount: 0,
+        currentSheet: sheetName,
+        sheetTitle: getSheetTitle(sheetName, lang),
+        sheetIcon: getSheetIcon(sheetName)
+      };
+      cachePut(cacheKey, emptyResult, TABLE_CACHE_TTL);
+      return attachTrackingToTable_(emptyResult, sheetName, lang);
+    }
+
+    var data = sheet.getRange(1, 1, lastRow, WO_READ_COLS).getValues();
+    var headers = data[0];
+    var rows = data.slice(1);
+
+    var problemCol = (lang === 'en') ? WO_COL_PROBLEM_EN : WO_COL_PROBLEM;
+
+    // قراءة الشيت الإنجليزي (إن وُجد) وربط صفوفه برقم الطلب
+    var englishMap = null;
+    var englishHeaders = null;
+    if (lang === 'en') {
+      try {
+        var enSheet = getEnglishSheet_(sheetName);
+        if (enSheet) {
+          var enLast = enSheet.getLastRow();
+          var enCols = Math.min(WO_READ_COLS, enSheet.getMaxColumns());
+          if (enLast >= 1 && enCols >= 1) {
+            var enData = enSheet.getRange(1, 1, enLast, enCols).getValues();
+            englishHeaders = enData[0];
+            englishMap = {};
+            for (var er = 1; er < enData.length; er++) {
+              var enReq = str_(enData[er][WO_COL_REQUEST]);
+              if (enReq && !englishMap[enReq]) {
+                englishMap[enReq] = enData[er];
+              }
+            }
+          }
+        }
+      } catch (enErr) {
+        console.error('English sheet read error: ' + enErr.toString());
+        englishMap = null;
+        englishHeaders = null;
+      }
+    }
+    var notesGrouped = getNotesGroupedForSheet(sheetName);
+
+    rows.sort(function (a, b) {
+      var priorityA = statusSortPriority_(a[WO_COL_STATUS] || "");
+      var priorityB = statusSortPriority_(b[WO_COL_STATUS] || "");
+      if (priorityA !== priorityB) return priorityA - priorityB;
+      var dateA = new Date(a[WO_COL_DATE]);
+      var dateB = new Date(b[WO_COL_DATE]);
+      return dateB - dateA;
+    });
+
+    var formattedRows = [];
+    var inProgressCount = 0;
+    var needRequestCount = 0;
+    var sparePartsCount = 0;
+    var closedCount = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var status = rawStr_(row[WO_COL_STATUS]);
+      var statusLower = status.toLowerCase();
+      var requestNumber = rawStr_(row[WO_COL_REQUEST]);
+      var rowClass = "";
+
+      if (statusLower.indexOf("تحت الاجراء") !== -1) {
+        rowClass = "red-row";
+        inProgressCount++;
+      } else if (statusLower.indexOf("تحتاج موارد") !== -1) {
+        rowClass = "yellow-row";
+        needRequestCount++;
+      } else if (statusLower.indexOf("قطع غيار") !== -1) {
+        rowClass = "blue-row";
+        sparePartsCount++;
+      } else if (statusLower.indexOf("مغلقة") !== -1) {
+        rowClass = "green-row";
+        closedCount++;
+      }
+
+      var enRow = (englishMap && englishMap[str_(row[WO_COL_REQUEST])]) ? englishMap[str_(row[WO_COL_REQUEST])] : null;
+
+      var cells = [];
+      for (var j = 0; j < WO_DISPLAY_COLS; j++) {
+        var cellValue = (row[j] !== undefined && row[j] !== null) ? row[j] : "";
+        if (lang === 'en' && enRow && enRow[j] !== undefined && enRow[j] !== null && str_(enRow[j]) !== '') {
+          cellValue = enRow[j];
+        }
+
+        if (j === WO_COL_PROBLEM) {
+          var problemValue;
+          if (lang === 'en' && enRow && str_(enRow[WO_COL_PROBLEM]) !== '') {
+            problemValue = enRow[WO_COL_PROBLEM];
+          } else {
+            problemValue = (row[problemCol] !== undefined && row[problemCol] !== null && str_(row[problemCol]) !== '')
+              ? row[problemCol]
+              : ((row[WO_COL_PROBLEM] !== undefined && row[WO_COL_PROBLEM] !== null) ? row[WO_COL_PROBLEM] : "");
+          }
+          cells.push(problemValue.toString());
+        } else if (lang === 'en' && j === WO_COL_DEPARTMENT) {
+          cells.push(englishPart_(cellValue.toString()));
+        } else if (lang === 'en' && j === WO_COL_STATUS) {
+          // الحالة تبقى بصيغتها الأصلية (عربي - English) من الشيت الأصلي،
+          // لأن الواجهة تصنّف الصفوف وتحسب العدّادات والفلاتر الأربعة من هذا النص
+          cells.push(status);
+        } else {
+          cells.push(cellValue.toString());
+        }
+      }
+
+      var notesForRow = notesGrouped[requestNumber] || [];
+      formattedRows.push({
+        rowClass: rowClass,
+        cells: cells,
+        requestNumber: requestNumber,
+        status: status,
+        orderDateMs: (function (v) {
+          var d = parseSheetDateTime_(v);
+          return d ? d.getTime() : null;
+        })(row[WO_COL_DATE]),
+        notesCount: notesForRow.length,
+        notes: notesForRow
+      });
+    }
+
+    var headerCells = [];
+    for (var h = 0; h < WO_DISPLAY_COLS; h++) {
+      var headerValue = headers[h] || '';
+      if (lang === 'en' && englishHeaders && englishHeaders[h] !== undefined && str_(englishHeaders[h]) !== '') {
+        headerValue = englishHeaders[h];
+      }
+      headerCells.push(headerValue);
+    }
+
+    var out = {
+      cacheRev: 'R3',
+      headers: headerCells,
+      rows: formattedRows,
+      totalCount: rows.length,
+      inProgressCount: inProgressCount,
+      needRequestCount: needRequestCount,
+      sparePartsCount: sparePartsCount,
+      closedCount: closedCount,
+      currentSheet: sheetName,
+      sheetTitle: getSheetTitle(sheetName, lang),
+      sheetIcon: getSheetIcon(sheetName)
+    };
+
+    cachePut(cacheKey, out, TABLE_CACHE_TTL);
+    return attachTrackingToTable_(out, sheetName, lang);
+  } catch (e) {
+    return { error: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+/**
+ * دمج حالات التتبع في نتيجة الجدول.
+ * لا تُخزَّن حالات التتبع داخل كاش الجدول حتى تبقى محدَّثة دائماً.
+ */
+function attachTrackingToTable_(tableData, sheetName, lang) {
+  if (!tableData || !tableData.rows) return tableData;
+
+  var states = getTrackingStatesForSheet_(sheetName);
+  var trackingVersion = getTrackingVersion(sheetName);
+  var nowMs = new Date().getTime();
+
+  for (var i = 0; i < tableData.rows.length; i++) {
+    var row = tableData.rows[i];
+    var state = states[row.requestNumber] || null;
+    row.tracking = decorateTrackingState_(state, row.status, lang, nowMs);
+  }
+
+  tableData.trackingVersion = trackingVersion;
+  return tableData;
+}
+
+/** الجلب غير المتزامن (نفس الاسم المستخدم في الواجهة) */
+function getTableAsync(sheetName, sessionToken, lang) {
+  lang = normLang(lang);
+  return getFullTableDataFast(sheetName, sessionToken, lang);
+}
+
+// ============================================================
+// 2. التحقق من رقم الطلب
+// ============================================================
+
+function checkRequestNumberExists(sheetName, requestNumber, sessionToken) {
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { exists: false };
+  }
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) return { exists: false };
+    var data = sheet.getDataRange().getValues();
+    var searchNumber = str_(requestNumber);
+    for (var i = 1; i < data.length; i++) {
+      var cellRequest = data[i][WO_COL_REQUEST] ? str_(data[i][WO_COL_REQUEST]) : "";
+      if (cellRequest === searchNumber) {
+        return { exists: true };
+      }
+    }
+    return { exists: false };
+  } catch (e) {
+    return { exists: false };
+  }
+}
+
+// ============================================================
+// 3. الحالة الحالية
+// ============================================================
+
+function getCurrentStatus(sheetName, requestNumber) {
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) return null;
+    var data = sheet.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      if (str_(data[i][WO_COL_REQUEST]) === str_(requestNumber)) {
+        return rawStr_(data[i][WO_COL_STATUS]);
+      }
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ============================================================
+// 4. تحديث الحالة
+// ============================================================
+
+function updateOrderStatus(sheetName, requestNumber, newStatus, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+  if (user.role === ROLES.VIEWER) {
+    return { success: false, message: M('readOnlyStatus', lang) };
+  }
+
+  if (user.role === ROLES.EYE_FOLLOW_UP || user.role === ROLES.DHAHRAN_FOLLOW_UP) {
+    var currentStatus = getCurrentStatus(sheetName, requestNumber);
+    if (currentStatus === STATUS_NEED_REQUEST || currentStatus === STATUS_SPARE_PARTS) {
+      return { success: false, message: M('statusLockedByRequest', lang) };
+    }
+    if (newStatus !== STATUS_IN_PROGRESS && newStatus !== STATUS_CLOSED) {
+      return { success: false, message: M('statusNotAllowed', lang, { status: newStatus }) };
+    }
+  }
+
+  var allowedRoles = [ROLES.ADMIN, ROLES.EDITOR, ROLES.EYE_FOLLOW_UP, ROLES.DHAHRAN_FOLLOW_UP];
+  if (allowedRoles.indexOf(user.role) === -1) {
+    return { success: false, message: M('noPermissionStatus', lang) };
+  }
+
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) {
+      return { success: false, message: M('sheetNotFound', lang) };
+    }
+
+    var data = sheet.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      if (str_(data[i][WO_COL_REQUEST]) === str_(requestNumber)) {
+        sheet.getRange(i + 1, WO_COL_STATUS + 1).setValue(newStatus);
+        logAuditTrail(user.username, "تغيير حالة", sheetName, requestNumber, "الحالة الجديدة: " + newStatus);
+
+        // دمج نظام التتبع مع الحالة الحالية (بدون تغيير أي منطق قائم):
+        // تغيير الحالة إلى "مغلقة" يُسجَّل كإغلاق، والخروج منها يُسجَّل كإعادة فتح.
+        syncTrackingWithStatus_(sheetName, requestNumber, newStatus, user);
+
+        bumpVersion(sheetName);
+        return { success: true, message: M('statusUpdated', lang) };
+      }
+    }
+
+    return { success: false, message: M('requestNumberNotFound', lang, { num: requestNumber }) };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+// ============================================================
+// 5. إضافة أمر جديد
+// ============================================================
+
+function addNewOrder(sheetName, orderData, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+  if (user.role === ROLES.VIEWER) {
+    return { success: false, message: M('readOnlyAdd', lang) };
+  }
+
+  var allowedRoles = [ROLES.ADMIN, ROLES.EDITOR, ROLES.EYE_FOLLOW_UP, ROLES.DHAHRAN_FOLLOW_UP];
+  if (allowedRoles.indexOf(user.role) === -1) {
+    return { success: false, message: M('noPermissionAdd', lang) };
+  }
+
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) {
+      return { success: false, message: M('sheetNotFound', lang) };
+    }
+
+    var requestNumber = orderData[WO_COL_REQUEST];
+    var existingData = sheet.getDataRange().getValues();
+
+    for (var i = 1; i < existingData.length; i++) {
+      var existingRequest = existingData[i][WO_COL_REQUEST] ? rawStr_(existingData[i][WO_COL_REQUEST]) : "";
+      if (existingRequest === rawStr_(requestNumber)) {
+        return { success: false, message: M('requestNumberExists', lang, { num: requestNumber }) };
+      }
+    }
+
+    // ✅ تصحيح: العمود H (وصف المشكلة بالإنجليزية) كان يُهمَل سابقاً
+    //    لأن الكتابة كانت تقتصر على 7 أعمدة رغم إرسال الواجهة 8 قيم.
+    var rowVals = [];
+    for (var k = 0; k < WO_READ_COLS; k++) {
+      rowVals.push(orderData[k] !== undefined && orderData[k] !== null ? orderData[k] : "");
+    }
+
+    var targetRow = sheet.getLastRow() + 1;
+    ensureRowCapacity_(sheet, targetRow);
+    sheet.getRange(targetRow, 1, 1, WO_READ_COLS).setValues([rowVals]);
+
+    logAuditTrail(user.username, "إضافة أمر", sheetName, requestNumber, "تم إضافة أمر عمل جديد");
+    bumpVersion(sheetName);
+    return { success: true, message: M('orderAdded', lang, { num: requestNumber }) };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+// ============================================================
+// 6. حذف أمر
+// ============================================================
+
+function deleteOrder(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+  if (user.role === ROLES.VIEWER) {
+    return { success: false, message: M('readOnlyDelete', lang) };
+  }
+  if (user.role === ROLES.ADMIN) {
+    return executeDeleteOrder(sheetName, requestNumber, sessionToken, lang);
+  }
+  return requestDeleteOrder(sheetName, requestNumber, sessionToken, lang);
+}
+
+/** الحذف الفعلي للصف (يُستخدم من الأدمن مباشرة أو بعد الموافقة على الطلب) */
+function executeDeleteOrder(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) {
+      return { success: false, message: M('sheetNotFound', lang) };
+    }
+
+    var data = sheet.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      var cellRequest = rawStr_(data[i][WO_COL_REQUEST]);
+      if (cellRequest === rawStr_(requestNumber)) {
+        sheet.deleteRow(i + 1);
+        // حذف سجل التتبع لنفس الأمر (يمنع حالة شبحية إذا أُعيد استخدام نفس رقم الطلب)
+        try {
+          deleteTrackingHistoryForOrder_(sheetName, requestNumber);
+        } catch (trackErr) {
+          console.error('deleteTrackingHistoryForOrder_ error: ' + trackErr.toString());
+        }
+        bumpVersion(sheetName);
+        return { success: true, message: M('orderDeleted', lang, { num: requestNumber }) };
+      }
+    }
+
+    return { success: false, message: M('requestNumberNotFound', lang, { num: requestNumber }) };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+// ============================================================
+// 7. آخر أمر مضاف
+// ============================================================
+
+function getLastAddedOrder(sheetName, sessionToken) {
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return null;
+  }
+  try {
+    var sheet = getSheet_(sheetName);
+    if (!sheet) return null;
+    var data = sheet.getDataRange().getValues();
+    if (data.length <= 1) return null;
+
+    var maxRequestNo = 0;
+    var maxRequestRow = null;
+
+    for (var i = 1; i < data.length; i++) {
+      var requestNo = data[i][WO_COL_REQUEST] ? str_(data[i][WO_COL_REQUEST]) : "";
+      var num = parseInt(requestNo, 10);
+      if (!isNaN(num) && num > maxRequestNo) {
+        maxRequestNo = num;
+        maxRequestRow = data[i];
+      }
+    }
+
+    if (!maxRequestRow) {
+      for (var j = data.length - 1; j >= 1; j--) {
+        var reqNo = data[j][WO_COL_REQUEST] ? str_(data[j][WO_COL_REQUEST]) : "";
+        if (reqNo !== "") {
+          maxRequestRow = data[j];
+          break;
+        }
+      }
+    }
+
+    if (!maxRequestRow) return null;
+
+    var result = {
+      timestamp: maxRequestRow[WO_COL_DATE] ? rawStr_(maxRequestRow[WO_COL_DATE]) : "",
+      department: maxRequestRow[WO_COL_DEPARTMENT] ? rawStr_(maxRequestRow[WO_COL_DEPARTMENT]) : "",
+      col3: maxRequestRow[WO_COL_COL3] ? rawStr_(maxRequestRow[WO_COL_COL3]) : "",
+      col4: maxRequestRow[WO_COL_COL4] ? rawStr_(maxRequestRow[WO_COL_COL4]) : "",
+      problem: maxRequestRow[WO_COL_PROBLEM] ? rawStr_(maxRequestRow[WO_COL_PROBLEM]) : "",
+      problemEnglish: maxRequestRow[WO_COL_PROBLEM_EN] ? rawStr_(maxRequestRow[WO_COL_PROBLEM_EN]) : "",
+      requestNo: maxRequestRow[WO_COL_REQUEST] ? rawStr_(maxRequestRow[WO_COL_REQUEST]) : "",
+      status: maxRequestRow[WO_COL_STATUS] ? rawStr_(maxRequestRow[WO_COL_STATUS]) : "",
+      sheetName: sheetName
+    };
+
+    if (sheetName === SHEET_DHAHRAN) {
+      result.site = result.col3;
+      result.deptName = result.col4;
+    } else {
+      result.extension = result.col3;
+      result.office = result.col4;
+    }
+
+    return result;
+  } catch (e) {
+    console.error("Error in getLastAddedOrder: " + e.toString());
+    return null;
+  }
+}
+
+/* ============================================================
+   09_Notes.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 09_Notes.gs
+ * ============================================================
+ * ملاحظات أوامر العمل (شيت Notes).
+ * نفس المنطق السابق حرفياً.
+ * ============================================================
+ */
+
+function ensureNotesSheet() {
+  return ensureSheetWithHeaders_(SHEET_NOTES, [
+    'ID', 'الصفحة', 'رقم الطلب', 'النص', 'اسم المستخدم', 'الاسم', 'التاريخ والوقت'
+  ]);
+}
+
+function addOrderNote(sheetName, requestNumber, noteText, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+  if (user.role === ROLES.VIEWER) {
+    return { success: false, message: M('readOnlyNotes', lang) };
+  }
+  if (!noteText || !noteText.toString().trim()) {
+    return { success: false, message: M('noteEmpty', lang) };
+  }
+
+  try {
+    var sheet = ensureNotesSheet();
+    var noteId = uuid_();
+    var now = new Date().toLocaleString();
+    sheet.appendRow([
+      noteId,
+      sheetName,
+      requestNumber.toString(),
+      noteText.toString().trim(),
+      user.username,
+      user.name,
+      now
+    ]);
+    logAuditTrail(user.username, "إضافة ملاحظة", sheetName, requestNumber, "تم إضافة ملاحظة جديدة");
+    bumpVersion(sheetName);
+    return {
+      success: true,
+      message: M('noteAdded', lang),
+      note: {
+        id: noteId,
+        sheetName: sheetName,
+        requestNumber: requestNumber.toString(),
+        text: noteText.toString().trim(),
+        username: user.username,
+        name: user.name,
+        timestamp: now
+      }
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+function getOrderNotes(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, notes: [], message: M('noAccessPage', lang) };
+  }
+
+  try {
+    var sheet = getSheet_(SHEET_NOTES);
+    if (!sheet) {
+      return { success: true, notes: [] };
+    }
+
+    var data = sheet.getDataRange().getValues();
+    var notes = [];
+    var searchNumber = str_(requestNumber);
+
+    for (var i = 1; i < data.length; i++) {
+      var row = data[i];
+      var rowSheet = row[1] ? rawStr_(row[1]) : "";
+      var rowRequest = row[2] ? str_(row[2]) : "";
+      if (rowSheet === sheetName && rowRequest === searchNumber) {
+        notes.push({
+          id: row[0] ? rawStr_(row[0]) : "",
+          sheetName: rowSheet,
+          requestNumber: rowRequest,
+          text: row[3] ? rawStr_(row[3]) : "",
+          username: row[4] ? rawStr_(row[4]) : "",
+          name: row[5] ? rawStr_(row[5]) : "",
+          timestamp: row[6] ? rawStr_(row[6]) : ""
+        });
+      }
+    }
+
+    notes.reverse();
+
+    if (lang === 'en' && notes.length > 0) {
+      var texts = notes.map(function (n) { return n.text; });
+      var translated = translateFieldsToEnglish(texts);
+      for (var k = 0; k < notes.length; k++) {
+        notes[k].text = translated[k];
+      }
+    }
+
+    return { success: true, notes: notes };
+  } catch (e) {
+    return { success: false, notes: [], message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+/**
+ * تجميع الملاحظات حسب رقم الطلب لصفحة معيّنة (يُستخدم داخل جدول أوامر العمل).
+ */
+function getNotesGroupedForSheet(sheetName) {
+  var grouped = {};
+  try {
+    var sheet = getSheet_(SHEET_NOTES);
+    if (!sheet) return grouped;
+
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return grouped;
+
+    var data = sheet.getRange(1, 1, lastRow, 7).getValues();
+    for (var i = 1; i < data.length; i++) {
+      var row = data[i];
+      var rowSheet = row[1] ? rawStr_(row[1]) : "";
+      if (rowSheet !== sheetName) continue;
+      var rowRequest = row[2] ? str_(row[2]) : "";
+      if (!rowRequest) continue;
+
+      if (!grouped[rowRequest]) {
+        grouped[rowRequest] = [];
+      }
+      grouped[rowRequest].push({
+        id: row[0] ? rawStr_(row[0]) : "",
+        sheetName: rowSheet,
+        requestNumber: rowRequest,
+        text: row[3] ? rawStr_(row[3]) : "",
+        username: row[4] ? rawStr_(row[4]) : "",
+        name: row[5] ? rawStr_(row[5]) : "",
+        timestamp: row[6] ? rawStr_(row[6]) : ""
+      });
+    }
+
+    for (var key in grouped) {
+      if (Object.prototype.hasOwnProperty.call(grouped, key)) {
+        grouped[key].reverse();
+      }
+    }
+  } catch (e) {
+    console.error("Error in getNotesGroupedForSheet: " + e.toString());
+  }
+  return grouped;
+}
+
+/* ============================================================
+   10_Tracking.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 10_Tracking.gs  (الإضافة الجديدة الأساسية)
+ * ============================================================
+ * نظام تتبع أوامر العمل: التسليم + الإغلاق + السجل الزمني (History).
+ *
+ * نموذج البيانات (Sheet: WorkOrderHistory) — سجل أحداث append-only:
+ *   ID | الصفحة | رقم الطلب | الإجراء | القسم | تم التسليم إلى |
+ *   اسم المستخدم | اسم المنفذ | التاريخ والوقت | ملاحظات
+ *
+ * الإجراءات: delivered | closed | reopened
+ *
+ * الحالة المشتقة لكل أمر (بترتيب الأحداث):
+ *   لا يوجد تسليم                         → NOT_DELIVERED
+ *   يوجد تسليم بدون إغلاق                 → IN_PROGRESS
+ *   يوجد تسليم + إغلاق                    → CLOSED
+ *   مغلق في النظام القديم بدون سجل تسليم  → CLOSED (legacyClosed = true)
+ *
+ * ⚠️ الصلاحيات:
+ *   التسليم / تعديل التسليم / الإغلاق → Admin أو Editor فقط.
+ *   المشاهدة → أي دور يستطيع مشاهدة الأمر (canAccessSheet).
+ *   كل التحقق يتم هنا في الباكند وليس في الواجهة فقط.
+ * ============================================================
+ */
+
+// ============================================================
+// 1. الوصول لشيت السجل
+// ============================================================
+
+function ensureHistorySheet_() {
+  var sheet = ensureSheetWithHeaders_(SHEET_HISTORY, HISTORY_HEADERS);
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('HISTORY_FORMAT_READY')) {
+    try {
+      var rows = Math.max(sheet.getMaxRows() - 1, 1);
+      sheet.getRange(2, HIST_COL_REQUEST + 1, rows, 1).setNumberFormat('@');
+      props.setProperty('HISTORY_FORMAT_READY', '1');
+    } catch (e) {
+      console.error('تعذر ضبط تنسيق عمود رقم الطلب: ' + e.toString());
+    }
+  }
+  return sheet;
+}
+
+/** قراءة كل أحداث السجل ككائنات */
+function readHistoryRows_() {
+  var sheet = getSheet_(SHEET_HISTORY);
+  if (!sheet) return [];
+
+  var rows = readDataRows_(sheet, HISTORY_COLS);
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var request = str_(r[HIST_COL_REQUEST]);
+    if (!request) continue;
+    out.push({
+      id: str_(r[HIST_COL_ID]),
+      page: str_(r[HIST_COL_PAGE]),
+      requestNumber: request,
+      action: str_(r[HIST_COL_ACTION]),
+      department: str_(r[HIST_COL_DEPARTMENT]),
+      deliveredTo: str_(r[HIST_COL_DELIVERED_TO]),
+      username: str_(r[HIST_COL_USERNAME]),
+      name: str_(r[HIST_COL_NAME]),
+      atIso: str_(r[HIST_COL_AT]),
+      createdAtMs: (function (v) {
+        var ms = isoToMillis_(v);
+        return ms === null ? Date.now() : ms;
+      })(r[HIST_COL_AT]),
+      note: str_(r[HIST_COL_NOTE])
+    });
+  }
+  out.sort(function (a, b) { return a.createdAtMs - b.createdAtMs; });
+  return out;
+}
+
+/** إضافة حدث جديد لسجل التتبع */
+function appendHistoryRow_(event) {
+  var sheet = ensureHistorySheet_();
+  var row = [];
+  row[HIST_COL_ID] = event.id;
+  row[HIST_COL_PAGE] = event.page;
+  row[HIST_COL_REQUEST] = event.requestNumber;
+  row[HIST_COL_ACTION] = event.action;
+  row[HIST_COL_DEPARTMENT] = event.department || '';
+  row[HIST_COL_DELIVERED_TO] = event.deliveredTo || '';
+  row[HIST_COL_USERNAME] = event.username || '';
+  row[HIST_COL_NAME] = event.name || '';
+  row[HIST_COL_AT] = event.atIso;
+  row[HIST_COL_NOTE] = event.note || '';
+  sheet.appendRow(row);
+}
+
+// ============================================================
+// 2. تجميع الحالات (Fold)
+// ============================================================
+
+function trackingKey_(page, requestNumber) {
+  return str_(page) + '::' + str_(requestNumber);
+}
+
+function newTrackingState_(page, requestNumber) {
+  return {
+    page: page,
+    requestNumber: requestNumber,
+    state: TRACK_STATE_NOT_DELIVERED,
+    department: '',
+    deliveredTo: '',
+    deliveredBy: '',
+    deliveredByName: '',
+    deliveredAtMs: null,
+    closedBy: '',
+    closedByName: '',
+    closedAtMs: null,
+    eventsCount: 0,
+    lastActionAtMs: null,
+    deliveries: []
+  };
+}
+
+/**
+ * تطبيق حدث واحد على حالة أمر عمل.
+ * تُستخدم في التجميع الكامل وفي تحديث حالة واحدة بعد الكتابة.
+ */
+function applyEventToState_(state, event) {
+  var atMs = event.createdAtMs || Date.now();
+
+  if (state.lastActionAtMs === null || atMs >= state.lastActionAtMs) {
+    state.lastActionAtMs = atMs;
+  }
+
+  switch (event.action) {
+    case TRACK_ACTION_DELIVERED:
+      state.state = TRACK_STATE_IN_PROGRESS;
+      state.department = event.department || '';
+      state.deliveredTo = event.deliveredTo || '';
+      state.deliveredBy = event.username || '';
+      state.deliveredByName = event.name || '';
+      state.deliveredAtMs = atMs;
+      // أي تسليم جديد يبدأ دورة جديدة (يُلغي أي إغلاق سابق)
+      state.closedBy = '';
+      state.closedByName = '';
+      state.closedAtMs = null;
+      // حفظ تفاصيل التسليم (تُستخدم في «فهرس التسليمات» بالتقرير اليومي)
+      if (!state.deliveries) state.deliveries = [];
+      state.deliveries.push({
+        atMs: atMs,
+        department: event.department || '',
+        deliveredTo: event.deliveredTo || '',
+        username: event.username || '',
+        name: event.name || ''
+      });
+      break;
+
+    case TRACK_ACTION_CLOSED:
+      state.state = TRACK_STATE_CLOSED;
+      state.closedBy = event.username || '';
+      state.closedByName = event.name || '';
+      state.closedAtMs = atMs;
+      break;
+
+    case TRACK_ACTION_REOPENED:
+      state.state = state.deliveredAtMs ? TRACK_STATE_IN_PROGRESS : TRACK_STATE_NOT_DELIVERED;
+      state.closedBy = '';
+      state.closedByName = '';
+      state.closedAtMs = null;
+      break;
+  }
+
+  state.eventsCount++;
+  return state;
+}
+
+/** بناء خريطة الحالات لصفحة معيّنة من قائمة أحداث */
+function buildTrackingStatesMap_(events, pageFilter) {
+  var map = {};
+  for (var i = 0; i < events.length; i++) {
+    var ev = events[i];
+    if (pageFilter && ev.page !== pageFilter) continue;
+    var key = trackingKey_(ev.page, ev.requestNumber);
+    if (!map[key]) {
+      map[key] = newTrackingState_(ev.page, ev.requestNumber);
+    }
+    applyEventToState_(map[key], ev);
+  }
+
+  // ترتيب المفاتيح حسب رقم الطلب كنص (لثبات الناتج)
+  var out = {};
+  var keys = Object.keys(map).sort();
+  for (var k = 0; k < keys.length; k++) {
+    var st = map[keys[k]];
+    out[st.requestNumber] = st;
+  }
+  return out;
+}
+
+/**
+ * حالات التتبع لصفحة معيّنة (مع كاش).
+ * مفتاح الكاش مرتبط بنسخة التتبع VER_TRACK_<sheet>.
+ */
+function getTrackingStatesForSheet_(sheetName) {
+  var cacheKey = TRACKING_CACHE_PREFIX + sheetName;
+  var cached = cacheGet(cacheKey);
+
+  // يُقبل الكاش فقط إذا كان بنفس البنية ونفس بصمة عدد صفوف السجل.
+  // أي حذف يدوي لصفوف التتبع (أو إضافتها) يُبطل الكاش فوراً ⇒
+  // أمر حُذف سجله يعود تلقائياً إلى «لم يتم التسليم» بلا أي حساب مدة قديمة.
+  var liveCount = getHistoryRowCount_();
+  if (cached && cached.map && cached.fp === liveCount) {
+    return cached.map;
+  }
+
+  // قراءة آمنة (بلا سباق): نقارن عدد الصفوف قبل القراءة وبعدها،
+  // ولا نُخزّن إلا إذا كان السجل ثابتاً أثناء البناء — وإلا فالكاش
+  // قد يحمل خريطة ناقصة حدث فيها تسليم من مستخدم آخر في نفس اللحظة.
+  var before = getHistoryRowCount_();
+  var events = readHistoryRows_();
+  var after = getHistoryRowCount_();
+  var map = buildTrackingStatesMap_(events, sheetName);
+
+  if (before === after) {
+    cachePutTracking_(sheetName, map, after);
+  }
+  return map;
+}
+
+/**
+ * إعادة بناء حالات التتبع من قراءة طازجة كاملة ثم تحديث الكاش.
+ *
+ * تُستدعى بعد كل كتابة في السجل، لضمان أن الكاش المخزَّن يحتوي **كل** الأحداث
+ * (وليس فقط الأحداث التي رآها هذا التنفيذ). بدون ذلك، لو سلّم مستخدمان في نفس
+ * اللحظة، كتب كلٌّ منهما خريطته الناقصة فوق الأخرى ⇒ تختفي بيانات تسليم ثم تعود.
+ */
+function reloadTrackingStates_(sheetName) {
+  var map = buildTrackingStatesMap_(readHistoryRows_(), sheetName);
+  cachePutTracking_(sheetName, map, getHistoryRowCount_());
+  return map;
+}
+
+/** تخزين كاش حالات التتبع مع بصمة عدد صفوف السجل (fp اختياري) */
+function cachePutTracking_(sheetName, map, fp) {
+  cachePut(
+    TRACKING_CACHE_PREFIX + sheetName,
+    { map: map, fp: (typeof fp === 'number') ? fp : getHistoryRowCount_() },
+    TRACKING_CACHE_TTL
+  );
+}
+
+/** حالة أمر عمل واحد (قراءة مباشرة بدون كاش) */
+function getTrackingStateForOrder_(sheetName, requestNumber) {
+  var map = buildTrackingStatesMap_(readHistoryRows_(), sheetName);
+  return map[str_(requestNumber)] || null;
+}
+
+// ============================================================
+// 3. تجهيز بيانات التتبع للعرض
+// ============================================================
+
+/**
+ * تحويل حالة التتبع المخزّنة إلى كائن عرض كامل.
+ * @param {Object|null} state حالة التتبع الخام
+ * @param {string} orderStatus الحالة الحالية في شيت أوامر العمل
+ * @param {string} lang اللغة
+ * @param {number=} nowMs الوقت الحالي بالمللي ثانية
+ */
+function computeTrackingStateKey_(state, orderStatus) {
+  var deliveredAtMs = state ? state.deliveredAtMs : null;
+  var closedAtMs = state ? state.closedAtMs : null;
+  if (deliveredAtMs && closedAtMs) return TRACK_STATE_CLOSED;
+  if (deliveredAtMs) return TRACK_STATE_IN_PROGRESS;
+  if (isClosedStatus_(orderStatus)) return TRACK_STATE_CLOSED; // إغلاق قديم قبل تفعيل التتبع
+  return TRACK_STATE_NOT_DELIVERED;
+}
+
+function decorateTrackingState_(state, orderStatus, lang, nowMs) {
+  var now = nowMs || new Date().getTime();
+  var deliveredAtMs = state ? state.deliveredAtMs : null;
+  var closedAtMs = state ? state.closedAtMs : null;
+  var stateKey = computeTrackingStateKey_(state, orderStatus);
+
+  var legacyClosed = (stateKey === TRACK_STATE_CLOSED && !deliveredAtMs);
+  var elapsedMs = (stateKey === TRACK_STATE_IN_PROGRESS && deliveredAtMs) ? Math.max(0, now - deliveredAtMs) : null;
+  var durationMs = (stateKey === TRACK_STATE_CLOSED && deliveredAtMs && closedAtMs) ? Math.max(0, closedAtMs - deliveredAtMs) : null;
+
+  return {
+    state: stateKey,
+    orderStatus: str_(orderStatus),
+    department: state ? state.department : '',
+    deliveredTo: state ? state.deliveredTo : '',
+    deliveredBy: state ? state.deliveredBy : '',
+    deliveredByName: state ? state.deliveredByName : '',
+    deliveredAtMs: deliveredAtMs,
+    deliveredAtLabel: deliveredAtMs ? formatDateTimeDisplay_(new Date(deliveredAtMs)) : '—',
+    closedBy: state ? state.closedBy : '',
+    closedByName: state ? state.closedByName : '',
+    closedAtMs: closedAtMs,
+    closedAtLabel: closedAtMs ? formatDateTimeDisplay_(new Date(closedAtMs)) : '—',
+    elapsedMs: elapsedMs,
+    durationMs: durationMs,
+    legacyClosed: legacyClosed,
+    eventsCount: state ? state.eventsCount : 0,
+    deliveriesCount: (state && state.deliveries) ? state.deliveries.length : (deliveredAtMs ? 1 : 0),
+    hasHistory: !!(state && state.eventsCount > 0)
+  };
+}
+
+// ============================================================
+// 4. قراءة بيانات أمر العمل المفردة
+// ============================================================
+
+/**
+ * معلومات أمر العمل من شيت الصفحة.
+ * @return {Object|null} { rowNumber, requestNumber, status, createdAtMs, ... }
+ */
+function getWorkOrderInfo_(sheetName, requestNumber) {
+  var sheet = getSheet_(sheetName);
+  if (!sheet) return null;
+
+  var rowNumber = findRowNumberByValue_(sheet, WO_COL_REQUEST, requestNumber);
+  if (rowNumber === -1) return null;
+
+  var values = sheet.getRange(rowNumber, 1, 1, WO_READ_COLS).getValues()[0];
+  var created = parseSheetDateTime_(values[WO_COL_DATE]);
+
+  return {
+    rowNumber: rowNumber,
+    sheetName: sheetName,
+    requestNumber: str_(values[WO_COL_REQUEST]),
+    status: str_(values[WO_COL_STATUS]),
+    createdAtMs: created ? created.getTime() : null,
+    createdAtIso: created ? created.toISOString() : '',
+    createdAtLabel: created ? formatDateTimeDisplay_(created) : str_(values[WO_COL_DATE]),
+    department: str_(values[WO_COL_DEPARTMENT]),
+    col3: str_(values[WO_COL_COL3]),
+    col4: str_(values[WO_COL_COL4]),
+    problem: str_(values[WO_COL_PROBLEM]),
+    problemEn: str_(values[WO_COL_PROBLEM_EN]),
+    rawDate: values[WO_COL_DATE]
+  };
+}
+
+// ============================================================
+// 5. عمليات التتبع (تسليم / إغلاق)
+// ============================================================
+
+/**
+ * تسليم أمر العمل إلى قسم وشخص محددين.
+ * متاح لـ Admin و Editor فقط.
+ */
+function deliverWorkOrder(sheetName, requestNumber, department, deliveredTo, sessionToken, lang) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canManageTracking_(user)) {
+    return { success: false, message: M('trackingNotAuthorized', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+
+  var rawDepartment = str_(department);
+  var rawRecipient = str_(deliveredTo);
+
+  if (!rawDepartment) {
+    return { success: false, message: M('trackingDepartmentRequired', lang) };
+  }
+  if (!rawRecipient) {
+    return { success: false, message: M('trackingDeliveredToRequired', lang) };
+  }
+  if (rawDepartment.length > MAX_DELIVERY_DEPARTMENT_LENGTH) {
+    return { success: false, message: M('trackingDepartmentTooLong', lang, { max: MAX_DELIVERY_DEPARTMENT_LENGTH }) };
+  }
+  if (rawRecipient.length > MAX_DELIVERED_TO_LENGTH) {
+    return { success: false, message: M('trackingDeliveredToTooLong', lang, { max: MAX_DELIVERED_TO_LENGTH }) };
+  }
+
+  var dept = clampText_(rawDepartment, MAX_DELIVERY_DEPARTMENT_LENGTH);
+  var recipient = clampText_(rawRecipient, MAX_DELIVERED_TO_LENGTH);
+  var request = str_(requestNumber);
+
+  try {
+    return withScriptLock_(function () {
+      var order = getWorkOrderInfo_(sheetName, request);
+      if (!order) {
+        return { success: false, message: M('requestNumberNotFound', lang, { num: requestNumber }) };
+      }
+
+      // الخريطة تُقرأ من الكاش للتحقق فقط (سريع جداً)، وبعد الكتابة تُعاد القراءة
+      // كاملة من الشيت — فلا يمكن أن يُخزَّن كاش ناقص يخفي تسليماً آخر.
+      var map = getTrackingStatesForSheet_(sheetName);
+      var current = map[request] || newTrackingState_(sheetName, request);
+
+      if (current.closedAtMs) {
+        return { success: false, message: M('trackingAlreadyClosed', lang) };
+      }
+      if (isClosedStatus_(order.status) && !current.closedAtMs) {
+        return { success: false, message: M('trackingOrderClosed', lang) };
+      }
+
+      var isRedelivery = !!current.deliveredAtMs;
+
+      var event = {
+        id: uuid_(),
+        page: sheetName,
+        requestNumber: request,
+        action: TRACK_ACTION_DELIVERED,
+        department: dept,
+        deliveredTo: recipient,
+        username: user.username,
+        name: user.name,
+        atIso: nowIso_(),
+        createdAtMs: new Date().getTime(),
+        note: isRedelivery ? 'تحديث تسليم أمر العمل' : 'تسليم أمر العمل'
+      };
+      appendHistoryRow_(event);
+
+      logAuditTrail(
+        user.username,
+        isRedelivery ? 'تحديث تسليم أمر عمل' : 'تسليم أمر عمل',
+        sheetName,
+        request,
+        'القسم: ' + dept + ' | تم التسليم إلى: ' + recipient
+      );
+
+      // رفع نسخة التتبع (يُسقط الكاش) ثم إعادة بناء الكاش من قراءة طازجة كاملة
+      // حتى لا يُكتب كاش ناقص يخفي تسليماً سجّله مستخدم آخر في نفس اللحظة.
+      bumpTrackingVersion(sheetName);
+      var freshMap = reloadTrackingStates_(sheetName);
+      var currentAfter = freshMap[request] || current;
+
+      return {
+        success: true,
+        message: M(isRedelivery ? 'trackingRedeliverSuccess' : 'trackingDeliverSuccess', lang, {
+          num: request,
+          name: recipient,
+          dept: dept
+        }),
+        tracking: decorateTrackingState_(currentAfter, order.status, lang),
+        redelivered: isRedelivery
+      };
+    });
+  } catch (e) {
+    if (e && e.message === 'LOCK_BUSY') {
+      return { success: false, message: M('lockBusy', lang) };
+    }
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+/**
+ * إغلاق أمر عمل مُسلَّم.
+ * متاح لـ Admin و Editor فقط، ويسجّل وقت الإغلاق تلقائياً.
+ * يضبط أيضاً حالة أمر العمل إلى "مغلقة - Closed" لدمج المنطق مع النظام الحالي.
+ */
+function closeWorkOrder(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canManageTracking_(user)) {
+    return { success: false, message: M('trackingNotAuthorized', lang) };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+
+  var request = str_(requestNumber);
+
+  try {
+    return withScriptLock_(function () {
+      var order = getWorkOrderInfo_(sheetName, request);
+      if (!order) {
+        return { success: false, message: M('requestNumberNotFound', lang, { num: requestNumber }) };
+      }
+
+      var map = getTrackingStatesForSheet_(sheetName);
+      var current = map[request] || newTrackingState_(sheetName, request);
+
+      if (!current.deliveredAtMs) {
+        return { success: false, message: M('trackingNotDeliveredYet', lang) };
+      }
+      if (current.closedAtMs) {
+        return { success: false, message: M('trackingAlreadyClosed', lang) };
+      }
+
+      var event = {
+        id: uuid_(),
+        page: sheetName,
+        requestNumber: request,
+        action: TRACK_ACTION_CLOSED,
+        department: current.department,
+        deliveredTo: current.deliveredTo,
+        username: user.username,
+        name: user.name,
+        atIso: nowIso_(),
+        createdAtMs: new Date().getTime(),
+        note: 'إغلاق أمر العمل'
+      };
+      appendHistoryRow_(event);
+
+      // دمج مع نظام الحالة الحالي: الإغلاق يعني الحالة "مغلقة - Closed"
+      if (!isClosedStatus_(order.status)) {
+        getSheet_(sheetName).getRange(order.rowNumber, WO_COL_STATUS + 1).setValue(STATUS_CLOSED);
+      }
+
+      logAuditTrail(
+        user.username,
+        'إغلاق أمر عمل',
+        sheetName,
+        request,
+        'المدة الإجمالية: ' + formatDurationLong_(Math.max(0, event.createdAtMs - current.deliveredAtMs)) +
+        ' | تم التسليم في: ' + formatDateTimeSeconds_(new Date(current.deliveredAtMs))
+      );
+
+      bumpTrackingVersion(sheetName);
+      bumpVersion(sheetName); // لأن حالة الأمر تغيّرت أيضاً
+      var freshMap = reloadTrackingStates_(sheetName);
+      var currentAfter = freshMap[request] || current;
+      var durationMs = Math.max(0, (currentAfter.closedAtMs || event.createdAtMs) - (currentAfter.deliveredAtMs || 0));
+
+      return {
+        success: true,
+        message: M('trackingCloseSuccess', lang, { num: request, duration: formatDurationLong_(durationMs) }),
+        tracking: decorateTrackingState_(currentAfter, STATUS_CLOSED, lang),
+        durationMs: durationMs
+      };
+    });
+  } catch (e) {
+    if (e && e.message === 'LOCK_BUSY') {
+      return { success: false, message: M('lockBusy', lang) };
+    }
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+/**
+ * حذف سجل التتبع الخاص بأمر عمل محذوف.
+ * السبب: مفتاح حالة التتبع هو رقم الطلب؛ فإذا أُعيد استخدام نفس الرقم
+ * لأمر جديد لاحقاً فسيظهر "مُسلَّماً/مغلقاً" بمدة قديمة (حالة شبحية).
+ * (تفاصيل عملية الحذف نفسها تبقى محفوظة في AuditLog)
+ *
+ * @return {number} عدد الصفوف المحذوفة
+ */
+function deleteTrackingHistoryForOrder_(sheetName, requestNumber) {
+  var sheet = getSheet_(SHEET_HISTORY);
+  if (!sheet) return 0;
+
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+
+  var request = str_(requestNumber);
+  var values = sheet.getRange(2, 1, lastRow - 1, HISTORY_COLS).getValues();
+  var removed = 0;
+
+  // من الأسفل للأعلى حتى لا تتغير أرقام الصفوف أثناء الحذف
+  for (var i = values.length - 1; i >= 0; i--) {
+    if (str_(values[i][HIST_COL_PAGE]) === sheetName && str_(values[i][HIST_COL_REQUEST]) === request) {
+      sheet.deleteRow(i + 2);
+      removed++;
+    }
+  }
+
+  if (removed > 0) {
+    bumpTrackingVersion(sheetName);
+  }
+  return removed;
+}
+
+/**
+ * مزامنة التتبع عند التعديل اليدوي على حالة أمر عمل في الشيت (onEdit).
+ */
+function syncTrackingFromSheetEdit_(sheetName, requestNumber, newStatus) {
+  syncTrackingWithStatus_(sheetName, requestNumber, newStatus, {
+    username: 'sheet_edit',
+    name: 'تعديل يدوي في الشيت'
+  });
+}
+
+/**
+ * دمج نظام التتبع مع تغيير الحالة الحالي (لا يغيّر أي منطق قائم).
+ * - تغيير الحالة إلى "مغلقة" لأمر مُسلَّم → يُسجَّل إغلاق.
+ * - تغيير الحالة من "مغلقة" إلى أي حالة أخرى → يُسجَّل إعادة فتح.
+ * أي خطأ هنا لا يؤثر على عملية تغيير الحالة الأصلية.
+ */
+function syncTrackingWithStatus_(sheetName, requestNumber, newStatus, user) {
+  try {
+    var request = str_(requestNumber);
+    var map = getTrackingStatesForSheet_(sheetName);
+    var current = map[request] || newTrackingState_(sheetName, request);
+
+    var action = null;
+    var note = '';
+
+    if (isClosedStatus_(newStatus) && current.deliveredAtMs && !current.closedAtMs) {
+      action = TRACK_ACTION_CLOSED;
+      note = 'تم الإغلاق عبر تغيير حالة أمر العمل';
+    } else if (!isClosedStatus_(newStatus) && current.closedAtMs) {
+      action = TRACK_ACTION_REOPENED;
+      note = 'تم إعادة فتح أمر العمل عبر تغيير حالته';
+    }
+
+    if (!action) return;
+
+    var event = {
+      id: uuid_(),
+      page: sheetName,
+      requestNumber: request,
+      action: action,
+      department: current.department,
+      deliveredTo: current.deliveredTo,
+      username: user ? user.username : '',
+      name: user ? user.name : '',
+      atIso: nowIso_(),
+      createdAtMs: new Date().getTime(),
+      note: note
+    };
+    appendHistoryRow_(event);
+
+    bumpTrackingVersion(sheetName);
+    reloadTrackingStates_(sheetName);
+  } catch (e) {
+    console.error('syncTrackingWithStatus_ error: ' + e.toString());
+  }
+}
+
+// ============================================================
+// 6. السجل الزمني (Timeline)
+// ============================================================
+
+/**
+ * السجل الزمني الكامل لأمر عمل: إنشاء + تسليم + إغلاق + أي إعادة فتح.
+ * متاح لأي مستخدم لديه صلاحية مشاهدة الأمر.
+ */
+function getWorkOrderHistory(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang), timeline: [] };
+  }
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang), timeline: [] };
+  }
+
+  var request = str_(requestNumber);
+
+  try {
+    var order = getWorkOrderInfo_(sheetName, request);
+    if (!order) {
+      return { success: false, message: M('requestNumberNotFound', lang, { num: requestNumber }), timeline: [] };
+    }
+
+    var events = readHistoryRows_().filter(function (e) {
+      return e.page === sheetName && e.requestNumber === request;
+    });
+
+    var timeline = [];
+
+    if (order.createdAtMs) {
+      timeline.push({
+        key: 'created',
+        action: '',
+        atMs: order.createdAtMs,
+        atLabel: order.createdAtLabel,
+        timeLabel: formatTimeDisplay_(new Date(order.createdAtMs)),
+        username: '',
+        name: '',
+        department: order.department,
+        deliveredTo: '',
+        note: order.problem || ''
+      });
+    }
+
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      timeline.push({
+        key: ev.action,
+        action: ev.action,
+        atMs: ev.createdAtMs,
+        atLabel: formatDateTimeDisplay_(new Date(ev.createdAtMs)),
+        timeLabel: formatTimeDisplay_(new Date(ev.createdAtMs)),
+        username: ev.username,
+        name: ev.name,
+        department: ev.department,
+        deliveredTo: ev.deliveredTo,
+        note: ev.note
+      });
+    }
+
+    timeline.sort(function (a, b) { return (a.atMs || 0) - (b.atMs || 0); });
+
+    var state = buildTrackingStatesMap_(events, sheetName)[request] || null;
+
+    return {
+      success: true,
+      sheetName: sheetName,
+      requestNumber: request,
+      order: {
+        requestNumber: order.requestNumber,
+        status: order.status,
+        department: order.department,
+        col3: order.col3,
+        col4: order.col4,
+        problem: order.problem,
+        problemEn: order.problemEn,
+        createdAtMs: order.createdAtMs,
+        createdAtLabel: order.createdAtLabel,
+        isDhahran: sheetName === SHEET_DHAHRAN
+      },
+      tracking: decorateTrackingState_(state, order.status, lang),
+      timeline: timeline
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }), timeline: [] };
+  }
+}
+
+// ============================================================
+// 7. خيارات نافذة التسليم (بيانات حقيقية فقط)
+// ============================================================
+
+/**
+ * خيارات التسليم:
+ *  - departments: الأقسام الفعلية في النظام
+ *  - users: أسماء المستخدمين النشطين (Admin/Editor فقط)
+ *  - previousRecipients: من تم التسليم لهم سابقاً (من سجل التتبع)
+ */
+function getTrackingOptions(sessionToken, lang) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang), departments: [], users: [], previousRecipients: [] };
+  }
+
+  var canManage = canManageTracking_(user);
+  var users = canManage ? getActiveUserNames_() : [];
+  var previousRecipients = [];
+
+  try {
+    // تُجمَع من الخرائط المخزّنة (كاش) بدل قراءة شيت السجل كاملاً
+    var seen = {};
+    var pages = [SHEET_EYE, SHEET_DHAHRAN];
+    for (var p = 0; p < pages.length; p++) {
+      var map = getTrackingStatesForSheet_(pages[p]);
+      var keys = Object.keys(map);
+      for (var k = 0; k < keys.length; k++) {
+        var st = map[keys[k]];
+        if (!st || !st.deliveries) continue;
+        for (var d = 0; d < st.deliveries.length; d++) {
+          var name = str_(st.deliveries[d].deliveredTo);
+          if (!name) continue;
+          var key = name.toLowerCase();
+          if (seen[key]) continue;
+          seen[key] = true;
+          previousRecipients.push(name);
+        }
+      }
+    }
+    previousRecipients.sort(function (a, b) { return a.localeCompare(b, 'ar'); });
+  } catch (e) {
+    console.error('getTrackingOptions error: ' + e.toString());
+  }
+
+  return {
+    success: true,
+    departments: DEPARTMENTS,
+    users: users,
+    previousRecipients: previousRecipients
+  };
+}
+
+/* ============================================================
+   11_DeleteRequests.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 11_DeleteRequests.gs
+ * ============================================================
+ * نظام طلبات الحذف بموافقة الأدمن.
+ * نفس المنطق السابق حرفياً (التخزين في الكاش بمفتاح واحد).
+ * ============================================================
+ */
+
+/** إرسال طلب حذف (غير الأدمن) أو تنفيذ الحذف مباشرة (الأدمن) */
+function requestDeleteOrder(sheetName, requestNumber, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  // حماية إضافية (الواجهة تفحص مسبقاً، لكن الطلب المباشر يجب أن يُرفض أيضاً)
+  if (!canAccessSheet(sessionToken, sheetName)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+  if (user.role === ROLES.ADMIN) {
+    return executeDeleteOrder(sheetName, requestNumber, sessionToken, lang);
+  }
+
+  var requestId = uuid_();
+  var deleteRequest = {
+    id: requestId,
+    sheetName: sheetName,
+    requestNumber: requestNumber,
+    requestedBy: user.username,
+    requestedByName: user.name,
+    requestedByRole: user.role,
+    timestamp: new Date().toISOString(),
+    status: "pending"
+  };
+
+  var cache = CacheService.getScriptCache();
+  var existingRequests = cache.get(DELETE_REQUESTS_CACHE_KEY);
+  var requests = existingRequests ? JSON.parse(existingRequests) : [];
+  requests.push(deleteRequest);
+  cache.put(DELETE_REQUESTS_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+  bumpAdminRequestsVersion();
+
+  logAuditTrail(user.username, "طلب حذف", sheetName, requestNumber, "طلب حذف أمر - في انتظار موافقة الأدمن");
+  return { success: true, message: M('deleteRequestSent', lang), requestId: requestId };
+}
+
+/** قراءة طلبات الحذف المعلّقة (أدمن فقط) */
+function getPendingDeleteRequests(sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return { success: false, message: M('notAuthorized', lang) };
+  }
+  var cache = CacheService.getScriptCache();
+  var existingRequests = cache.get(DELETE_REQUESTS_CACHE_KEY);
+  var requests = existingRequests ? JSON.parse(existingRequests) : [];
+  return { success: true, requests: requests };
+}
+
+/** الموافقة على طلب حذف أو رفضه (أدمن فقط) */
+function approveDeleteRequest(requestId, approve, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return { success: false, message: M('notAuthorized', lang) };
+  }
+
+  var cache = CacheService.getScriptCache();
+  var existingRequests = cache.get(DELETE_REQUESTS_CACHE_KEY);
+  var requests = existingRequests ? JSON.parse(existingRequests) : [];
+  var foundRequest = null;
+  var requestIndex = -1;
+
+  for (var i = 0; i < requests.length; i++) {
+    if (requests[i].id === requestId) {
+      foundRequest = requests[i];
+      requestIndex = i;
+      break;
+    }
+  }
+
+  if (!foundRequest) {
+    return { success: false, message: M('requestNotFound', lang) };
+  }
+
+  if (approve) {
+    var result = executeDeleteOrder(foundRequest.sheetName, foundRequest.requestNumber, sessionToken, lang);
+    if (result.success) {
+      logAuditTrail(
+        user.username,
+        "موافقة على حذف",
+        foundRequest.sheetName,
+        foundRequest.requestNumber,
+        "تمت الموافقة على حذف أمر بناءً على طلب من " + foundRequest.requestedByName
+      );
+    }
+    requests.splice(requestIndex, 1);
+    cache.put(DELETE_REQUESTS_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+    bumpAdminRequestsVersion();
+    return result;
+  }
+
+  requests.splice(requestIndex, 1);
+  cache.put(DELETE_REQUESTS_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+  bumpAdminRequestsVersion();
+  logAuditTrail(
+    user.username,
+    "رفض حذف",
+    foundRequest.sheetName,
+    foundRequest.requestNumber,
+    "تم رفض طلب حذف من " + foundRequest.requestedByName
+  );
+  return { success: true, message: M('deleteRequestRejected', lang) };
+}
+
+/* ============================================================
+   12_DeviceLock.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 12_DeviceLock.gs
+ * ============================================================
+ * نظام قفل الجهاز (Device Lock) + طلبات تغيير الجهاز.
+ * نفس المنطق السابق حرفياً، مع فصله في وحدة مستقلة.
+ * ============================================================
+ */
+
+/**
+ * تطبيق قفل الجهاز على مستخدم تم التحقق من بياناته.
+ *
+ * @return {Object} إما { ok: true } للمتابعة، أو { ok: false, result: {...} }
+ *                  حيث result هو الرد الذي يجب إرجاعه للواجهة مباشرة.
+ */
+function applyDeviceLock_(currentUser, deviceId, lang) {
+  // الأجهزة المستثناة (ipBypass) تتجاوز كل الفحوصات
+  if (currentUser.ipBypass) {
+    return { ok: true };
+  }
+
+  if (!deviceId) {
+    return { ok: false, result: { success: false, message: M('deviceMissing', lang) } };
+  }
+
+  // أول تسجيل دخول: ربط الحساب بالجهاز الحالي
+  if (!currentUser.deviceId) {
+    var lock = LockService.getScriptLock();
+    try {
+      lock.waitLock(LOCK_TIMEOUT_MS);
+      var usersSheet = getSheet_(SHEET_USERS);
+      if (!usersSheet) {
+        return { ok: false, result: { success: false, message: M('usersSheetMissing', lang) } };
+      }
+
+      var values = usersSheet.getDataRange().getValues();
+      var rowNumber = -1;
+      for (var r = 1; r < values.length; r++) {
+        if (str_(values[r][USER_COL_USERNAME]) === currentUser.username) {
+          rowNumber = r + 1;
+          break;
+        }
+      }
+      if (rowNumber === -1) {
+        return { ok: false, result: { success: false, message: M('accountNotFound', lang) } };
+      }
+
+      var existingDevice = str_(values[rowNumber - 1][USER_COL_DEVICE_ID]);
+      if (!existingDevice) {
+        usersSheet.getRange(rowNumber, USER_COL_DEVICE_ID + 1).setValue(deviceId);
+        currentUser.deviceId = deviceId;
+      } else {
+        currentUser.deviceId = existingDevice;
+      }
+    } catch (e) {
+      console.error("Device save error: " + e.toString());
+      return { ok: false, result: { success: false, message: M('genericError', lang, { err: "Device security error" }) } };
+    } finally {
+      try { lock.releaseLock(); } catch (ignore) { /* تم التحرير مسبقاً */ }
+    }
+  }
+
+  // تسجيل دخول من جهاز مختلف → إنشاء طلب تغيير جهاز
+  if (currentUser.deviceId && currentUser.deviceId !== deviceId) {
+    var tempToken = Utilities.getUuid();
+    var tempSessionData = {
+      username: currentUser.username,
+      name: currentUser.name,
+      position: currentUser.position,
+      role: currentUser.role,
+      allowedSheets: currentUser.allowedSheets,
+      defaultSheet: currentUser.allowedSheets[0],
+      loginTime: new Date().toISOString(),
+      deviceId: currentUser.deviceId,
+      ipBypass: currentUser.ipBypass,
+      tempSession: true
+    };
+    SessionCache.put(tempToken, JSON.stringify(tempSessionData), 3600);
+
+    var request = saveDeviceChangeRequest(currentUser.username, deviceId, currentUser.deviceId, tempToken);
+
+    return {
+      ok: false,
+      result: {
+        success: false,
+        requiresApproval: true,
+        message: M('deviceMismatch', lang),
+        requestId: request.id,
+        oldDevice: currentUser.deviceId,
+        newDevice: deviceId,
+        tempToken: tempToken
+      }
+    };
+  }
+
+  return { ok: true };
+}
+
+// ============================================================
+// طلبات تغيير الجهاز
+// ============================================================
+
+function saveDeviceChangeRequest(username, newDevice, oldDevice, sessionToken) {
+  var cache = CacheService.getScriptCache();
+  var existing = cache.get(DEVICE_CHANGE_CACHE_KEY);
+  var requests = existing ? JSON.parse(existing) : [];
+
+  var existingRequestIndex = -1;
+  for (var i = 0; i < requests.length; i++) {
+    if (requests[i].username === username && requests[i].status === 'pending') {
+      existingRequestIndex = i;
+      break;
+    }
+  }
+
+  var request;
+  if (existingRequestIndex !== -1) {
+    request = requests[existingRequestIndex];
+    request.newDevice = newDevice;
+    request.timestamp = new Date().toISOString();
+    request.sessionToken = sessionToken;
+    requests[existingRequestIndex] = request;
+  } else {
+    request = {
+      id: uuid_(),
+      username: username,
+      oldDevice: oldDevice,
+      newDevice: newDevice,
+      timestamp: new Date().toISOString(),
+      status: 'pending',
+      sessionToken: sessionToken
+    };
+    requests.push(request);
+  }
+
+  cache.put(DEVICE_CHANGE_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+  bumpAdminRequestsVersion();
+  return request;
+}
+
+function getPendingDeviceChangeRequests(sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return { success: false, message: M('notAuthorized', lang) };
+  }
+  var cache = CacheService.getScriptCache();
+  var existing = cache.get(DEVICE_CHANGE_CACHE_KEY);
+  var requests = existing ? JSON.parse(existing) : [];
+  var pending = requests.filter(function (r) { return r.status === 'pending'; });
+  return { success: true, requests: pending };
+}
+
+function approveDeviceChangeRequest(requestId, approve, sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return { success: false, message: M('notAuthorized', lang) };
+  }
+
+  var cache = CacheService.getScriptCache();
+  var existing = cache.get(DEVICE_CHANGE_CACHE_KEY);
+  var requests = existing ? JSON.parse(existing) : [];
+
+  var foundIndex = -1;
+  var foundRequest = null;
+  for (var i = 0; i < requests.length; i++) {
+    if (requests[i].id === requestId) {
+      foundIndex = i;
+      foundRequest = requests[i];
+      break;
+    }
+  }
+
+  if (!foundRequest) {
+    return { success: false, message: M('deviceRequestNotFound', lang) };
+  }
+  if (foundRequest.status !== 'pending') {
+    return { success: false, message: M('deviceRequestAlreadyProcessed', lang) };
+  }
+
+  if (approve) {
+    var usersSheet = getSheet_(SHEET_USERS);
+    if (!usersSheet) {
+      return { success: false, message: M('usersSheetMissing', lang) };
+    }
+
+    var data = usersSheet.getDataRange().getValues();
+    var rowNumber = -1;
+    for (var r = 1; r < data.length; r++) {
+      if (str_(data[r][USER_COL_USERNAME]) === foundRequest.username) {
+        rowNumber = r + 1;
+        break;
+      }
+    }
+    if (rowNumber === -1) {
+      return { success: false, message: M('accountNotFound', lang) };
+    }
+
+    usersSheet.getRange(rowNumber, USER_COL_DEVICE_ID + 1).setValue(foundRequest.newDevice);
+    foundRequest.status = 'approved';
+    foundRequest.approvedBy = user.username;
+    foundRequest.approvedAt = new Date().toISOString();
+    requests[foundIndex] = foundRequest;
+    cache.put(DEVICE_CHANGE_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+    bumpAdminRequestsVersion();
+
+    try {
+      var sessionData = cache.get(foundRequest.sessionToken);
+      if (sessionData) {
+        var parsed = JSON.parse(sessionData);
+        parsed.deviceId = foundRequest.newDevice;
+        parsed.ipBypass = false;
+        cache.put(foundRequest.sessionToken, JSON.stringify(parsed), SESSION_CACHE_TTL);
+      }
+    } catch (e) {
+      console.error('device session update error: ' + e.toString());
+    }
+
+    refreshUsers();
+    return {
+      success: true,
+      message: M('deviceChangeApproved', lang, { username: foundRequest.username, newDevice: foundRequest.newDevice })
+    };
+  }
+
+  foundRequest.status = 'rejected';
+  foundRequest.rejectedBy = user.username;
+  foundRequest.rejectedAt = new Date().toISOString();
+  requests[foundIndex] = foundRequest;
+  cache.put(DEVICE_CHANGE_CACHE_KEY, JSON.stringify(requests), REQUESTS_CACHE_TTL);
+  bumpAdminRequestsVersion();
+  return { success: true, message: M('deviceChangeRejected', lang, { username: foundRequest.username }) };
+}
+
+function checkPendingDeviceRequest(username) {
+  var cache = CacheService.getScriptCache();
+  var existing = cache.get(DEVICE_CHANGE_CACHE_KEY);
+  var requests = existing ? JSON.parse(existing) : [];
+  for (var i = 0; i < requests.length; i++) {
+    if (requests[i].username === username && requests[i].status === 'pending') {
+      return { hasPendingRequest: true, request: requests[i] };
+    }
+  }
+  return { hasPendingRequest: false };
+}
+
+/* ============================================================
+   13_Breaks.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 13_Breaks.gs
+ * ============================================================
+ * نظام البريك (الاستراحة) الكامل — نفس المنطق السابق حرفياً:
+ * التحقق من الوقت، النطاق الجغرافي، المدة، الحد الأدنى، الإلغاء،
+ * وسجل البريك اليومي للأدمن.
+ *
+ * لم يتم تعديل أي منطق في هذه الوحدة — فقط نُقلت إلى ملف مستقل.
+ * ============================================================
+ */
+
+var BREAK_TIMEZONE = "Asia/Riyadh";
+
+function normalizeDateCell(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, BREAK_TIMEZONE, "yyyy-MM-dd");
+  }
+  return value ? value.toString().trim() : "";
+}
+
+function normalizeTimeCell(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, BREAK_TIMEZONE, "HH:mm:ss");
+  }
+  var str = value ? value.toString().trim() : "";
+  if (!str) return "";
+  var parts = str.split(":");
+  if (parts.length >= 2) {
+    var h = String(parseInt(parts[0], 10) || 0).padStart(2, "0");
+    var m = String(parseInt(parts[1], 10) || 0).padStart(2, "0");
+    var s = parts[2] ? String(parseInt(parts[2], 10) || 0).padStart(2, "0") : "00";
+    return h + ":" + m + ":" + s;
+  }
+  return str;
+}
+
+function expireOldOpenBreaks() {
+  var sheet = ensureBreakSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
+  var now = new Date();
+  var updated = 0;
+
+  for (var i = 0; i < data.length; i++) {
+    var endTime = normalizeTimeCell(data[i][5]);
+    var cancelled = data[i][16] ? data[i][16].toString() : "";
+
+    if (endTime === "" && cancelled !== "cancelled" && cancelled !== "expired") {
+      var startVal = data[i][4];
+      var startDate = (startVal instanceof Date) ? startVal : null;
+      if (!startDate) {
+        var parts = (startVal || "").toString().trim().split(":");
+        if (parts.length >= 2) {
+          var h = parseInt(parts[0], 10) || 0;
+          var m = parseInt(parts[1], 10) || 0;
+          var s = parts[2] ? parseInt(parts[2], 10) || 0 : 0;
+          var base = new Date(data[i][3] || now);
+          base.setHours(h, m, s, 0);
+          startDate = base;
+        }
+      }
+      if (startDate && (now - startDate) > 86400000) {
+        sheet.getRange(i + 2, 17).setValue("expired");
+        updated++;
+      }
+    }
+  }
+  return updated;
+}
+
+function ensureBreakSettingsSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("Set_Breaks");
+  if (!sheet) {
+    sheet = ss.insertSheet("Set_Breaks");
+    // ✅ الأعمدة تشمل المرونة والحد الأدنى (B8, B9)
+    sheet.getRange("A1:B9").setValues([
+      ["الإعداد", "القيمة"],
+      ["بداية البريك", ""],
+      ["نهاية البريك", ""],
+      ["نصف قطر الموقع بالمتر", 175],
+      ["مدة البريك بالدقائق", ""],
+      ["Latitude (خط العرض)", ""],
+      ["Longitude (خط الطول)", ""],
+      ["مرونة بداية البريك بالدقائق", 0],
+      ["الحد الأدنى لمدة البريك قبل الإلغاء بالدقائق", 0]
+    ]);
+    sheet.getRange("B2:B3").setNumberFormat("@");
+  }
+  return sheet;
+}
+
+function getBreakSettings() {
+  var sheet = ensureBreakSettingsSheet();
+  var startRaw = sheet.getRange("B2").getDisplayValue().trim();
+  var endRaw = sheet.getRange("B3").getDisplayValue().trim();
+  var radius = Number(sheet.getRange("B4").getValue());
+  var durationRaw = sheet.getRange("B5").getDisplayValue().trim();
+  var latRaw = sheet.getRange("B6").getDisplayValue().trim();
+  var lngRaw = sheet.getRange("B7").getDisplayValue().trim();
+  var flexibilityRaw = sheet.getRange("B8").getDisplayValue().trim();
+  var minDurationRaw = sheet.getRange("B9").getDisplayValue().trim();
+
+  if (!startRaw || !endRaw) throw new Error(M('breakSettingsMissing', 'ar'));
+  if (isNaN(radius) || radius <= 0) throw new Error(M('breakRadiusInvalid', 'ar'));
+  if (!durationRaw || durationRaw === "") throw new Error(M('breakDurationMissing', 'ar'));
+  var durationMinutes = Number(durationRaw);
+  if (isNaN(durationMinutes) || durationMinutes <= 0) throw new Error(M('breakDurationInvalid', 'ar'));
+
+  if (!latRaw || latRaw === "") throw new Error(M('breakLatMissing', 'ar'));
+  var latitude = Number(latRaw);
+  if (isNaN(latitude) || latitude < -90 || latitude > 90) throw new Error(M('breakLatInvalid', 'ar'));
+
+  if (!lngRaw || lngRaw === "") throw new Error(M('breakLngMissing', 'ar'));
+  var longitude = Number(lngRaw);
+  if (isNaN(longitude) || longitude < -180 || longitude > 180) throw new Error(M('breakLngInvalid', 'ar'));
+
+  if (flexibilityRaw === "" || flexibilityRaw === undefined) throw new Error(M('breakFlexibilityMissing', 'ar'));
+  var flexibilityMinutes = Number(flexibilityRaw);
+  if (isNaN(flexibilityMinutes) || flexibilityMinutes < 0) throw new Error(M('breakFlexibilityInvalid', 'ar'));
+
+  if (minDurationRaw === "" || minDurationRaw === undefined) throw new Error(M('breakMinDurationMissing', 'ar'));
+  var minBreakDuration = Number(minDurationRaw);
+  if (isNaN(minBreakDuration) || minBreakDuration <= 0) throw new Error(M('breakMinDurationInvalid', 'ar'));
+
+  return {
+    startTime: startRaw,
+    endTime: endRaw,
+    radius: radius,
+    durationMinutes: durationMinutes,
+    latitude: latitude,
+    longitude: longitude,
+    flexibilityMinutes: flexibilityMinutes,
+    minBreakDuration: minBreakDuration
+  };
+}
+
+function ensureBreakSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("Breaks");
+  var headers = ["ID", "اسم المستخدم", "الاسم", "التاريخ", "وقت بداية البريك", "وقت نهاية البريك", "مدة البريك", "Latitude بداية", "Longitude بداية", "رابط موقع البداية", "المسافة بداية", "Latitude نهاية", "Longitude نهاية", "رابط موقع النهاية", "المسافة نهاية", "وقت التسجيل", "حالة الإلغاء"];
+  if (!sheet) {
+    sheet = ss.insertSheet("Breaks");
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+  }
+  try {
+    var lastRow = Math.max(sheet.getMaxRows() - 1, 1);
+    sheet.getRange(2, 4, lastRow, 3).setNumberFormat("@");
+  } catch (e) {
+    console.error("Error setting Breaks sheet number format: " + e.toString());
+  }
+  return sheet;
+}
+
+function calculateBreakDistance(lat1, lon1, lat2, lon2) {
+  var R = 6371000;
+  var dLat = (lat2 - lat1) * Math.PI / 180;
+  var dLon = (lon2 - lon1) * Math.PI / 180;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function checkBreakLocation(latitude, longitude) {
+  if (latitude === null || latitude === undefined || latitude.toString().trim() === '' ||
+    longitude === null || longitude === undefined || longitude.toString().trim() === '') {
+    return { allowed: false, reason: "location" };
+  }
+  latitude = Number(latitude);
+  longitude = Number(longitude);
+
+  if (isNaN(latitude) || isNaN(longitude)) {
+    return { allowed: false, reason: "location" };
+  }
+
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return { allowed: false, reason: "location" };
+  }
+
+  var settings = getBreakSettings();
+  var distance = calculateBreakDistance(latitude, longitude, settings.latitude, settings.longitude);
+
+  if (distance > settings.radius) {
+    return {
+      allowed: false,
+      reason: "outside",
+      distance: Math.round(distance),
+      radius: settings.radius
+    };
+  }
+
+  return {
+    allowed: true,
+    reason: "ok",
+    distance: Math.round(distance),
+    radius: settings.radius
+  };
+}
+
+function getTodayBreak(username) {
+  var sheet = ensureBreakSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
+  var today = Utilities.formatDate(new Date(), BREAK_TIMEZONE, "yyyy-MM-dd");
+  var searchUsername = username.toLowerCase().trim();
+
+  for (var i = data.length - 1; i >= 0; i--) {
+    var rowUsername = data[i][1] ? data[i][1].toString().trim() : "";
+    var rowDate = normalizeDateCell(data[i][3]);
+
+    if (rowUsername.toLowerCase() === searchUsername && rowDate === today) {
+      return {
+        rowNumber: i + 2,
+        id: data[i][0] ? data[i][0].toString() : "",
+        username: data[i][1] ? data[i][1].toString() : "",
+        name: data[i][2] ? data[i][2].toString() : "",
+        date: rowDate,
+        startTime: normalizeTimeCell(data[i][4]),
+        endTime: normalizeTimeCell(data[i][5]),
+        duration: data[i][6] ? data[i][6].toString() : "",
+        startLat: data[i][7],
+        startLng: data[i][8],
+        startMapLink: data[i][9] ? data[i][9].toString() : "",
+        startDistance: data[i][10],
+        endLat: data[i][11],
+        endLng: data[i][12],
+        endMapLink: data[i][13] ? data[i][13].toString() : "",
+        endDistance: data[i][14],
+        createdAt: data[i][15],
+        cancelled: data[i][16] ? data[i][16].toString() : ""
+      };
+    }
+  }
+  return null;
+}
+
+function getTodayOpenBreak(username) {
+  var sheet = ensureBreakSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
+  var today = Utilities.formatDate(new Date(), BREAK_TIMEZONE, "yyyy-MM-dd");
+  var searchUsername = username.toLowerCase().trim();
+
+  for (var i = data.length - 1; i >= 0; i--) {
+    var rowUsername = data[i][1] ? data[i][1].toString().trim() : "";
+    var rowDate = normalizeDateCell(data[i][3]);
+    var endTime = normalizeTimeCell(data[i][5]);
+    var cancelled = data[i][16] ? data[i][16].toString() : "";
+
+    if (rowUsername.toLowerCase() === searchUsername && rowDate === today && endTime === "" && cancelled !== "cancelled" && cancelled !== "expired") {
+      return {
+        rowNumber: i + 2,
+        id: data[i][0] ? data[i][0].toString() : "",
+        username: data[i][1] ? data[i][1].toString() : "",
+        name: data[i][2] ? data[i][2].toString() : "",
+        date: rowDate,
+        startTime: normalizeTimeCell(data[i][4]),
+        endTime: endTime,
+        duration: data[i][6] ? data[i][6].toString() : "",
+        startLat: data[i][7],
+        startLng: data[i][8],
+        startMapLink: data[i][9] ? data[i][9].toString() : "",
+        startDistance: data[i][10],
+        endLat: data[i][11],
+        endLng: data[i][12],
+        endMapLink: data[i][13] ? data[i][13].toString() : "",
+        endDistance: data[i][14],
+        createdAt: data[i][15],
+        cancelled: data[i][16] ? data[i][16].toString() : ""
+      };
+    }
+  }
+  return null;
+}
+
+function getLatestOpenBreak(username) {
+  var sheet = ensureBreakSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 17).getValues();
+  var searchUsername = username.toLowerCase().trim();
+
+  for (var i = data.length - 1; i >= 0; i--) {
+    var rowUsername = data[i][1] ? data[i][1].toString().trim() : "";
+    var endTime = normalizeTimeCell(data[i][5]);
+    var cancelled = data[i][16] ? data[i][16].toString() : "";
+
+    if (rowUsername.toLowerCase() === searchUsername && endTime === "" && cancelled !== "cancelled" && cancelled !== "expired") {
+      return {
+        rowNumber: i + 2,
+        id: data[i][0] ? data[i][0].toString() : "",
+        username: data[i][1] ? data[i][1].toString() : "",
+        name: data[i][2] ? data[i][2].toString() : "",
+        date: normalizeDateCell(data[i][3]),
+        startTime: normalizeTimeCell(data[i][4]),
+        endTime: endTime,
+        duration: data[i][6] ? data[i][6].toString() : "",
+        startLat: data[i][7],
+        startLng: data[i][8],
+        startMapLink: data[i][9] ? data[i][9].toString() : "",
+        startDistance: data[i][10],
+        cancelled: cancelled
+      };
+    }
+  }
+  return null;
+}
+
+function createGoogleMapsLink(latitude, longitude) {
+  return "https://www.google.com/maps?q=" + encodeURIComponent(Number(latitude)) + "," + encodeURIComponent(Number(longitude));
+}
+
+function isBreakTimeNow() {
+  var settings = getBreakSettings();
+  var currentTime = Utilities.formatDate(new Date(), BREAK_TIMEZONE, "HH:mm");
+  var currentMinutes = breakTimeToMinutes(currentTime);
+  var startMinutes = breakTimeToMinutes(settings.startTime);
+  var endMinutes = breakTimeToMinutes(settings.endTime);
+  var flexibility = settings.flexibilityMinutes || 0;
+
+  var effectiveStart = startMinutes - flexibility;
+  var effectiveEnd = endMinutes;
+
+  if (effectiveEnd > effectiveStart) {
+    return currentMinutes >= effectiveStart && currentMinutes <= effectiveEnd;
+  }
+  return currentMinutes >= effectiveStart || currentMinutes <= effectiveEnd;
+}
+
+function breakTimeToMinutes(timeString) {
+  var parts = timeString.toString().trim().split(":");
+  var hours = parseInt(parts[0], 10);
+  var minutes = parseInt(parts[1] || "0", 10);
+  if (isNaN(hours)) hours = 0;
+  if (isNaN(minutes)) minutes = 0;
+  return hours * 60 + minutes;
+}
+
+function startBreak(sessionToken, latitude, longitude, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) return { success: false, message: M('invalidSession', lang) };
+
+  expireOldOpenBreaks();
+
+  var settings;
+  try {
+    settings = getBreakSettings();
+  } catch (e) {
+    return { success: false, message: e.toString() };
+  }
+
+  var existingOpen = getLatestOpenBreak(user.username);
+  if (existingOpen) {
+    var today = Utilities.formatDate(new Date(), BREAK_TIMEZONE, "yyyy-MM-dd");
+    var openDate = normalizeDateCell(existingOpen.date) || today;
+    if (openDate === today) {
+      return {
+        success: false,
+        message: "⛔ لديك بريك مفتوح حاليًا! قم بإنهائه أولاً قبل تسجيل بريك جديد.",
+        hasBreakToday: true,
+        state: "active"
+      };
+    }
+    return {
+      success: false,
+      message: M('breakOldOpenFound', lang),
+      hasBreakToday: true,
+      state: "active"
+    };
+  }
+
+  var existingBreak = getTodayBreak(user.username);
+  if (existingBreak && existingBreak.endTime && existingBreak.endTime !== "" && existingBreak.cancelled !== "cancelled" && existingBreak.cancelled !== "expired") {
+    return {
+      success: false,
+      message: "⛔ تم تسجيل بريك اليوم وانتهى. لا يمكن تسجيل أكثر من بريك في اليوم.",
+      hasBreakToday: true,
+      state: "ended"
+    };
+  }
+
+  if (!isBreakTimeNow()) {
+    var startMin = breakTimeToMinutes(settings.startTime);
+    var endMin = breakTimeToMinutes(settings.endTime);
+    var flex = settings.flexibilityMinutes;
+    var effectiveStart = startMin - flex;
+    var effectiveStartStr = String(Math.floor(effectiveStart / 60)).padStart(2, "0") + ":" + String(effectiveStart % 60).padStart(2, "0");
+    return {
+      success: false,
+      message: "⏰ البريك متاح من " + effectiveStartStr + " إلى " + settings.endTime + " (مع مرونة " + flex + " دقائق)"
+    };
+  }
+
+  var location = checkBreakLocation(latitude, longitude);
+  if (!location.allowed) {
+    return {
+      success: false,
+      message: location.reason === "outside"
+        ? "📍 أنت خارج نطاق موقع العمل. المسافة " + location.distance + " متر. يجب أن تكون داخل نطاق " + settings.radius + " متر لبدء البريك."
+        : "📍 لم يتم الحصول على موقعك بشكل صحيح. اسمح للموقع الجغرافي."
+    };
+  }
+
+  var breakLock = LockService.getScriptLock();
+  try {
+    breakLock.waitLock(LOCK_TIMEOUT_MS);
+    existingOpen = getLatestOpenBreak(user.username);
+    if (existingOpen) {
+      return {
+        success: false,
+        message: "⛔ لديك بريك مفتوح حاليًا! قم بإنهائه أولاً قبل تسجيل بريك جديد.",
+        hasBreakToday: true,
+        state: "active"
+      };
+    }
+    existingBreak = getTodayBreak(user.username);
+    if (existingBreak && existingBreak.endTime && existingBreak.endTime !== "" && existingBreak.cancelled !== "cancelled" && existingBreak.cancelled !== "expired") {
+      return {
+        success: false,
+        message: "⛔ تم تسجيل بريك اليوم وانتهى. لا يمكن تسجيل أكثر من بريك في اليوم.",
+        hasBreakToday: true,
+        state: "ended"
+      };
+    }
+    var sheet = ensureBreakSheet();
+    var now = new Date();
+    var dateStr = Utilities.formatDate(now, BREAK_TIMEZONE, "yyyy-MM-dd");
+    var startTime = Utilities.formatDate(now, BREAK_TIMEZONE, "HH:mm:ss");
+    var breakId = Utilities.getUuid();
+    var mapLink = createGoogleMapsLink(latitude, longitude);
+
+    sheet.appendRow([
+      breakId, user.username, user.name, dateStr, startTime,
+      "", "", Number(latitude), Number(longitude), mapLink,
+      location.distance, "", "", "", "", now, ""
+    ]);
+
+    return {
+      success: true,
+      breakId: breakId,
+      date: dateStr,
+      startTime: startTime,
+      distance: location.distance,
+      mapLink: mapLink,
+      startTimeSetting: settings.startTime,
+      endTimeSetting: settings.endTime,
+      durationMinutes: settings.durationMinutes,
+      radius: settings.radius,
+      latitude: settings.latitude,
+      longitude: settings.longitude,
+      flexibilityMinutes: settings.flexibilityMinutes,
+      minBreakDuration: settings.minBreakDuration,
+      message: "✅ تم تسجيل بداية البريك بنجاح"
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  } finally {
+    try { breakLock.releaseLock(); } catch (ignore) { /* تم التحرير مسبقاً */ }
+  }
+}
+
+function endBreak(sessionToken, latitude, longitude, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) return { success: false, message: M('invalidSession', lang) };
+
+  expireOldOpenBreaks();
+
+  var existing = getLatestOpenBreak(user.username);
+
+  if (!existing) {
+    var allBreaks = getTodayBreak(user.username);
+    if (allBreaks && allBreaks.endTime && allBreaks.endTime !== "") {
+      return { success: false, message: "⚠️ تم إنهاء البريك مسبقًا اليوم." };
+    }
+    if (allBreaks && (!allBreaks.endTime || allBreaks.endTime === "")) {
+      existing = allBreaks;
+    }
+  }
+
+  if (!existing) {
+    return {
+      success: false,
+      message: "⚠️ لم يتم العثور على بريك مفتوح لك اليوم. تأكد من أنك سجلت بريكاً بالفعل."
+    };
+  }
+
+  if (existing.endTime && existing.endTime !== "") {
+    return { success: false, message: "⚠️ تم إنهاء البريك مسبقًا." };
+  }
+
+  var settings = getBreakSettings();
+  var location = checkBreakLocation(latitude, longitude);
+  if (!location.allowed) {
+    return {
+      success: false,
+      message: location.reason === "outside"
+        ? "📍 أنت خارج نطاق موقع العمل. المسافة " + location.distance + " متر. يجب أن تكون داخل نطاق " + settings.radius + " متر لإنهاء البريك."
+        : "📍 لم يتم الحصول على موقعك بشكل صحيح. اسمح للموقع الجغرافي."
+    };
+  }
+
+  var breakLock = LockService.getScriptLock();
+  try {
+    breakLock.waitLock(LOCK_TIMEOUT_MS);
+    existing = getLatestOpenBreak(user.username);
+    if (!existing) {
+      return { success: false, message: "⚠️ تم إنهاء البريك مسبقًا أو لم يعد مفتوحًا." };
+    }
+    var sheet = ensureBreakSheet();
+    var now = new Date();
+    var endTime = Utilities.formatDate(now, BREAK_TIMEZONE, "HH:mm:ss");
+
+    var startDate = new Date(existing.date + "T" + existing.startTime + "+03:00");
+    var endDate = new Date(existing.date + "T" + endTime + "+03:00");
+    var durationSeconds = Math.max(0, Math.floor((endDate.getTime() - startDate.getTime()) / 1000));
+    var durationMinutes = Math.floor(durationSeconds / 60);
+
+    // ✅ منع الإنهاء قبل الوصول للحد الأدنى
+    var minDurationMinutes = settings.minBreakDuration || 0;
+    if (minDurationMinutes > 0 && durationMinutes < minDurationMinutes) {
+      var remainingToReachMin = minDurationMinutes - durationMinutes;
+      var remainingMinutes = Math.floor(remainingToReachMin);
+      var remainingSeconds = Math.round((remainingToReachMin - remainingMinutes) * 60);
+
+      return {
+        success: false,
+        tooShort: true,
+        message: "⛔ مدة البريك الحالية (" + durationMinutes + " دقائق) أقل من الحد الأدنى المطلوب (" + minDurationMinutes + " دقائق). يتبقى " + remainingMinutes + " دقيقة و " + remainingSeconds + " ثانية للوصول إلى الحد الأدنى.",
+        currentDuration: durationMinutes,
+        minDurationRequired: minDurationMinutes,
+        remainingToReachMin: remainingToReachMin,
+        remainingMinutes: remainingMinutes,
+        remainingSeconds: remainingSeconds
+      };
+    }
+
+    var hours = Math.floor(durationSeconds / 3600);
+    var minutes = Math.floor((durationSeconds % 3600) / 60);
+    var seconds = durationSeconds % 60;
+    var duration = ("0" + hours).slice(-2) + ":" + ("0" + minutes).slice(-2) + ":" + ("0" + seconds).slice(-2);
+
+    var endMapLink = createGoogleMapsLink(latitude, longitude);
+
+    sheet.getRange(existing.rowNumber, 6, 1, 12).setValues([[
+      endTime, duration,
+      existing.startLat, existing.startLng, existing.startMapLink, existing.startDistance,
+      Number(latitude), Number(longitude), endMapLink, location.distance, now, ""
+    ]]);
+
+    return {
+      success: true,
+      endTime: endTime,
+      duration: duration,
+      durationSeconds: durationSeconds,
+      durationMinutes: durationMinutes,
+      distance: location.distance,
+      endMapLink: endMapLink,
+      minDurationRequired: settings.minBreakDuration,
+      message: "✅ تم تسجيل نهاية البريك بنجاح"
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  } finally {
+    try { breakLock.releaseLock(); } catch (ignore) { /* تم التحرير مسبقاً */ }
+  }
+}
+
+function cancelBreak(sessionToken, latitude, longitude, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) return { success: false, message: M('invalidSession', lang) };
+
+  expireOldOpenBreaks();
+
+  var existing = getLatestOpenBreak(user.username);
+  if (!existing) {
+    return {
+      success: false,
+      message: "⚠️ لم يتم العثور على بريك مفتوح لك اليوم. تأكد من أنك سجلت بريكاً بالفعل."
+    };
+  }
+
+  if (existing.endTime && existing.endTime !== "") {
+    return { success: false, message: "⚠️ تم إنهاء البريك مسبقًا." };
+  }
+
+  var settings = getBreakSettings();
+  var location = checkBreakLocation(latitude, longitude);
+  if (!location.allowed) {
+    return {
+      success: false,
+      message: location.reason === "outside"
+        ? M('breakCancelOutsideLocation', lang, { distance: location.distance })
+        : M('breakLocationDenied', lang)
+    };
+  }
+
+  var breakLock = LockService.getScriptLock();
+  try {
+    breakLock.waitLock(LOCK_TIMEOUT_MS);
+    existing = getLatestOpenBreak(user.username);
+    if (!existing) {
+      return { success: false, message: "⚠️ تم إنهاء البريك مسبقًا أو لم يعد مفتوحًا." };
+    }
+
+    var sheet = ensureBreakSheet();
+    var now = new Date();
+    var startDate = new Date(existing.date + "T" + existing.startTime + "+03:00");
+    var elapsedMs = now - startDate;
+    var elapsedMinutes = Math.max(0, Math.floor(elapsedMs / 60000));
+    var minDuration = settings.minBreakDuration || 0;
+
+    if (minDuration > 0 && elapsedMinutes < minDuration) {
+      var remainingToReachMin = minDuration - elapsedMinutes;
+      var remainingMinutes = Math.floor(remainingToReachMin);
+      var remainingSeconds = Math.round((remainingToReachMin - remainingMinutes) * 60);
+
+      return {
+        success: false,
+        tooShort: true,
+        message: "⛔ مدة البريك الحالية (" + elapsedMinutes + " دقائق) أقل من الحد الأدنى المطلوب (" + minDuration + " دقائق). يتبقى " + remainingMinutes + " دقيقة و " + remainingSeconds + " ثانية للوصول إلى الحد الأدنى.",
+        currentDuration: elapsedMinutes,
+        minDurationRequired: minDuration,
+        remainingToReachMin: remainingToReachMin,
+        remainingMinutes: remainingMinutes,
+        remainingSeconds: remainingSeconds
+      };
+    }
+
+    var hours = Math.floor(elapsedMs / 3600000);
+    var minutes = Math.floor((elapsedMs % 3600000) / 60000);
+    var seconds = Math.floor((elapsedMs % 60000) / 1000);
+    var duration = ("0" + hours).slice(-2) + ":" + ("0" + minutes).slice(-2) + ":" + ("0" + seconds).slice(-2);
+
+    sheet.getRange(existing.rowNumber, 6, 1, 12).setValues([[
+      Utilities.formatDate(now, BREAK_TIMEZONE, "HH:mm:ss"),
+      duration,
+      existing.startLat,
+      existing.startLng,
+      existing.startMapLink,
+      existing.startDistance,
+      Number(latitude),
+      Number(longitude),
+      createGoogleMapsLink(latitude, longitude),
+      location.distance,
+      now,
+      "cancelled"
+    ]]);
+
+    return {
+      success: true,
+      endTime: Utilities.formatDate(now, BREAK_TIMEZONE, "HH:mm:ss"),
+      duration: duration,
+      distance: location.distance,
+      endMapLink: createGoogleMapsLink(latitude, longitude),
+      message: M('breakCancelSuccess', lang)
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  } finally {
+    try { breakLock.releaseLock(); } catch (ignore) { /* تم التحرير مسبقاً */ }
+  }
+}
+
+function getBreakStatus(sessionToken, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, loggedIn: false, isRunning: false };
+  }
+
+  expireOldOpenBreaks();
+
+  var settings;
+  try {
+    settings = getBreakSettings();
+  } catch (e) {
+    return {
+      success: false,
+      loggedIn: true,
+      isRunning: false,
+      message: e.toString()
+    };
+  }
+
+  var currentBreak = getLatestOpenBreak(user.username) || getTodayBreak(user.username);
+
+  if (!currentBreak) {
+    return {
+      success: true,
+      loggedIn: true,
+      isRunning: false,
+      available: isBreakTimeNow(),
+      canStart: isBreakTimeNow(),
+      hasBreakToday: false,
+      startTimeSetting: settings.startTime,
+      endTimeSetting: settings.endTime,
+      durationMinutes: settings.durationMinutes,
+      radius: settings.radius,
+      flexibilityMinutes: settings.flexibilityMinutes,
+      minBreakDuration: settings.minBreakDuration,
+      message: "لا يوجد بريك مفتوح حالياً"
+    };
+  }
+
+  if (currentBreak.cancelled === "expired") {
+    return {
+      success: true,
+      loggedIn: true,
+      isRunning: false,
+      available: false,
+      canStart: true,
+      hasBreakToday: true,
+      isExpired: true,
+      startTimeSetting: settings.startTime,
+      endTimeSetting: settings.endTime,
+      durationMinutes: settings.durationMinutes,
+      radius: settings.radius,
+      flexibilityMinutes: settings.flexibilityMinutes,
+      minBreakDuration: settings.minBreakDuration,
+      message: M('breakExpired', lang)
+    };
+  }
+
+  if (currentBreak.cancelled === "cancelled") {
+    return {
+      success: true,
+      loggedIn: true,
+      isRunning: false,
+      available: false,
+      canStart: false,
+      hasBreakToday: true,
+      isCancelled: true,
+      startTimeSetting: settings.startTime,
+      endTimeSetting: settings.endTime,
+      durationMinutes: settings.durationMinutes,
+      radius: settings.radius,
+      flexibilityMinutes: settings.flexibilityMinutes,
+      minBreakDuration: settings.minBreakDuration,
+      message: "تم إلغاء البريك بسبب قصر المدة"
+    };
+  }
+
+  if (!currentBreak.endTime || currentBreak.endTime === "") {
+    var now = new Date();
+    var startDate = new Date(currentBreak.date + "T" + currentBreak.startTime + "+03:00");
+    var elapsedSeconds = Math.max(0, Math.floor((now - startDate) / 1000));
+    var totalSeconds = settings.durationMinutes * 60;
+    var remainingSeconds = totalSeconds - elapsedSeconds;
+
+    return {
+      success: true,
+      loggedIn: true,
+      isRunning: true,
+      available: true,
+      hasBreakToday: true,
+      breakId: currentBreak.id,
+      date: currentBreak.date,
+      startTime: currentBreak.startTime,
+      endTime: "",
+      duration: currentBreak.duration,
+      latitude: currentBreak.startLat,
+      longitude: currentBreak.startLng,
+      distance: currentBreak.startDistance,
+      mapLink: currentBreak.startMapLink,
+      startTimeSetting: settings.startTime,
+      endTimeSetting: settings.endTime,
+      durationMinutes: settings.durationMinutes,
+      radius: settings.radius,
+      flexibilityMinutes: settings.flexibilityMinutes,
+      minBreakDuration: settings.minBreakDuration,
+      elapsedSeconds: elapsedSeconds,
+      remainingSeconds: remainingSeconds,
+      totalSeconds: totalSeconds,
+      message: "يوجد بريك مفتوح حالياً"
+    };
+  }
+
+  return {
+    success: true,
+    loggedIn: true,
+    isRunning: false,
+    date: currentBreak.date,
+    startTime: currentBreak.startTime,
+    endTime: currentBreak.endTime,
+    duration: currentBreak.duration,
+    available: false,
+    canStart: false,
+    hasBreakToday: true,
+    startTimeSetting: settings.startTime,
+    endTimeSetting: settings.endTime,
+    durationMinutes: settings.durationMinutes,
+    radius: settings.radius,
+    flexibilityMinutes: settings.flexibilityMinutes,
+    minBreakDuration: settings.minBreakDuration,
+    message: "تم إنهاء البريك"
+  };
+}
+
+function setupBreakSystem() {
+  ensureBreakSettingsSheet();
+  ensureBreakSheet();
+  return { success: true, settings: getBreakSettings() };
+}
+
+// ============================================================
+// سجلات البريك (عرض يومي للأدمن)
+// ============================================================
+
+function getBreakRecordsByDay(sessionToken, dayOffset, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user || user.role !== ROLES.ADMIN) {
+    return { success: false, message: M('notAuthorized', lang) };
+  }
+
+  dayOffset = parseInt(dayOffset, 10);
+  if (isNaN(dayOffset) || dayOffset < 0) dayOffset = 0;
+
+  var todayStr = Utilities.formatDate(new Date(), BREAK_TIMEZONE, "yyyy-MM-dd");
+  var parts = todayStr.split("-");
+  var utc = new Date(Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)));
+  utc.setUTCDate(utc.getUTCDate() - dayOffset);
+  var targetDate = Utilities.formatDate(utc, "UTC", "yyyy-MM-dd");
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(SHEET_USERS)) {
+    return { success: false, message: M('usersSheetMissing', lang) };
+  }
+  var breaksSheet = ss.getSheetByName(SHEET_BREAKS);
+  if (!breaksSheet) {
+    return { success: false, message: M('pageNotFoundNamed', lang, { name: "Breaks" }) };
+  }
+
+  var eligible = getEligibleBreakUsers_();
+  var records = [];
+  var lastRow = breaksSheet.getLastRow();
+  if (lastRow >= 2) {
+    var data = breaksSheet.getRange(2, 1, lastRow - 1, 17).getValues();
+    for (var i = 0; i < data.length; i++) {
+      var rowDate = normalizeDateCell(data[i][3]);
+      if (rowDate !== targetDate) continue;
+      records.push({
+        username: data[i][1] ? data[i][1].toString() : "",
+        name: data[i][2] ? data[i][2].toString() : "",
+        date: rowDate,
+        startTime: normalizeTimeCell(data[i][4]),
+        endTime: normalizeTimeCell(data[i][5]),
+        duration: data[i][6] ? data[i][6].toString() : "",
+        cancelled: data[i][16] ? data[i][16].toString() : ""
+      });
+    }
+  }
+
+  var tookBreak = {};
+  for (var r = 0; r < records.length; r++) {
+    if (records[r].cancelled !== "cancelled") {
+      var key = (records[r].username || "").toLowerCase().trim();
+      if (key) tookBreak[key] = true;
+    }
+  }
+
+  var noBreakUsers = [];
+  for (var u = 0; u < eligible.length; u++) {
+    var ukey = (eligible[u].username || "").toLowerCase().trim();
+    if (!tookBreak[ukey]) {
+      noBreakUsers.push({
+        username: eligible[u].username,
+        name: eligible[u].name || eligible[u].username
+      });
+    }
+  }
+
+  return {
+    success: true,
+    date: targetDate,
+    dayOffset: dayOffset,
+    records: records,
+    totalUsers: eligible.length,
+    noBreakCount: noBreakUsers.length,
+    noBreakUsers: noBreakUsers
+  };
+}
+
+/* ============================================================
+   14_Audit.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 14_Audit.gs
+ * ============================================================
+ * سجل التدقيق (AuditLog) — نفس المنطق السابق حرفياً.
+ * ============================================================
+ */
+
+function logAuditTrail(username, action, sheetName, requestNumber, details) {
+  try {
+    var logSheet = ensureSheetWithHeaders_(SHEET_AUDIT, [
+      "التاريخ والوقت", "اسم المستخدم", "الإجراء", "الصفحة", "رقم الطلب", "التفاصيل"
+    ]);
+    logSheet.appendRow([
+      new Date().toLocaleString(),
+      username,
+      action,
+      sheetName,
+      requestNumber,
+      details
+    ]);
+  } catch (e) {
+    console.error("فشل تسجيل سجل التدقيق: " + e.toString());
+  }
+}
+
+/* ============================================================
+   15_Reports.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 15_Reports.gs  (الإضافة الجديدة)
+ * ============================================================
+ * تقرير أوامر العمل اليومية + فهرس التسليمات.
+ *
+ * يعتمد كلياً على البيانات الحقيقية في الشيتات وقت استدعاء الدالة:
+ *   - أوامر العمل من شيت الصفحة المطلوبة
+ *   - حالات التتبع وتفاصيل كل تسليم من كاش WorkOrderHistory
+ *
+ * الأداء:
+ *   - التصفية بمقارنة أرقام (مللي ثانية) بلا أي تنسيق تواريخ،
+ *     ويحدث التنسيق فقط للصفوف التي ستدخل التقرير فعلاً.
+ *   - لا توجد أي قراءة إضافية لشيت السجل (تُستخدم الخريطة المخزّنة).
+ *
+ * لا يوجد أي SLA أو مدة تأخير مُخترعة: تُعرض المدد الحقيقية فقط.
+ * ============================================================
+ */
+
+/**
+ * بيانات تقرير أوامر العمل اليومية لصفحة واحدة.
+ * متاح لـ Admin و Editor فقط (نفس صلاحية التحكم).
+ *
+ * @param {string} sessionToken
+ * @param {string} lang
+ * @param {string} sheetName الصفحة المطلوبة (Eye أو Dhahran)
+ */
+function getDailyWorkOrdersReport(sessionToken, lang, sheetName) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+  if (!canPrintDailyReport_(user)) {
+    return { success: false, message: M('reportNotAuthorized', lang) };
+  }
+
+  var targetSheet = sheetName || SHEET_EYE;
+  if (!canAccessSheet(sessionToken, targetSheet)) {
+    return { success: false, message: M('noAccessPage', lang) };
+  }
+
+  var sheet = getSheet_(targetSheet);
+  if (!sheet) {
+    return { success: false, message: M('reportSheetNotFound', lang) };
+  }
+
+  var now = new Date();
+  var nowMs = now.getTime();
+  var todayKey = todayKey_();
+
+  // حدود اليوم بتوقيت الرياض (حساب رقمي سريع بلا تنسيق تواريخ)
+  var todayStartMs = new Date(todayKey + 'T00:00:00+03:00').getTime();
+  var todayEndMs = todayStartMs + 86400000;
+
+  try {
+    var states = getTrackingStatesForSheet_(targetSheet);
+    var rows = readDataRows_(sheet, WO_READ_COLS);
+
+    var orders = [];
+    var previousOpen = [];
+    var deliveryIndex = [];
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var request = str_(row[WO_COL_REQUEST]);
+      if (!request) continue;
+
+      var orderStatus = str_(row[WO_COL_STATUS]);
+      var raw = states[request] || null;
+      var createdDate = parseSheetDateTime_(row[WO_COL_DATE]);
+      var createdMs = createdDate ? createdDate.getTime() : null;
+      var deliveredAtMs = raw ? raw.deliveredAtMs : null;
+      var closedAtMs = raw ? raw.closedAtMs : null;
+
+      // ---------- تصفية سريعة (أرقام فقط) ----------
+      var createdToday = isMsInDay_(createdMs, todayStartMs, todayEndMs);
+      var deliveredToday = isMsInDay_(deliveredAtMs, todayStartMs, todayEndMs);
+      var closedToday = isMsInDay_(closedAtMs, todayStartMs, todayEndMs);
+      var activityToday = createdToday || deliveredToday || closedToday;
+
+      if (!activityToday) {
+        if (REPORT_INCLUDE_PREVIOUS_OPEN &&
+            computeTrackingStateKey_(raw, orderStatus) === TRACK_STATE_IN_PROGRESS) {
+          var prevItem = buildDailyReportItem_(row, decorateTrackingState_(raw, orderStatus, lang, nowMs), createdDate, targetSheet, lang);
+          prevItem.createdToday = false;
+          prevItem.deliveredToday = false;
+          prevItem.closedToday = false;
+          prevItem.activityToday = false;
+          previousOpen.push(prevItem);
+        }
+        continue;
+      }
+
+      // ---------- التنسيق يحدث فقط للصفوف الداخلة في التقرير ----------
+      var item = buildDailyReportItem_(row, decorateTrackingState_(raw, orderStatus, lang, nowMs), createdDate, targetSheet, lang);
+      item.createdToday = createdToday;
+      item.deliveredToday = deliveredToday;
+      item.closedToday = closedToday;
+      item.activityToday = true;
+      orders.push(item);
+
+      // ---------- فهرس التسليمات (كل تسليم بصف مستقل) ----------
+      collectDeliveryIndex_(deliveryIndex, raw, item, request, targetSheet, todayStartMs, todayEndMs);
+    }
+
+    // ترتيب أوامر اليوم: لم يتم التسليم ← قيد التنفيذ ← مغلقة، وداخل كل مجموعة الأقدم أولاً
+    orders.sort(function (a, b) {
+      var pa = reportStatePriority_(a.state);
+      var pb = reportStatePriority_(b.state);
+      if (pa !== pb) return pa - pb;
+      var ta = a.deliveredAtMs || a.createdAtMs || 0;
+      var tb = b.deliveredAtMs || b.createdAtMs || 0;
+      return ta - tb;
+    });
+
+    previousOpen.sort(function (a, b) {
+      return (a.deliveredAtMs || 0) - (b.deliveredAtMs || 0);
+    });
+    if (previousOpen.length > REPORT_MAX_PREVIOUS_OPEN) {
+      previousOpen = previousOpen.slice(0, REPORT_MAX_PREVIOUS_OPEN);
+    }
+
+    // فهرس التسليمات مرتب زمنياً
+    deliveryIndex.sort(function (a, b) { return (a.atMs || 0) - (b.atMs || 0); });
+
+    var summary = {
+      total: orders.length,
+      notDelivered: 0,
+      delivered: 0,
+      inProgress: 0,
+      closed: 0,
+      legacyClosed: 0,
+      deliveriesTotal: deliveryIndex.length,
+      deliveriesToday: 0
+    };
+
+    for (var o = 0; o < orders.length; o++) {
+      var it = orders[o];
+      if (it.state === TRACK_STATE_NOT_DELIVERED) summary.notDelivered++;
+      if (it.state === TRACK_STATE_IN_PROGRESS) summary.inProgress++;
+      if (it.state === TRACK_STATE_CLOSED) summary.closed++;
+      if (it.deliveredAtMs) summary.delivered++;
+      if (it.legacyClosed) summary.legacyClosed++;
+    }
+    for (var d = 0; d < deliveryIndex.length; d++) {
+      if (deliveryIndex[d].isToday) summary.deliveriesToday++;
+    }
+
+    return {
+      success: true,
+      sheetName: targetSheet,
+      sheetTitle: getSheetTitle(targetSheet, lang),
+      dateKey: todayKey,
+      dateLabel: formatDateDisplay_(now),
+      generatedAtMs: nowMs,
+      generatedAtLabel: formatTimeDisplay_(now),
+      generatedBy: user.name || user.username,
+      title: M('reportTitle', lang),
+      scopeNote: M('reportScopeNote', lang),
+      deliveryIndexTitle: M('reportDeliveryIndexTitle', lang),
+      deliveryIndexNote: M('reportDeliveryIndexNote', lang),
+      summary: summary,
+      orders: orders,
+      deliveryIndex: deliveryIndex,
+      previousOpen: previousOpen,
+      hasSla: false // لا يوجد SLA في النظام → لا يتم اختراع أي نسبة تأخير
+    };
+  } catch (e) {
+    return { success: false, message: M('genericError', lang, { err: e.toString() }) };
+  }
+}
+
+/** هل الوقت (مللي ثانية) يقع داخل حدود اليوم؟ */
+function isMsInDay_(ms, startMs, endMs) {
+  return (ms !== null && ms !== undefined && ms >= startMs && ms < endMs);
+}
+
+/** أولوية ترتيب حالات التتبع في التقرير */
+function reportStatePriority_(state) {
+  if (state === TRACK_STATE_NOT_DELIVERED) return 1;
+  if (state === TRACK_STATE_IN_PROGRESS) return 2;
+  if (state === TRACK_STATE_CLOSED) return 3;
+  return 4;
+}
+
+/**
+ * بناء صفوف «فهرس التسليمات» لكل تسليم تم على الأمر.
+ * يحتوي: رقم التسليم، القسم، المستلم، من سلّم، وقت التسليم،
+ *        المدة من فتح الأمر حتى التسليم، والمدة من التسليم حتى الإغلاق.
+ */
+function collectDeliveryIndex_(out, raw, item, requestNumber, sheetName, todayStartMs, todayEndMs) {
+  if (!raw || !raw.deliveries || raw.deliveries.length === 0) return;
+
+  var total = raw.deliveries.length;
+
+  for (var i = 0; i < total; i++) {
+    var d = raw.deliveries[i];
+    if (!d || !d.atMs) continue;
+
+    var isLast = (i === total - 1);
+
+    // المدة من فتح أمر العمل حتى لحظة التسليم
+    var openToDeliverMs = null;
+    if (item.createdAtMs !== null && item.createdAtMs !== undefined) {
+      openToDeliverMs = Math.max(0, d.atMs - item.createdAtMs);
+    }
+
+    // المدة من التسليم حتى الإغلاق (تُحسب للتسليم الأخير فقط)
+    var deliverToCloseMs = null;
+    if (isLast && item.closedAtMs) {
+      deliverToCloseMs = Math.max(0, item.closedAtMs - d.atMs);
+    }
+
+    var closeLabel;
+    if (deliverToCloseMs !== null) {
+      closeLabel = formatDurationLong_(deliverToCloseMs);
+    } else if (item.closedAtMs) {
+      closeLabel = '—'; // تسليم سابق (استُبدل بتسليم أحدث)
+    } else {
+      closeLabel = 'لم تُغلق بعد';
+    }
+
+    out.push({
+      requestNumber: requestNumber,
+      sheetName: sheetName,
+      seq: i + 1,
+      totalCount: total,
+      problem: item.problem || '',
+      orderDepartment: item.orderDepartment || '',
+      orderStatus: item.orderStatus || '',
+      department: d.department || item.deliveryDepartment || '',
+      deliveredTo: d.deliveredTo || '',
+      deliveredBy: d.username || '',
+      deliveredByName: d.name || d.username || '',
+      atMs: d.atMs,
+      atLabel: formatDateTimeDisplay_(new Date(d.atMs)),
+      openToDeliverMs: openToDeliverMs,
+      openToDeliverLabel: openToDeliverMs !== null ? formatDurationLong_(openToDeliverMs) : '—',
+      deliverToCloseMs: deliverToCloseMs,
+      deliverToCloseLabel: closeLabel,
+      isToday: isMsInDay_(d.atMs, todayStartMs, todayEndMs),
+      state: item.state,
+      legacyClosed: item.legacyClosed
+    });
+  }
+}
+
+/**
+ * بناء عنصر تقرير واحد لكل أمر عمل.
+ * يحتوي كل الحقول المطلوبة في التقرير المطبوع.
+ */
+function buildDailyReportItem_(row, tracking, createdDate, sheetName, lang) {
+  var elapsedMs = (tracking.state === TRACK_STATE_IN_PROGRESS) ? tracking.elapsedMs : null;
+  var durationMs = (tracking.state === TRACK_STATE_CLOSED) ? tracking.durationMs : null;
+
+  return {
+    requestNumber: str_(row[WO_COL_REQUEST]),
+    sheetName: sheetName,
+    isDhahran: sheetName === SHEET_DHAHRAN,
+
+    // بيانات أمر العمل
+    orderDepartment: str_(row[WO_COL_DEPARTMENT]),
+    col3: str_(row[WO_COL_COL3]),
+    col4: str_(row[WO_COL_COL4]),
+    siteOrExtension: str_(row[WO_COL_COL3]),
+    deptOrOffice: str_(row[WO_COL_COL4]),
+    problem: str_(row[WO_COL_PROBLEM]),
+    problemEn: str_(row[WO_COL_PROBLEM_EN]),
+    orderStatus: str_(row[WO_COL_STATUS]),
+
+    // الافتتاح
+    createdAtMs: createdDate ? createdDate.getTime() : null,
+    createdAtLabel: createdDate ? formatDateTimeDisplay_(createdDate) : '—',
+
+    // التسليم
+    state: tracking.state,
+    delivered: !!tracking.deliveredAtMs,
+    deliveryDepartment: tracking.department,
+    deliveredTo: tracking.deliveredTo,
+    deliveredBy: tracking.deliveredBy,
+    deliveredByName: tracking.deliveredByName,
+    deliveredAtMs: tracking.deliveredAtMs,
+    deliveredAtLabel: tracking.deliveredAtLabel,
+    deliveriesCount: tracking.deliveriesCount || 0,
+
+    // المدة (الوقت المنقضي أو الإجمالي)
+    elapsedMs: elapsedMs,
+    elapsedLabel: elapsedMs !== null ? formatDurationLong_(elapsedMs) : '—',
+    elapsedShort: elapsedMs !== null ? formatDurationShort_(elapsedMs) : '—',
+
+    // الإغلاق
+    closed: !!tracking.closedAtMs,
+    closedBy: tracking.closedBy,
+    closedByName: tracking.closedByName,
+    closedAtMs: tracking.closedAtMs,
+    closedAtLabel: tracking.closedAtLabel,
+    durationMs: durationMs,
+    durationLabel: durationMs !== null ? formatDurationLong_(durationMs) : '—',
+    durationShort: durationMs !== null ? formatDurationShort_(durationMs) : '—',
+
+    legacyClosed: tracking.legacyClosed
+  };
+}
+
+/* ============================================================
+   16_Entry.gs
+   ============================================================ */
+/**
+ * Ad_Dhahran_Eye — 16_Entry.gs
+ * ============================================================
+ * طبقة الدخول (Entry Points): doGet / onEdit / تسجيل الدخول /
+ * استعادة الجلسة / تغيير الرقم السري / تجهيز النظام.
+ * ============================================================
+ */
+
+// ============================================================
+// 1. الخدمة الرئيسية
+// ============================================================
+
+/** مفتاح كاش واجهة التطبيق + مدة الصلاحية */
+var APP_HTML_CACHE_KEY = 'APP_HTML_V1';
+var APP_HTML_CACHE_TTL = 3600; // ساعة واحدة (أقصى صلاحية مسموحة 6 ساعات)
+
+function doGet() {
+  cleanExpiredSessions();
+
+  var html = getAppHtml_();
+
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('نظام إدارة أوامر العمل')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * تجميع واجهة التطبيق مع كاش.
+ *
+ * الفائدة: تجميع القالب + استدعاء include لـ 11 ملفاً يحدث مرة واحدة فقط،
+ * وبعدها تُخدَم الواجهة من الكاش (أسرع بكثير عند كل فتح للصفحة).
+ *
+ * ⚠️ بعد أي تعديل على ملفات HTML شغّل الدالة clearAppHtmlCache()
+ *    (أو setupTrackingSystem) لتفريغ الكاش وبناء الواجهة الجديدة فوراً.
+ */
+function getAppHtml_() {
+  var cached = cacheGet(APP_HTML_CACHE_KEY);
+  if (cached && cached.html) {
+    return cached.html;
+  }
+
+  var html = HtmlService.createHtmlOutputFromFile('Index').getContent();
+  try {
+    cachePut(APP_HTML_CACHE_KEY, { html: html }, APP_HTML_CACHE_TTL);
+  } catch (e) {
+    console.error('HTML cache put failed: ' + e.toString());
+  }
+  return html;
+}
+
+/**
+ * إعادة تعيين كل الكاشات (للاستخدام عند الحاجة لفرض تحديث فوري لكل المستخدمين).
+ *
+ * متى تستخدمها؟
+ *  - بعد حذف صفوف يدوياً من شيتات النظام وأردت أن يختفي أثرها فوراً عند الجميع.
+ *  - بعد أي تعديل على ملفات HTML/GS وتريد ظهوره بدون انتظار انتهاء صلاحية الكاش.
+ *
+ * ملاحظة: تشغيلها لا يحذف أي بيانات — فقط يُبطل الكاش ويُجبر إعادة القراءة.
+ */
+function resetAllCaches() {
+  bumpVersion(SHEET_EYE);
+  bumpVersion(SHEET_DHAHRAN);
+  bumpTrackingVersion(SHEET_EYE);
+  bumpTrackingVersion(SHEET_DHAHRAN);
+  bumpAdminRequestsVersion();
+  clearAppHtmlCache();
+  clearCacheKey(HISTORY_FP_CACHE_KEY);
+  return '✅ تم تفريغ كل الكاشات — حدّث الصفحة عند المستخدمين (أو انتظر لحظات)';
+}
+
+/** تفريغ كاش واجهة التطبيق (يُستخدم بعد أي تعديل على ملفات HTML) */
+function clearAppHtmlCache() {
+  clearCacheKey(APP_HTML_CACHE_KEY);
+  return { success: true };
+}
+
+/**
+ * تضمين ملفات HTML داخل الصفحة الرئيسية.
+ * الاستخدام: <?!= include('ScriptCore') ?>
+ */
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/** مزامنة الكاش عند التعديل اليدوي في الشيتات */
+function onEdit(e) {
+  if (!e) return;
+  var name = e.range.getSheet().getName();
+  if (name === SHEET_USERS) {
+    refreshUsers();
+  } else if (name === SHEET_EYE || name === SHEET_DHAHRAN) {
+    bumpVersion(name);
+    syncTrackingFromStatusEdit_(e, name);
+  } else if (name === SHEET_NOTES) {
+    bumpVersion(SHEET_EYE);
+    bumpVersion(SHEET_DHAHRAN);
+  } else if (name === SHEET_HISTORY) {
+    bumpTrackingVersion(SHEET_EYE);
+    bumpTrackingVersion(SHEET_DHAHRAN);
+  }
+}
+
+/**
+ * مُشغِّل تغييرات الشيت (Installable onChange).
+ *
+ * السبب: onEdit لا يُطلق في كل الحالات عند **حذف/إضافة صفوف** يدوياً،
+ * فتبقى نسخ الكاش قديمة وتظهر حالات تتبع «شبحية» (أمر حُذف سجله يظل يعدّ مدة تسليم).
+ * هذا المُشغِّل يرفع النسخ فوراً عند أي تغيير هيكلي.
+ */
+function onSheetChange(e) {
+  try {
+    var name = '';
+    var type = e ? (e.changeType || '') : '';
+    try { name = e && e.source ? e.source.getActiveSheet().getName() : ''; } catch (err) { name = ''; }
+
+    if (name === SHEET_HISTORY) {
+      // أي تغيير في سجل التتبع (حذف/إضافة/تعديل صف) يُبطل حالات التتبع
+      bumpTrackingVersion(SHEET_EYE);
+      bumpTrackingVersion(SHEET_DHAHRAN);
+    } else if (name === SHEET_EYE || name === SHEET_DHAHRAN) {
+      bumpVersion(name);
+      bumpTrackingVersion(name);
+    } else if (name === SHEET_NOTES) {
+      bumpVersion(SHEET_EYE);
+      bumpVersion(SHEET_DHAHRAN);
+    } else if (type === 'REMOVE_ROW' || type === 'INSERT_ROW' ||
+               type === 'REMOVE_COLUMN' || type === 'INSERT_COLUMN') {
+      // تغيير هيكلي بلا معرفة الشيت ⇒ إبطال احتياطي للجميع
+      bumpVersion(SHEET_EYE);
+      bumpVersion(SHEET_DHAHRAN);
+      bumpTrackingVersion(SHEET_EYE);
+      bumpTrackingVersion(SHEET_DHAHRAN);
+    }
+
+    bumpAdminRequestsVersion();
+  } catch (err) {
+    console.error('onSheetChange error: ' + err.toString());
+  }
+}
+
+/** تثبيت مُشغِّل onChange مرة واحدة (يُستدعى من setupTrackingSystem) */
+function installSheetChangeTrigger_() {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return false;
+
+    var triggers = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === 'onSheetChange') return true; // مثبَّت مسبقاً
+    }
+
+    ScriptApp.newTrigger('onSheetChange').forSpreadsheet(ss).onChange().create();
+    return true;
+  } catch (e) {
+    console.error('installSheetChangeTrigger_ error: ' + e.toString());
+    return false;
+  }
+}
+
+/**
+ * عند تعديل عمود الحالة يدوياً في شيت أوامر العمل، تُزامَن حالة التتبع
+ * تلقائياً (إغلاق/إعادة فتح) حتى لا يتعارض عمود الحالة مع شارة التتبع.
+ * محاطة بحماية كاملة ولا تؤثر على أي منطق قائم.
+ */
+function syncTrackingFromStatusEdit_(e, sheetName) {
+  try {
+    if (!e || !e.range) return;
+    if (e.range.getColumn() !== WO_COL_STATUS + 1) return;
+
+    var sheet = e.range.getSheet();
+    var startRow = e.range.getRow();
+    var numRows = Math.min(e.range.getNumRows(), 50);
+
+    for (var r = 0; r < numRows; r++) {
+      var values = sheet.getRange(startRow + r, 1, 1, WO_READ_COLS).getValues()[0];
+      var request = str_(values[WO_COL_REQUEST]);
+      var newStatus = str_(values[WO_COL_STATUS]);
+      if (!request || !newStatus) continue;
+      syncTrackingFromSheetEdit_(sheetName, request, newStatus);
+    }
+  } catch (err) {
+    console.error('syncTrackingFromStatusEdit_ error: ' + err.toString());
+  }
+}
+
+// ============================================================
+// 2. تسجيل الدخول
+// ============================================================
+
+function login(username, password, lang, deviceId) {
+  lang = normLang(lang);
+  username = str_(username);
+  password = str_(password);
+  deviceId = str_(deviceId);
+
+  var list = getUsers();
+  if (list.length === 0) {
+    return { success: false, message: M('noUsers', lang) };
+  }
+
+  for (var i = 0; i < list.length; i++) {
+    var currentUser = list[i];
+    if (currentUser.username === username && currentUser.password === password) {
+
+      // قفل الجهاز
+      var deviceCheck = applyDeviceLock_(currentUser, deviceId, lang);
+      if (!deviceCheck.ok) {
+        return deviceCheck.result;
+      }
+
+      // تحديث بيانات المستخدم في الكاش
+      try {
+        list[i].deviceId = currentUser.deviceId || "";
+        list[i].ipBypass = currentUser.ipBypass === true;
+        USERS = list;
+        CacheService.getScriptCache().put(USERS_CACHE_KEY, JSON.stringify(list), USERS_CACHE_TTL);
+      } catch (cacheError) {
+        console.error("Device cache update error: " + cacheError.toString());
+      }
+
+      var sessionToken = createSession_(currentUser);
+
+      return {
+        success: true,
+        sessionToken: sessionToken,
+        user: publicUser_(currentUser)
+      };
+    }
+  }
+
+  return { success: false, message: M('invalidCredentials', lang) };
+}
+
+function loginFull(username, password, lang, deviceId) {
+  lang = normLang(lang);
+  var res = login(username, password, lang, deviceId);
+  if (!res.success) return res;
+
+  res.permissions = getUserPermissions(res.sessionToken);
+  res.sheets = getUserAccessibleSheets(res.sessionToken, lang);
+  res.version = getDataVersion(res.sheets.defaultSheet, res.sessionToken);
+  res.trackingVersion = getTrackingVersion(res.sheets.defaultSheet);
+  res.adminRequestsVersion = getAdminRequestsVersion(res.sessionToken);
+  return res;
+}
+
+// ============================================================
+// 3. استعادة الجلسة بعد إعادة تحميل الصفحة
+// ============================================================
+
+function resumeSession(sessionToken, lang) {
+  lang = normLang(lang);
+
+  var user = validateSession(sessionToken);
+  if (!user) {
+    console.log("❌ جلسة غير صحيحة أو منتهية");
+    return { success: false, message: M('invalidSession', lang) };
+  }
+
+  var updatedSessionData = {
+    username: user.username,
+    name: user.name,
+    position: user.position,
+    role: user.role,
+    allowedSheets: user.allowedSheets,
+    defaultSheet: user.defaultSheet,
+    loginTime: new Date().toISOString(),
+    deviceId: user.deviceId || "",
+    ipBypass: user.ipBypass || false
+  };
+
+  SessionCache.put(sessionToken, JSON.stringify(updatedSessionData), SESSION_CACHE_TTL);
+
+  var res = {
+    success: true,
+    sessionToken: sessionToken,
+    user: {
+      username: user.username,
+      name: user.name,
+      position: user.position,
+      role: user.role,
+      allowedSheets: user.allowedSheets,
+      defaultSheet: user.defaultSheet
+    }
+  };
+
+  res.permissions = getUserPermissions(sessionToken);
+  res.sheets = getUserAccessibleSheets(sessionToken, lang);
+  res.version = getDataVersion(res.sheets.defaultSheet, sessionToken);
+  res.trackingVersion = getTrackingVersion(res.sheets.defaultSheet);
+  res.adminRequestsVersion = getAdminRequestsVersion(sessionToken);
+  return res;
+}
+
+// ============================================================
+// 4. تغيير الرقم السري
+// ============================================================
+
+function changePassword(sessionToken, oldPassword, newPassword, confirmPassword, lang) {
+  lang = normLang(lang);
+  var user = validateSession(sessionToken);
+  if (!user) {
+    return { success: false, message: M('invalidSession', lang) };
+  }
+
+  if (newPassword !== confirmPassword) {
+    return { success: false, message: M('pwMismatch', lang) };
+  }
+  if (newPassword === "") {
+    return { success: false, message: M('pwEmpty', lang) };
+  }
+  if (oldPassword === newPassword) {
+    return { success: false, message: M('pwSameAsOld', lang) };
+  }
+
+  var usersSheet = getSheet_(SHEET_USERS);
+  if (!usersSheet) {
+    return { success: false, message: M('usersSheetMissing', lang) };
+  }
+
+  var data = usersSheet.getDataRange().getValues();
+  var userRow = -1;
+
+  for (var i = 1; i < data.length; i++) {
+    var sheetUsername = str_(data[i][USER_COL_USERNAME]);
+    var sheetPassword = str_(data[i][USER_COL_PASSWORD]);
+    var active = isTruthyFlag_(data[i][USER_COL_ACTIVE]);
+
+    if (sheetUsername === user.username) {
+      if (sheetPassword !== oldPassword) {
+        return { success: false, message: M('oldPwWrong', lang) };
+      }
+      if (!active) {
+        return { success: false, message: M('accountInactive', lang) };
+      }
+      userRow = i + 1;
+      break;
+    }
+  }
+
+  if (userRow === -1) {
+    return { success: false, message: M('accountNotFound', lang) };
+  }
+
+  usersSheet.getRange(userRow, USER_COL_PASSWORD + 1).setValue(newPassword);
+
+  var updatedSessionData = {
+    username: user.username,
+    name: user.name,
+    position: user.position,
+    role: user.role,
+    allowedSheets: user.allowedSheets,
+    defaultSheet: user.defaultSheet,
+    loginTime: new Date().toISOString()
+  };
+
+  SessionCache.put(sessionToken, JSON.stringify(updatedSessionData), SESSION_CACHE_TTL);
+  logAuditTrail(user.username, "تغيير الرقم السري", SHEET_USERS, user.username, "تم تغيير الرقم السري بنجاح");
+  refreshUsers();
+  return { success: true, message: M('pwChanged', lang) };
+}
+
+// ============================================================
+// 5. تجهيز نظام التتبع (يُشغَّل يدوياً مرة واحدة من محرر Apps Script)
+// ============================================================
+
+/**
+ * إنشاء شيت WorkOrderHistory والتحقق من الشيتات المطلوبة.
+ * اختياري: الشيت يُنشأ تلقائياً عند أول عملية تسليم.
+ */
+function setupTrackingSystem() {
+  var result = { historySheet: false, sheets: {}, warnings: [] };
+
+  result.historySheet = !!ensureHistorySheet_();
+
+  var required = [SHEET_EYE, SHEET_DHAHRAN, SHEET_USERS];
+  for (var i = 0; i < required.length; i++) {
+    var exists = !!getSheet_(required[i]);
+    result.sheets[required[i]] = exists;
+    if (!exists) result.warnings.push('الشيت غير موجود: ' + required[i]);
+  }
+
+  // إعادة بناء كاش الحالات
+  bumpTrackingVersion(SHEET_EYE);
+  bumpTrackingVersion(SHEET_DHAHRAN);
+
+  // تفريغ كاش واجهة التطبيق حتى تظهر أي تعديلات على HTML فوراً
+  clearAppHtmlCache();
+
+  // تثبيت مُشغِّل onChange (يكشف حذف/إضافة الصفوف يدوياً في الشيتات)
+  installSheetChangeTrigger_();
+
+  result.success = true;
+  return result;
+}

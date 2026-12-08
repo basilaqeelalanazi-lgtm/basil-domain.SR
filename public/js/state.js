@@ -1,0 +1,62 @@
+export const state = {
+  user: null,
+  perms: {},
+  roleLabel: '',
+  meta: {
+    statuses: [],
+    priorities: [],
+    visitStatuses: [],
+    contractorStatuses: [],
+    contractStatuses: [],
+    departments: [],
+    sites: [],
+    roles: {},
+    slaDays: 7,
+    contractWarnDays: 30,
+  },
+  route: { name: '', params: {}, query: {} },
+  theme: 'light',
+};
+
+let rerenderFn = () => {};
+
+export function setRerender(fn) { rerenderFn = fn; }
+
+export function refresh() { return rerenderFn(); }
+
+export function go(hash) {
+  if (location.hash === hash) return refresh();
+  location.hash = hash;
+}
+
+export function can(key) { return !!state.perms[key]; }
+
+export function applySession(payload) {
+  if (!payload) return;
+  state.user = payload.user;
+  state.perms = payload.permissions || {};
+  state.roleLabel = payload.roleLabel || '';
+  if (payload.meta) state.meta = { ...state.meta, ...payload.meta };
+}
+
+export function resetSession() {
+  state.user = null;
+  state.perms = {};
+  state.roleLabel = '';
+}
+
+export function siteName(id) {
+  const s = (state.meta.sites || []).find((x) => x.id === id);
+  return s ? s.nameAr : (id || '—');
+}
+
+export function siteShort(id) {
+  const s = (state.meta.sites || []).find((x) => x.id === id);
+  if (!s) return id || '—';
+  return id === 'Eye' ? 'العيون' : id === 'Dhahran' ? 'الظهران' : s.nameAr;
+}
+
+export function metaLabel(list, key, field = 'ar') {
+  const item = (list || []).find((x) => x.key === key);
+  return item ? item[field] : (key || '—');
+}

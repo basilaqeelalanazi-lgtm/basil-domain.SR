@@ -1,0 +1,229 @@
+import { api } from '../api.js';
+import { state, siteShort } from '../state.js';
+import { esc, icon, fmtDateTime, initials } from '../utils.js';
+import {
+  viewHeader, modal, toast, errorToast, setLoading, emptyState, skeletonRows,
+  confirmDialog, field,
+} from '../ui.js';
+
+const FOLLOW_UP = { eye_follow_up: 'Eye', dhahran_follow_up: 'Dhahran' };
+
+function sitesText(raw) {
+  return String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((s) => siteShort(s)).join(' · ') || '—';
+}
+
+function roleLabel(role) {
+  return (state.meta.roles || {})[role] || role;
+}
+
+export async function render(el, ctx) {
+  let items = [];
+  let q = '';
+
+  el.innerHTML = `
+    ${viewHeader({
+      title: 'إدارة المستخدمين',
+      sub: 'الصلاحيات تُطبَّق من الخادم على كل عملية — لا تعتمد على الواجهة فقط',
+      actions: `<button type="button" class="btn btn-primary" id="us-add">${icon('plus')} مستخدم جديد</button>`,
+    })}
+    <div class="toolbar">
+      <div class="search-field">${icon('search')}
+        <input type="search" id="us-q" placeholder="بحث بالاسم أو اسم المستخدم…" autocomplete="off">
+      </div>
+      <div class="spacer"></div>
+      <span class="fs-12 text-muted" id="us-count"></span>
+    </div>
+    <section class="panel mt-3" style="overflow:hidden">
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>المستخدم</th><th>الدور</th><th>المواقع</th><th>التواصل</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead>
+        <tbody id="us-body">${skeletonRows(6, 6)}</tbody>
+      </table></div>
+    </section>`;
+
+  const body = el.querySelector('#us-body');
+  const count = el.querySelector('#us-count');
+
+  function paint() {
+    const term = q.toLowerCase();
+    const list = items.filter((u) => !term || u.name.toLowerCase().includes(term) || u.username.toLowerCase().includes(term));
+    count.textContent = `${list.length} من ${items.length}`;
+    if (!list.length) {
+      body.innerHTML = `<tr><td colspan="7">${emptyState({ iconName: 'users-cog', title: 'لا يوجد مستخدمون مطابقون' })}</td></tr>`;
+      return;
+    }
+    body.innerHTML = list.map((u) => `<tr>
+      <td>
+        <div class="meta-inline">
+          <div class="avatar sm" style="${u.active ? '' : 'opacity:.45'}">${esc(initials(u.name))}</div>
+          <div>
+            <div class="cell-main">${esc(u.name)}${u.must_change_password ? ' <span class="badge badge-amber fs-11">تغيير كلمة المرور</span>' : ''}</div>
+            <div class="cell-sub mono">${esc(u.username)}${u.position ? ' · ' + esc(u.position) : ''}</div>
+          </div>
+        </div>
+      </td>
+      <td class="cell-nowrap"><span class="badge badge-soft">${esc(roleLabel(u.role))}</span></td>
+      <td class="cell-nowrap fs-12">${esc(sitesText(u.allowed_sites))}</td>
+      <td>
+        <div class="fs-12">${u.phone ? esc(u.phone) : '<span class="text-muted">—</span>'}</div>
+        <div class="cell-sub">${u.email ? esc(u.email) : ''}</div>
+      </td>
+      <td class="cell-nowrap">${u.active ? '<span class="badge badge-emerald"><span class="dot"></span>نشط</span>' : '<span class="badge badge-slate">معطّل</span>'}</td>
+      <td class="cell-nowrap fs-11">${u.last_login_at ? esc(fmtDateTime(u.last_login_at)) : '—'}</td>
+      <td class="cell-actions">
+        <button type="button" class="row-icon-btn" data-edit="${u.id}" title="تعديل">${icon('edit')}</button>
+        ${u.id !== state.user.id ? (u.active
+          ? `<button type="button" class="row-icon-btn danger" data-disable="${u.id}" title="تعطيل">${icon('lock')}</button>`
+          : `<button type="button" class="row-icon-btn" data-enable="${u.id}" title="تفعيل">${icon('check-circle')}</button>`) : ''}
+      </td>
+    </tr>`).join('');
+
+    body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+      const u = items.find((x) => x.id === Number(b.dataset.edit));
+      if (u) openForm(u, paintAndLoad);
+    }));
+    body.querySelectorAll('[data-disable]').forEach((b) => b.addEventListener('click', async () => {
+      const u = items.find((x) => x.id === Number(b.dataset.disable));
+      const ok = await confirmDialog({
+        title: 'تعطيل المستخدم',
+        message: `سيتم تعطيل حساب «${u.name}» وإنهاء جلساته الحالية.`,
+        confirmText: 'تعطيل', danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api.del(`/api/users/${u.id}`);
+        toast('تم تعطيل المستخدم.', 'success');
+        load();
+      } catch (err) { errorToast(err); }
+    }));
+    body.querySelectorAll('[data-enable]').forEach((b) => b.addEventListener('click', async () => {
+      const u = items.find((x) => x.id === Number(b.dataset.enable));
+      try {
+        await api.patch(`/api/users/${u.id}`, { active: true });
+        toast('تم تفعيل المستخدم.', 'success');
+        load();
+      } catch (err) { errorToast(err); }
+    }));
+  }
+
+  async function load() {
+    try {
+      const res = await api.get('/api/users');
+      items = res.items;
+      paint();
+    } catch (err) { errorToast(err); }
+  }
+
+  function paintAndLoad() { load(); }
+
+  el.querySelector('#us-q').addEventListener('input', (e) => { q = e.target.value.trim(); paint(); });
+  el.querySelector('#us-add').addEventListener('click', () => openForm(null, load));
+
+  await load();
+}
+
+export function openForm(user, onDone) {
+  const isNew = !user;
+  const roleKeys = Object.keys(state.meta.roles || {});
+  const sites = state.meta.sites || [];
+
+  const bodyHtml = `
+    <div id="uf-err" class="alert alert-error hidden" style="margin-bottom:12px"></div>
+    <div class="form-grid">
+      ${field('الاسم الكامل', `<input class="input" name="name" required maxlength="120" value="${esc(user?.name || '')}">`, { required: true })}
+      ${field('اسم المستخدم (إنجليزي)', `<input class="input mono" name="username" ${isNew ? 'required' : 'disabled'} maxlength="60" dir="ltr" value="${esc(user?.username || '')}">`, {
+        required: isNew,
+        hint: isNew ? 'حروف/أرقام إنجليزية بطول 3 أحرف على الأقل' : 'لا يمكن تغيير اسم المستخدم',
+      })}
+      ${field('المسمى الوظيفي', `<input class="input" name="position" maxlength="120" value="${esc(user?.position || '')}">`)}
+      ${field('الدور', `<select class="input" name="role">
+        ${roleKeys.map((k) => `<option value="${k}" ${user?.role === k ? 'selected' : ''}>${esc(state.meta.roles[k])}</option>`).join('')}
+      </select>`, { required: true })}
+      ${field('الجوال', `<input class="input" name="phone" maxlength="50" dir="ltr" value="${esc(user?.phone || '')}">`)}
+      ${field('البريد الإلكتروني', `<input class="input" name="email" type="email" maxlength="150" dir="ltr" value="${esc(user?.email || '')}">`)}
+      ${field(isNew ? 'كلمة المرور' : 'إعادة تعيين كلمة المرور', `<input class="input" name="password" type="password" autocomplete="new-password" minlength="8" ${isNew ? 'required' : ''} placeholder="${isNew ? '' : 'اتركه فارغاً للإبقاء على الحالية'}">`, {
+        span: true,
+        required: isNew,
+        hint: isNew ? '8 أحرف على الأقل — سيُطلب من المستخدم تغييرها عند أول دخول' : 'عند التعيين سيُطلب من المستخدم تغييرها عند أول دخول',
+      })}
+    </div>
+    <div class="field" style="margin-top:6px">
+      <label>المواقع المسموحة</label>
+      <div class="flex-center gap-3" id="uf-sites" style="flex-wrap:wrap">
+        ${sites.map((s) => `<label class="checkbox"><input type="checkbox" value="${s.id}" ${String(user?.allowed_sites || 'Eye,Dhahran').split(',').includes(s.id) ? 'checked' : ''}> ${esc(s.nameAr)}</label>`).join('')}
+      </div>
+      <div class="hint" id="uf-sites-hint"></div>
+    </div>
+    ${user ? `<div class="field"><label class="checkbox" style="font-weight:500"><input type="checkbox" name="active" ${user.active ? 'checked' : ''}> الحساب نشط</label></div>` : ''}`;
+
+  const m = modal({
+    title: isNew ? 'إضافة مستخدم' : 'تعديل المستخدم',
+    sub: isNew ? 'سيتم إنشاء الحساب مع صلاحيات الدور المحدد' : user.username,
+    body: bodyHtml,
+    footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+             <button type="button" class="btn btn-primary" data-save>${icon('check')} ${isNew ? 'إنشاء الحساب' : 'حفظ التغييرات'}</button>`,
+  });
+
+  const form = m.overlay.querySelector('.modal-body');
+  const err = m.overlay.querySelector('#uf-err');
+  const roleSel = form.querySelector('[name=role]');
+  const siteBoxes = [...form.querySelectorAll('#uf-sites input')];
+  const sitesHint = form.querySelector('#uf-sites-hint');
+
+  function applyRoleRule() {
+    const forced = FOLLOW_UP[roleSel.value];
+    siteBoxes.forEach((c) => {
+      c.disabled = !!forced;
+      if (forced) c.checked = c.value === forced;
+    });
+    sitesHint.textContent = forced ? 'دور المتابعة مرتبط بموقع واحد فقط.' : '';
+  }
+  roleSel.addEventListener('change', applyRoleRule);
+  applyRoleRule();
+
+  m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+  const saveBtn = m.foot.querySelector('[data-save]');
+
+  saveBtn.addEventListener('click', async () => {
+    err.classList.add('hidden');
+    const get = (n) => form.querySelector(`[name=${n}]`);
+    const name = get('name').value.trim();
+    if (!name) { err.textContent = 'الاسم مطلوب.'; err.classList.remove('hidden'); return; }
+    const password = get('password').value;
+    if (isNew && password.length < 8) { err.textContent = 'كلمة المرور يجب ألا تقل عن 8 أحرف.'; err.classList.remove('hidden'); return; }
+    if (!isNew && password && password.length < 8) { err.textContent = 'كلمة المرور يجب ألا تقل عن 8 أحرف.'; err.classList.remove('hidden'); return; }
+
+    const payload = {
+      name,
+      position: get('position').value.trim() || null,
+      role: roleSel.value,
+      phone: get('phone').value.trim() || null,
+      email: get('email').value.trim() || null,
+      allowedSites: siteBoxes.filter((c) => c.checked).map((c) => c.value),
+    };
+    if (isNew) {
+      payload.username = get('username').value.trim();
+      if (!payload.username) { err.textContent = 'اسم المستخدم مطلوب.'; err.classList.remove('hidden'); return; }
+    }
+    if (password) payload.password = password;
+    const activeBox = get('active');
+    if (activeBox) payload.active = activeBox.checked;
+
+    setLoading(saveBtn, true);
+    try {
+      if (isNew) {
+        await api.post('/api/users', payload);
+        toast('تم إنشاء الحساب.', 'success');
+      } else {
+        await api.patch(`/api/users/${user.id}`, payload);
+        toast('تم تحديث المستخدم.', 'success');
+      }
+      m.close();
+      if (onDone) onDone();
+    } catch (e) {
+      err.textContent = e.message || 'تعذر حفظ البيانات.';
+      err.classList.remove('hidden');
+      setLoading(saveBtn, false);
+    }
+  });
+}

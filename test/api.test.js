@@ -1,0 +1,350 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const PORT = 3211;
+const BASE = `http://127.0.0.1:${PORT}`;
+const ROOT = path.resolve(__dirname, '..');
+
+let child;
+let tmpDir;
+let serverLog = '';
+let adminCookie = '';
+
+function cookieFrom(res) {
+  const raw = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  const first = raw[0] || '';
+  return first.split(';')[0];
+}
+
+async function req(pathname, { method = 'GET', body, cookie = adminCookie, raw = false } = {}) {
+  const headers = { Accept: 'application/json', 'x-csrf': '1' };
+  if (cookie) headers.Cookie = cookie;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const res = await fetch(BASE + pathname, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (raw) return res;
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+
+async function login(username, password) {
+  const res = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-csrf': '1' },
+    body: JSON.stringify({ username, password, remember: false }),
+  });
+  const data = await res.json();
+  return { status: res.status, data, cookie: cookieFrom(res) };
+}
+
+async function waitForServer() {
+  for (let i = 0; i < 60; i++) {
+    if (child.exitCode !== null) throw new Error(`server exited early:\n${serverLog}`);
+    try {
+      const res = await fetch(`${BASE}/api/health`);
+      if (res.ok) return;
+    } catch (_) { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`server did not start:\n${serverLog}`);
+}
+
+before(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sraco-test-'));
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: { ...process.env, DATA_DIR: tmpDir, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.on('data', (b) => { serverLog += b.toString(); });
+  child.stderr.on('data', (b) => { serverLog += b.toString(); });
+  await waitForServer();
+
+  const res = await login('admin', 'Admin@12345');
+  assert.equal(res.status, 200);
+  adminCookie = res.cookie;
+  assert.match(adminCookie, /^sraco_sid=/);
+  assert.equal(res.data.user.role, 'admin');
+  assert.equal(res.data.permissions.canManageUsers, true);
+});
+
+after(() => {
+  if (child && child.exitCode === null) child.kill();
+  if (tmpDir) {
+    setTimeout(() => {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) { /* windows lock */ }
+    }, 300);
+  }
+});
+
+test('rejects bad credentials and unauthenticated access', async () => {
+  const bad = await login('admin', 'wrong-password');
+  assert.equal(bad.status, 401);
+
+  const anon = await req('/api/work-orders', { cookie: '' });
+  assert.equal(anon.status, 401);
+
+  const me = await req('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.data.user.username, 'admin');
+  assert.ok(Array.isArray(me.data.meta.statuses) && me.data.meta.statuses.length === 5);
+});
+
+test('creates contractor, contract, work order and links them', async () => {
+  const con = await req('/api/contractors', {
+    method: 'POST',
+    body: { name: 'مقاول اختبار', company: 'شركة الاختبار', phone: '0500000000', specialty: 'كهرباء', status: 'active' },
+  });
+  assert.equal(con.status, 200);
+  const contractorId = con.data.contractor.id;
+
+  const ct = await req('/api/contracts', {
+    method: 'POST',
+    body: {
+      contractorId,
+      number: 'T-2026-001',
+      title: 'عقد اختبار',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      value: 1000,
+      status: 'active',
+    },
+  });
+  assert.equal(ct.status, 200);
+  const contractId = ct.data.contract.id;
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    body: {
+      siteId: 'Eye',
+      woNumber: 'T-1001',
+      department: 'كهربائي - Electrical',
+      priority: 'high',
+      status: 'open',
+      contractorId,
+      contractId,
+      description: 'عطل كهربائي تجريبي في المبنى',
+      dueDate: '2026-12-20',
+    },
+  });
+  assert.equal(wo.status, 200);
+  assert.equal(wo.data.order.wo_number, 'T-1001');
+  assert.equal(wo.data.order.contractor_id, contractorId);
+  const woId = wo.data.order.id;
+
+  const detail = await req(`/api/work-orders/${woId}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.data.contractor.name, 'مقاول اختبار');
+  assert.equal(detail.data.contract.number, 'T-2026-001');
+  assert.deepEqual(detail.data.visits, []);
+
+  const search = await req('/api/work-orders?status=all&q=' + encodeURIComponent('عطل كهربائي'));
+  assert.equal(search.status, 200);
+  assert.ok(search.data.items.some((r) => r.wo_number === 'T-1001'));
+
+  const numberSearch = await req('/api/work-orders?status=all&q=T-1001');
+  assert.ok(numberSearch.data.items.some((r) => r.id === woId));
+
+  const statusRes = await req(`/api/work-orders/${woId}/status`, { method: 'POST', body: { status: 'in_progress' } });
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.data.changed, true);
+
+  const note = await req(`/api/work-orders/${woId}/notes`, { method: 'POST', body: { text: 'ملاحظة متابعة' } });
+  assert.equal(note.status, 200);
+
+  const afterNote = await req(`/api/work-orders/${woId}`);
+  assert.equal(afterNote.data.notes.length, 1);
+  assert.equal(afterNote.data.order.status, 'in_progress');
+
+  // لا يمكن حذف عقد مرتبط بأوامر عمل
+  const delContract = await req(`/api/contracts/${contractId}`, { method: 'DELETE' });
+  assert.equal(delContract.status, 409);
+
+  globalThis.__testIds = { contractorId, contractId, woId };
+});
+
+test('creates a linked visit and serves its detail', async () => {
+  const { contractorId, woId } = globalThis.__testIds;
+  const res = await req('/api/visits', {
+    method: 'POST',
+    body: {
+      contractorId,
+      workOrderId: woId,
+      visitDate: '2026-12-08',
+      visitTime: '09:30',
+      representatives: 'فني أول',
+      location: 'مبنى A',
+      workDone: 'فحص وإصلاح',
+      notes: 'تمت المعالجة',
+      status: 'completed',
+    },
+  });
+  assert.equal(res.status, 200);
+  const visitId = res.data.visit.id;
+
+  const detail = await req(`/api/visits/${visitId}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.data.visit.work_order_id, woId);
+  assert.equal(detail.data.order.wo_number, 'T-1001');
+  assert.equal(detail.data.contractor.id, contractorId);
+
+  const woDetail = await req(`/api/work-orders/${woId}`);
+  assert.ok(woDetail.data.visits.some((v) => v.id === visitId));
+
+  const list = await req('/api/visits?status=completed');
+  assert.ok(list.data.items.some((v) => v.id === visitId));
+
+  globalThis.__testIds.visitId = visitId;
+});
+
+test('uploads, downloads and deletes an attachment', async () => {
+  const { visitId } = globalThis.__testIds;
+  const fd = new FormData();
+  fd.append('entityType', 'visit');
+  fd.append('entityId', String(visitId));
+  fd.append('files', new Blob([Buffer.from('hello attachment')], { type: 'text/plain' }), 'report.txt');
+
+  const res = await fetch(`${BASE}/api/attachments`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  const attId = data.attachments[0].id;
+
+  const download = await req(`/api/attachments/${attId}`, { raw: true });
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /attachment/);
+  assert.equal(await download.text(), 'hello attachment');
+
+  const visitDetail = await req(`/api/visits/${visitId}`);
+  assert.equal(visitDetail.data.attachments.length, 1);
+
+  const del = await req(`/api/attachments/${attId}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+
+  const gone = await req(`/api/attachments/${attId}`);
+  assert.equal(gone.status, 404);
+});
+
+test('enforces role and site permissions on the server', async () => {
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'editor.test',
+      name: 'محرر اختبار',
+      role: 'editor',
+      password: 'Editor@12345',
+      allowedSites: ['Eye'],
+    },
+  });
+  assert.equal(created.status, 200);
+
+  const editor = await login('editor.test', 'Editor@12345');
+  assert.equal(editor.status, 200);
+  assert.equal(editor.data.permissions.canManageUsers, false);
+  assert.equal(editor.data.permissions.canDeleteWo, false);
+
+  const users = await req('/api/users', { cookie: editor.cookie });
+  assert.equal(users.status, 403);
+
+  const activity = await req('/api/activity', { cookie: editor.cookie });
+  assert.equal(activity.status, 403);
+
+  const dhahran = await req('/api/work-orders', {
+    method: 'POST',
+    cookie: editor.cookie,
+    body: { siteId: 'Dhahran', woNumber: 'E-2001', department: 'تكييف - AC', description: 'محاولة خارج الصلاحية' },
+  });
+  assert.equal(dhahran.status, 403);
+
+  const eye = await req('/api/work-orders', {
+    method: 'POST',
+    cookie: editor.cookie,
+    body: { siteId: 'Eye', woNumber: 'E-1001', department: 'تكييف - AC', description: 'أمر مسموح للمحرر' },
+  });
+  assert.equal(eye.status, 200);
+  globalThis.__testIds.editorWoId = eye.data.order.id;
+
+  const deleteAttempt = await req(`/api/work-orders/${eye.data.order.id}`, { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(deleteAttempt.status, 403);
+});
+
+test('paginates closed orders server-side', async () => {
+  for (let i = 0; i < 14; i++) {
+    const res = await req('/api/work-orders', {
+      method: 'POST',
+      body: {
+        siteId: 'Eye',
+        woNumber: `C-${2000 + i}`,
+        department: 'كهربائي - Electrical',
+        priority: 'normal',
+        status: 'closed',
+        description: `أمر مغلق تجريبي رقم ${i + 1}`,
+      },
+    });
+    assert.equal(res.status, 200);
+  }
+
+  const page1 = await req('/api/work-orders?status=closed&page=1&size=10&sort=number_desc');
+  assert.equal(page1.status, 200);
+  assert.equal(page1.data.items.length, 10);
+  assert.ok(page1.data.total >= 14);
+  assert.ok(page1.data.pages >= 2);
+  assert.ok(page1.data.statusCounts.closedTotal >= 14);
+
+  const page2 = await req('/api/work-orders?status=closed&page=2&size=10&sort=number_desc');
+  assert.ok(page2.data.items.length >= 4);
+  assert.equal(new Set([...page1.data.items, ...page2.data.items].map((r) => r.id)).size, page1.data.items.length + page2.data.items.length);
+
+  // البحث داخل الأوامر المغلقة يعمل من الخادم
+  const q = await req('/api/work-orders?status=closed&q=' + encodeURIComponent('أمر مغلق تجريبي رقم 7'));
+  assert.ok(q.data.items.some((r) => r.description.includes('رقم 7')));
+
+  // الأرشفة تُخفي الأمر من قوائم النشط
+  const wo = page1.data.items[0];
+  const arch = await req(`/api/work-orders/${wo.id}/archive`, { method: 'POST', body: { archived: true } });
+  assert.equal(arch.status, 200);
+  const archivedList = await req('/api/work-orders?archived=1&status=all');
+  assert.ok(archivedList.data.items.some((r) => r.id === wo.id));
+});
+
+test('dashboard, lookups, daily report and export respond quickly', async () => {
+  const t0 = Date.now();
+  const dash = await req('/api/dashboard?days=30');
+  const dashMs = Date.now() - t0;
+  assert.equal(dash.status, 200);
+  assert.ok(dash.data.kpis.total > 0);
+  assert.ok(Array.isArray(dash.data.statusBreakdown));
+  assert.ok(dashMs < 1500, `dashboard took ${dashMs}ms`);
+
+  const lookups = await req('/api/lookups');
+  assert.equal(lookups.status, 200);
+  assert.ok(lookups.data.contractors.length >= 1);
+
+  const report = await req('/api/reports/daily?date=2026-12-08');
+  assert.equal(report.status, 200);
+  assert.equal(typeof report.data.summary.created, 'number');
+
+  const csv = await req('/api/reports/daily.csv?date=2026-12-08', { raw: true });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+
+  const activity = await req('/api/activity?size=10');
+  assert.equal(activity.status, 200);
+  assert.ok(activity.data.total > 0);
+  assert.ok(activity.data.items.some((r) => r.action === 'إضافة أمر عمل'));
+});

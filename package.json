@@ -1,0 +1,19 @@
+{
+  "name": "sraco-maintenance",
+  "version": "2.0.0",
+  "private": true,
+  "description": "نظام إدارة أوامر العمل والصيانة ومقاولي الباطن",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "migrate": "node db/migrate.js",
+    "seed": "node db/seed.js",
+    "seed:perf": "node scripts/seed-perf.js",
+    "import:legacy": "node scripts/import-legacy.js",
+    "backup": "node scripts/backup.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  }
+}

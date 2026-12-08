@@ -1,0 +1,204 @@
+'use strict';
+
+const { db, tx } = require('../../db');
+const util = require('../util');
+const perms = require('../permissions');
+const constants = require('../constants');
+const { audit } = require('../audit');
+const { invalidateData } = require('../cache');
+
+function siteClause(user, alias = 'v') {
+  const sites = perms.allowedSites(user);
+  if (sites === null) return { sql: '', params: [] };
+  if (!sites.length) return { sql: ' AND 0', params: [] };
+  return { sql: ` AND ${alias}.site_id IN (${sites.map(() => '?').join(',')})`, params: sites };
+}
+
+const SELECT_VISIT = `
+  SELECT v.*, c.name AS contractor_name, c.company AS contractor_company,
+         w.wo_number, w.status AS wo_status, w.site_id AS wo_site_id,
+         (SELECT COUNT(*) FROM attachments a WHERE a.entity_type = 'visit' AND a.entity_id = v.id) AS attachments_count
+  FROM visits v
+  JOIN contractors c ON c.id = v.contractor_id
+  LEFT JOIN work_orders w ON w.id = v.work_order_id
+`;
+
+function getVisit(id, user) {
+  const row = db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id));
+  if (!row) throw util.notFound('الزيارة غير موجودة.');
+  if (row.site_id && !perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية الوصول لهذه الزيارة.');
+  return row;
+}
+
+function readPayload(body, user, existing) {
+  const contractorId = body.contractorId !== undefined
+    ? util.toInt(body.contractorId)
+    : (existing ? existing.contractor_id : null);
+  if (!contractorId) throw util.badRequest('يجب اختيار مقاول الباطن.');
+  const contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(contractorId);
+  if (!contractor) throw util.badRequest('المقاول المحدد غير موجود.');
+
+  const visitDate = body.visitDate !== undefined ? String(body.visitDate).slice(0, 10) : (existing ? existing.visit_date : '');
+  if (!util.isDateStr(visitDate)) throw util.badRequest('تاريخ الزيارة غير صحيح (YYYY-MM-DD).');
+
+  let visitTime = body.visitTime !== undefined ? util.cleanStr(body.visitTime, 10) : (existing ? existing.visit_time : '');
+  if (visitTime) {
+    if (!/^\d{2}:\d{2}$/.test(visitTime)) throw util.badRequest('وقت الزيارة غير صحيح (HH:MM).');
+  } else {
+    visitTime = null;
+  }
+
+  let workOrderId = existing ? existing.work_order_id : null;
+  if (body.workOrderId !== undefined) {
+    workOrderId = body.workOrderId === null || body.workOrderId === '' ? null : util.toInt(body.workOrderId);
+  }
+  let wo = null;
+  if (workOrderId) {
+    wo = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(workOrderId);
+    if (!wo) throw util.badRequest('أمر العمل المرتبط غير موجود.');
+    if (!perms.canSite(user, wo.site_id)) throw util.forbidden('لا يمكنك ربط زيارة بأمر عمل خارج نطاقك.');
+  }
+
+  let siteId = body.siteId !== undefined ? util.cleanStr(body.siteId, 20) : (existing ? existing.site_id : '');
+  if (wo) siteId = wo.site_id;
+  if (!siteId) siteId = (user.allowedSites && user.allowedSites[0]) || 'Eye';
+  if (!constants.SITES.some((s) => s.id === siteId)) throw util.badRequest('الموقع غير صحيح.');
+  if (!perms.canSite(user, siteId)) throw util.forbidden('ليست لديك صلاحية على هذا الموقع.');
+
+  const status = util.oneOf(body.status, constants.VISIT_STATUS_KEYS, 'حالة الزيارة', existing ? existing.status : 'pending');
+
+  return {
+    contractor_id: contractor.id,
+    work_order_id: wo ? wo.id : null,
+    site_id: siteId,
+    visit_date: visitDate,
+    visit_time: visitTime,
+    representatives: util.optStr(body.representatives, 500),
+    location: util.optStr(body.location, 300),
+    work_done: util.optStr(body.workDone, 5000),
+    notes: util.optStr(body.notes, 5000),
+    status,
+  };
+}
+
+module.exports = (route) => {
+  route('GET', '/api/visits', {}, async (ctx) => {
+    const user = ctx.user;
+    const q = ctx.query;
+    const page = Math.max(1, util.toInt(q.page, 1));
+    const size = util.clamp(util.toInt(q.size, 25), 1, 100);
+
+    const where = [];
+    const params = [];
+    const site = siteClause(user);
+    if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
+    if (q.contractorId) { where.push('v.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
+    if (q.workOrderId) { where.push('v.work_order_id = ?'); params.push(util.toInt(q.workOrderId)); }
+    if (q.site) { where.push('v.site_id = ?'); params.push(q.site); }
+    if (q.status && q.status !== 'all') {
+      const list = String(q.status).split(',').filter((s) => constants.VISIT_STATUS_KEYS.includes(s));
+      if (list.length) { where.push(`v.status IN (${list.map(() => '?').join(',')})`); params.push(...list); }
+    }
+    if (util.isDateStr(q.from)) { where.push('v.visit_date >= ?'); params.push(q.from); }
+    if (util.isDateStr(q.to)) { where.push('v.visit_date <= ?'); params.push(q.to); }
+
+    const text = util.cleanStr(q.q, 200);
+    if (text) {
+      const like = util.safeLike(text);
+      where.push(`(c.name LIKE ? ESCAPE '\\' OR v.work_done LIKE ? ESCAPE '\\' OR v.representatives LIKE ? ESCAPE '\\'
+                  OR v.location LIKE ? ESCAPE '\\' OR w.wo_number LIKE ? ESCAPE '\\' OR v.notes LIKE ? ESCAPE '\\')`);
+      params.push(like, like, like, like, like, like);
+    }
+
+    const whereSql = where.length ? where.join(' AND ') : '1=1';
+    const total = db.prepare(`
+      SELECT COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
+      LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql}
+    `).get(...params).c;
+
+    const items = db.prepare(`
+      ${SELECT_VISIT} WHERE ${whereSql}
+      ORDER BY v.visit_date DESC, v.id DESC LIMIT ? OFFSET ?
+    `).all(...params, size, (page - 1) * size);
+
+    const countsRows = db.prepare(`
+      SELECT v.status, COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
+      LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql} GROUP BY v.status
+    `).all(...params);
+    const counts = { all: 0, pending: 0, completed: 0, cancelled: 0 };
+    for (const r of countsRows) { counts[r.status] = r.c; counts.all += r.c; }
+
+    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts };
+  });
+
+  route('GET', '/api/visits/:id', {}, async (ctx) => {
+    const visit = getVisit(ctx.params.id, ctx.user);
+    const full = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(visit.id);
+    const attachments = db.prepare(`
+      SELECT id, original_name, mime, size, uploaded_by, created_at FROM attachments
+      WHERE entity_type = 'visit' AND entity_id = ? ORDER BY created_at DESC
+    `).all(visit.id);
+    let order = null;
+    if (visit.work_order_id) {
+      order = db.prepare('SELECT id, wo_number, status, site_id, department, description FROM work_orders WHERE id = ?').get(visit.work_order_id);
+    }
+    const contractor = db.prepare('SELECT * FROM contractors WHERE id = ?').get(visit.contractor_id);
+    return { visit: full, attachments, order, contractor };
+  });
+
+  route('POST', '/api/visits', { action: 'visit.create' }, async (ctx) => {
+    const body = await ctx.json();
+    const data = readPayload(body, ctx.user);
+    const now = Date.now();
+
+    const id = tx(() => {
+      const info = db.prepare(`
+        INSERT INTO visits (contractor_id, work_order_id, site_id, visit_date, visit_time, representatives,
+          location, work_done, notes, status, created_at, updated_at, created_by, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
+        data.representatives, data.location, data.work_done, data.notes, data.status,
+        now, now, ctx.user.username, ctx.user.username);
+      return Number(info.lastInsertRowid);
+    });
+
+    audit(ctx.user, 'إضافة زيارة مقاول', 'visit', id, `مقاول #${data.contractor_id} — ${data.visit_date}`, ctx.ip);
+    invalidateData();
+    const visit = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(id);
+    return { visit, message: 'تم تسجيل الزيارة بنجاح.' };
+  });
+
+  route('PATCH', '/api/visits/:id', { action: 'visit.edit' }, async (ctx) => {
+    const existing = getVisit(ctx.params.id, ctx.user);
+    const body = await ctx.json();
+    const data = readPayload(body, ctx.user, existing);
+
+    db.prepare(`
+      UPDATE visits SET contractor_id = ?, work_order_id = ?, site_id = ?, visit_date = ?, visit_time = ?,
+        representatives = ?, location = ?, work_done = ?, notes = ?, status = ?, updated_at = ?, updated_by = ?
+      WHERE id = ?
+    `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
+      data.representatives, data.location, data.work_done, data.notes, data.status,
+      Date.now(), ctx.user.username, existing.id);
+
+    audit(ctx.user, 'تعديل زيارة مقاول', 'visit', existing.id, data.visit_date, ctx.ip);
+    invalidateData();
+    const visit = db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(existing.id);
+    return { visit, message: 'تم تحديث الزيارة.' };
+  });
+
+  route('DELETE', '/api/visits/:id', { action: 'visit.delete' }, async (ctx) => {
+    const visit = getVisit(ctx.params.id, ctx.user);
+    const files = db.prepare(`SELECT stored_name FROM attachments WHERE entity_type = 'visit' AND entity_id = ?`).all(visit.id);
+    db.prepare('DELETE FROM visits WHERE id = ?').run(visit.id);
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const config = require('../config');
+    for (const f of files) {
+      try { fs.unlinkSync(path.join(config.UPLOADS_DIR, f.stored_name)); } catch (_) { /* ignore */ }
+    }
+    audit(ctx.user, 'حذف زيارة مقاول', 'visit', visit.id, visit.visit_date, ctx.ip);
+    invalidateData();
+    return { success: true, message: 'تم حذف الزيارة.' };
+  });
+};

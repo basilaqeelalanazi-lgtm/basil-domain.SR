@@ -1,0 +1,141 @@
+const PAIRS = [
+  { src: 'Eye',     dst: 'Eye_English' },
+  { src: 'Dhahran', dst: 'Dhahran_English' },
+];
+const MEM_SHEET = '_tr_memory'; // ورقة مخفية تحفظ الترجمات عشان ما تنترجم مرتين
+const CHUNK = 200;              // حجم الدفعة
+const LIMIT = 270000;           // قبل حد الـ 6 دقائق يوقف ويكمل بعد دقيقة
+const AR = /[\u0600-\u06FF]/;
+
+function setupTranslate() { // شغّلها مرة وحدة بس
+  const ss = SpreadsheetApp.getActive();
+  const active = ss.getActiveSheet();
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (['syncTranslate', 'translateNewRows'].includes(t.getHandlerFunction()))
+      ScriptApp.deleteTrigger(t);
+  });
+  PAIRS.forEach(p => {
+    if (!ss.getSheetByName(p.src)) throw new Error('ما لقيت الورقة: ' + p.src);
+    if (!ss.getSheetByName(p.dst)) ss.insertSheet(p.dst);
+  });
+  active.activate();
+  ScriptApp.newTrigger('syncTranslate').forSpreadsheet(ss).onChange().create();
+  sync_(); // مزامنة كاملة أول مرة
+}
+
+function syncTranslate() { sync_(); } // هذي اللي يشغّلها الـ Trigger
+
+function lastRowOf_(sheet) {
+  const vals = sheet.getRange(1, 1, sheet.getMaxRows(), 1).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) if (vals[i][0] !== '') return i + 1;
+  return 0;
+}
+
+function memSheet_(ss) {
+  let s = ss.getSheetByName(MEM_SHEET);
+  if (!s) {
+    const active = ss.getActiveSheet();
+    s = ss.insertSheet(MEM_SHEET);
+    active.activate();
+    s.hideSheet();
+  }
+  return s;
+}
+
+function tr_(v, mem, fresh) {
+  if (typeof v !== 'string' || !AR.test(v)) return v; // يترجم العربي فقط
+  // قيمة ثنائية اللغة مثل "مغلقة - Closed" ناخذ الجزء الإنجليزي مباشرة
+  const m = v.match(/^(.*?)\s+-\s+([A-Za-z][^\u0600-\u06FF]*)$/);
+  if (m && AR.test(m[1])) return m[2].trim();
+  if (!mem.has(v)) {
+    const t = LanguageApp.translate(v, 'ar', 'en');
+    mem.set(v, t);
+    fresh.push([v, t]);
+  }
+  return mem.get(v);
+}
+
+// إذا الخلية تاريخ وفيها وقت في الأصل، نضمن أن التنسيق يعرض الوقت (الساعة:الدقيقة:الثانية)
+function fmtFor_(v, fmt, disp) {
+  if (!(v instanceof Date)) return fmt;
+  if (!/\d:\d\d/.test(disp)) return fmt;      // الأصل ما فيه وقت
+  if (/[hH]/.test(fmt) && /s/.test(fmt)) return fmt; // التنسيق أصلاً فيه وقت وثواني
+  return /am|pm/i.test(disp) ? 'M/d/yyyy h:mm:ss AM/PM' : 'M/d/yyyy H:mm:ss';
+}
+
+function scheduleRetry_() {
+  const exists = ScriptApp.getProjectTriggers().some(t =>
+    t.getHandlerFunction() === 'syncTranslate' &&
+    t.getEventType() === ScriptApp.EventType.CLOCK);
+  if (!exists) ScriptApp.newTrigger('syncTranslate').timeBased().after(60000).create();
+}
+
+function sync_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) { scheduleRetry_(); return; } // في تشغيل ثاني شغال، جرّب بعد دقيقة
+  const t0 = Date.now();
+  try {
+    // احذف أي Trigger مؤقت قديم للمتابعة
+    ScriptApp.getProjectTriggers().forEach(t => {
+      if (t.getHandlerFunction() === 'syncTranslate' &&
+          t.getEventType() === ScriptApp.EventType.CLOCK) ScriptApp.deleteTrigger(t);
+    });
+
+    const ss = SpreadsheetApp.getActive();
+    const memSheet = memSheet_(ss);
+    const mem = new Map(); // الذاكرة مشتركة بين الورقتين
+    const ml = memSheet.getLastRow();
+    if (ml > 0) memSheet.getRange(1, 1, ml, 2).getValues().forEach(r => mem.set(r[0], r[1]));
+
+    for (const p of PAIRS) {
+      if (syncPair_(ss, p, mem, memSheet, t0)) { // الوقت قارب على الانتهاء
+        scheduleRetry_();
+        return;
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncPair_(ss, p, mem, memSheet, t0) {
+  const src = ss.getSheetByName(p.src);
+  if (!src) return false;
+  const dst = ss.getSheetByName(p.dst) || ss.insertSheet(p.dst);
+  const last = lastRowOf_(src), cols = src.getLastColumn();
+  if (!last || !cols) return false;
+
+  // إذا انحذفت صفوف من الأصل، تنمسح من الإنجليزي
+  const dstLast = lastRowOf_(dst);
+  if (dstLast > last) dst.getRange(last + 1, 1, dstLast - last, dst.getMaxColumns()).clearContent();
+
+  if (dst.getMaxRows() < last) dst.insertRowsAfter(dst.getMaxRows(), last - dst.getMaxRows());
+  if (dst.getMaxColumns() < cols) dst.insertColumnsAfter(dst.getMaxColumns(), cols - dst.getMaxColumns());
+
+  for (let r = 1; r <= last; r += CHUNK) {
+    const n = Math.min(CHUNK, last - r + 1);
+    const srcRange = src.getRange(r, 1, n, cols);
+    const dstRange = dst.getRange(r, 1, n, cols);
+
+    const raw = srcRange.getValues();
+    const disp = srcRange.getDisplayValues();
+    const baseFmts = srcRange.getNumberFormats();
+
+    const fresh = [];
+    const out = raw.map(row => row.map(v => tr_(v, mem, fresh)));
+    if (fresh.length) // يحفظ الترجمات فوراً، فإذا انقطع التشغيل ما تنعاد
+      memSheet.getRange(memSheet.getLastRow() + 1, 1, fresh.length, 2).setValues(fresh);
+
+    const fmts = baseFmts.map((row, i) => row.map((f, j) => fmtFor_(raw[i][j], f, disp[i][j])));
+
+    const same = JSON.stringify(out) === JSON.stringify(dstRange.getValues()) &&
+                 JSON.stringify(fmts) === JSON.stringify(dstRange.getNumberFormats());
+    if (!same) { // يكتب فقط إذا فيه فرق
+      dstRange.setNumberFormats(fmts); // التنسيق أولاً عشان الوقت يظهر كامل
+      dstRange.setValues(out);
+    }
+
+    if (r + CHUNK <= last && Date.now() - t0 > LIMIT) return true; // وقف مؤقت
+  }
+  return false;
+}

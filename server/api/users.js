@@ -1,0 +1,117 @@
+'use strict';
+
+const { db } = require('../../db');
+const util = require('../util');
+const auth = require('../auth');
+const perms = require('../permissions');
+const constants = require('../constants');
+const { audit } = require('../audit');
+const { invalidateData } = require('../cache');
+
+const ROLE_KEYS = Object.values(perms.ROLES);
+
+function countActiveAdmins() {
+  return db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1`).get().c;
+}
+
+function validateSites(value, role) {
+  if (role === perms.ROLES.EYE_FOLLOW_UP) return 'Eye';
+  if (role === perms.ROLES.DHAHRAN_FOLLOW_UP) return 'Dhahran';
+  const list = Array.isArray(value) ? value : String(value || '').split(',');
+  const clean = list.map((s) => String(s).trim()).filter((s) => constants.SITES.some((x) => x.id === s));
+  if (!clean.length) throw util.badRequest('يجب اختيار موقع واحد على الأقل للمستخدم.');
+  return [...new Set(clean)].join(',');
+}
+
+module.exports = (route) => {
+  route('GET', '/api/users', { action: 'user.manage' }, async () => {
+    const items = db.prepare(`
+      SELECT id, username, name, position, role, active, allowed_sites, phone, email,
+             must_change_password, created_at, last_login_at
+      FROM users ORDER BY active DESC, name COLLATE NOCASE
+    `).all();
+    return { items };
+  });
+
+  route('POST', '/api/users', { action: 'user.manage' }, async (ctx) => {
+    const body = await ctx.json();
+    const username = util.requireStr(body.username, 'اسم المستخدم', 60);
+    if (!/^[A-Za-z0-9._-]{3,60}$/.test(username)) {
+      throw util.badRequest('اسم المستخدم يجب أن يكون بالإنجليزية (حروف/أرقام) بطول 3 أحرف على الأقل.');
+    }
+    const name = util.requireStr(body.name, 'الاسم', 120);
+    const role = util.oneOf(body.role, ROLE_KEYS, 'الدور');
+    const password = String(body.password || '');
+    if (password.length < 8) throw util.badRequest('كلمة المرور يجب ألا تقل عن 8 أحرف.');
+    if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username)) {
+      throw util.conflict('اسم المستخدم مستخدم مسبقاً.');
+    }
+    const now = Date.now();
+    const info = db.prepare(`
+      INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, phone, email,
+        must_change_password, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
+      role, body.active === false ? 0 : 1, validateSites(body.allowedSites, role),
+      util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now);
+
+    audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
+    invalidateData();
+    return { id: Number(info.lastInsertRowid), message: 'تم إضافة المستخدم.' };
+  });
+
+  route('PATCH', '/api/users/:id', { action: 'user.manage' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!existing) throw util.notFound('المستخدم غير موجود.');
+
+    const body = await ctx.json();
+    const role = body.role !== undefined ? util.oneOf(body.role, ROLE_KEYS, 'الدور') : existing.role;
+    const active = body.active !== undefined ? (body.active ? 1 : 0) : existing.active;
+    const name = body.name !== undefined ? util.requireStr(body.name, 'الاسم', 120) : existing.name;
+    const allowedSites = body.allowedSites !== undefined || body.role !== undefined
+      ? validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites, role)
+      : existing.allowed_sites;
+
+    if (id === ctx.user.id && !active) throw util.badRequest('لا يمكنك تعطيل حسابك الحالي.');
+    if (existing.role === 'admin' && (role !== 'admin' || !active)) {
+      if (countActiveAdmins() <= 1) throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
+    }
+
+    let passwordHash = existing.password_hash;
+    let mustChange = existing.must_change_password;
+    if (body.password !== undefined && body.password !== '') {
+      const password = String(body.password);
+      if (password.length < 8) throw util.badRequest('كلمة المرور يجب ألا تقل عن 8 أحرف.');
+      passwordHash = auth.hashPassword(password);
+      mustChange = 1;
+    }
+
+    db.prepare(`
+      UPDATE users SET name = ?, position = ?, role = ?, active = ?, allowed_sites = ?, phone = ?, email = ?,
+        password_hash = ?, must_change_password = ?, updated_at = ? WHERE id = ?
+    `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
+      role, active, allowedSites,
+      body.phone !== undefined ? util.optStr(body.phone, 50) : existing.phone,
+      body.email !== undefined ? util.optStr(body.email, 150) : existing.email,
+      passwordHash, mustChange, Date.now(), id);
+
+    if (!active || body.password !== undefined) auth.invalidateUserSessions(id);
+    audit(ctx.user, 'تعديل مستخدم', 'user', id, `${existing.username}${body.password ? ' (إعادة تعيين كلمة المرور)' : ''}`, ctx.ip);
+    return { success: true, message: 'تم تحديث بيانات المستخدم.' };
+  });
+
+  route('DELETE', '/api/users/:id', { action: 'user.manage' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    if (id === ctx.user.id) throw util.badRequest('لا يمكنك حذف حسابك الحالي.');
+    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!existing) throw util.notFound('المستخدم غير موجود.');
+    if (existing.role === 'admin' && existing.active && countActiveAdmins() <= 1) {
+      throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
+    }
+    db.prepare('UPDATE users SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
+    auth.invalidateUserSessions(id);
+    audit(ctx.user, 'تعطيل مستخدم', 'user', id, existing.username, ctx.ip);
+    return { success: true, message: 'تم تعطيل المستخدم.' };
+  });
+};

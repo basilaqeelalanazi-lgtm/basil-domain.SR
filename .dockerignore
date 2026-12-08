@@ -1,0 +1,7 @@
+.git
+data
+data-perf
+backups
+node_modules
+test/.tmp
+*.log

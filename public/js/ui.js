@@ -1,0 +1,354 @@
+import { state, can } from './state.js';
+import { esc, icon, fmtBytes, fmtDateTime, fmtNum, fmtDayKey } from './utils.js';
+import { api, uploadAttachments, ApiError } from './api.js';
+
+/* ---------------- Toasts ---------------- */
+export function toast(message, type = 'info') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  const ic = type === 'success' ? 'check-circle' : type === 'error' ? 'alert' : 'sparkles';
+  t.innerHTML = `${icon(ic)}<div>${esc(message)}</div>`;
+  root.appendChild(t);
+  setTimeout(() => {
+    t.style.transition = 'opacity 180ms ease, transform 180ms ease';
+    t.style.opacity = '0';
+    t.style.transform = 'translateY(6px)';
+    setTimeout(() => t.remove(), 200);
+  }, type === 'error' ? 6000 : 3800);
+}
+
+export function errorToast(err) {
+  if (err instanceof ApiError) toast(err.message, 'error');
+  else toast('حدث خطأ غير متوقع.', 'error');
+}
+
+/* ---------------- Modal ---------------- */
+export function modal({ title, sub = '', body = '', footer = '', size = '' }) {
+  const root = document.getElementById('modal-root');
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="modal-head">
+        <div><h3>${esc(title)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+        <button class="modal-close" type="button" aria-label="إغلاق">${icon('x')}</button>
+      </div>
+      <div class="modal-body"></div>
+      ${footer ? '<div class="modal-foot"></div>' : ''}
+    </div>`;
+  const bodyEl = overlay.querySelector('.modal-body');
+  const footEl = overlay.querySelector('.modal-foot');
+  if (body instanceof Node) bodyEl.appendChild(body);
+  else bodyEl.innerHTML = body;
+  if (footEl) {
+    if (footer instanceof Node) footEl.appendChild(footer);
+    else footEl.innerHTML = footer;
+  }
+  root.appendChild(overlay);
+
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+  }
+  document.addEventListener('keydown', onKey);
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector('.modal-close').addEventListener('click', close);
+  setTimeout(() => {
+    const first = overlay.querySelector('input:not([type=hidden]):not([disabled]), select, textarea, .btn-primary');
+    if (first) first.focus();
+  }, 40);
+
+  return { overlay, body: bodyEl, foot: footEl, close };
+}
+
+export function confirmDialog({
+  title = 'تأكيد العملية',
+  message = '',
+  confirmText = 'تأكيد',
+  cancelText = 'إلغاء',
+  danger = false,
+} = {}) {
+  return new Promise((resolve) => {
+    const m = modal({
+      title,
+      size: 'narrow',
+      body: `<p style="color:var(--text-2);font-size:13.5px;line-height:1.9">${esc(message)}</p>`,
+      footer: `<button class="btn" data-cancel>${esc(cancelText)}</button>
+               <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-ok>${esc(confirmText)}</button>`,
+    });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
+    m.foot.querySelector('[data-cancel]').addEventListener('click', () => finish(false));
+    m.foot.querySelector('[data-ok]').addEventListener('click', () => finish(true));
+    m.overlay.addEventListener('mousedown', (e) => { if (e.target === m.overlay) finish(false); });
+    m.overlay.querySelector('.modal-close').addEventListener('click', () => finish(false));
+    document.addEventListener('keydown', function onKey(e) {
+      if (e.key === 'Escape') { finish(false); document.removeEventListener('keydown', onKey); }
+    });
+  });
+}
+
+export function setLoading(btn, on = true) {
+  if (!btn) return;
+  btn.classList.toggle('loading', on);
+  btn.disabled = on;
+}
+
+/* ---------------- Badges ---------------- */
+function labelOf(list, key, field = 'ar') {
+  const item = (list || []).find((x) => x.key === key);
+  return item ? item[field] : (key || '—');
+}
+
+export function statusBadge(key) {
+  const s = (state.meta.statuses || []).find((x) => x.key === key);
+  return `<span class="badge badge-${s?.tone || 'slate'}"><span class="dot"></span>${esc(s?.ar || key || '—')}</span>`;
+}
+
+export function priorityBadge(key) {
+  const p = (state.meta.priorities || []).find((x) => x.key === key);
+  return `<span class="badge badge-${p?.tone || 'slate'}">${esc(p?.ar || key || '—')}</span>`;
+}
+
+export function visitStatusBadge(key) {
+  const s = (state.meta.visitStatuses || []).find((x) => x.key === key);
+  return `<span class="badge badge-${s?.tone || 'slate'}"><span class="dot"></span>${esc(s?.ar || key || '—')}</span>`;
+}
+
+export function contractorStatusBadge(key) {
+  const s = (state.meta.contractorStatuses || []).find((x) => x.key === key);
+  return `<span class="badge badge-${s?.tone || 'slate'}">${esc(s?.ar || key || '—')}</span>`;
+}
+
+export function contractStatusBadge(key) {
+  const s = (state.meta.contractStatuses || []).find((x) => x.key === key);
+  return `<span class="badge badge-${s?.tone || 'slate'}">${esc(s?.ar || key || '—')}</span>`;
+}
+
+export function expiryBadge(row) {
+  const days = row.days_left;
+  if (row.status === 'archived') return '<span class="badge badge-slate">مؤرشف</span>';
+  if (row.status === 'draft') return '<span class="badge badge-slate">مسودة</span>';
+  if (days === null || days === undefined) return '<span class="badge badge-slate">بدون تاريخ انتهاء</span>';
+  if (days < 0) return '<span class="badge badge-rose">منتهي منذ ' + fmtNum(Math.abs(days)) + ' يوم</span>';
+  if (days <= (state.meta.contractWarnDays || 30)) {
+    return `<span class="badge badge-amber">${days === 0 ? 'ينتهي اليوم' : 'ينتهي خلال ' + fmtNum(days) + ' يوم'}</span>`;
+  }
+  return `<span class="badge badge-emerald">متبقي ${fmtNum(days)} يوم</span>`;
+}
+
+/* ---------------- Empty / skeleton ---------------- */
+export function emptyState({ iconName = 'folder', title = 'لا توجد بيانات', sub = '', action = '' } = {}) {
+  return `<div class="empty">${icon(iconName)}<div class="t">${esc(title)}</div>
+    ${sub ? `<div class="s">${esc(sub)}</div>` : ''}
+    ${action ? `<div class="mt-3">${action}</div>` : ''}</div>`;
+}
+
+export function skeletonPage() {
+  return `
+    <div class="kpi-grid">
+      ${Array.from({ length: 4 }, () => `<div class="card card-pad"><div class="skeleton" style="width:38px;height:38px;border-radius:10px"></div><div class="skeleton sk-line" style="width:60%;margin-top:14px"></div><div class="skeleton" style="width:40%;height:26px;margin-top:8px"></div></div>`).join('')}
+    </div>
+    <div class="panel mt-4"><div class="skeleton" style="height:300px;margin:14px"></div></div>`;
+}
+
+export function skeletonRows(cols = 6, rows = 8) {
+  return Array.from({ length: rows }, () => `<tr class="sk-row">${Array.from({ length: cols }, () => '<td><div class="skeleton sk-line"></div></td>').join('')}</tr>`).join('');
+}
+
+/* ---------------- Pagination ---------------- */
+function pageList(page, pages) {
+  const out = [];
+  const push = (p) => { if (!out.includes(p) && p >= 1 && p <= pages) out.push(p); };
+  push(1);
+  for (let p = page - 2; p <= page + 2; p++) push(p);
+  push(pages);
+  const sorted = out.sort((a, b) => a - b);
+  const withDots = [];
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) withDots.push('…');
+    withDots.push(p);
+  });
+  return withDots;
+}
+
+export function pagerHtml({ page, pages, total, size }) {
+  const from = total ? (page - 1) * size + 1 : 0;
+  const to = Math.min(total, page * size);
+  const nums = pageList(page, pages).map((p) => (
+    p === '…'
+      ? '<span class="text-muted" style="padding:0 4px">…</span>'
+      : `<button type="button" class="page-btn ${p === page ? 'active' : ''}" data-go="${p}">${fmtNum(p)}</button>`
+  )).join('');
+  return `<div class="pager">
+    <div class="info">عرض ${fmtNum(from)}–${fmtNum(to)} من ${fmtNum(total)}</div>
+    <div class="pages">
+      <button type="button" class="page-btn" data-go="${Math.max(1, page - 1)}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
+      ${nums}
+      <button type="button" class="page-btn" data-go="${Math.min(pages, page + 1)}" ${page >= pages ? 'disabled' : ''}>التالي</button>
+    </div>
+    <label class="page-size">لكل صفحة
+      <select data-size>${[25, 50, 100].map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    </label>
+  </div>`;
+}
+
+export function bindPager(root, data, { onPage, onSize }) {
+  root.querySelectorAll('[data-go]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const p = Number(b.dataset.go);
+      if (p >= 1 && p <= data.pages && p !== data.page) onPage(p);
+    });
+  });
+  const sel = root.querySelector('[data-size]');
+  if (sel) sel.addEventListener('change', () => onSize(Number(sel.value)));
+}
+
+/* ---------------- Attachments ---------------- */
+function canUploadFor(entityType) {
+  if (entityType === 'contract') return can('canManageContracts');
+  if (entityType === 'contractor') return can('canManageContractors');
+  return can('canCreateWo') || can('canEditWo');
+}
+
+function fileIcon(a) {
+  if ((a.mime || '').startsWith('image/')) return 'image';
+  if (a.mime === 'application/pdf') return 'contracts';
+  return 'note';
+}
+
+export function attachmentList(items, entityType) {
+  if (!items || !items.length) {
+    return `<div class="empty" style="padding:18px"><div class="s">لا توجد مرفقات بعد.</div></div>`;
+  }
+  const canDeleteAny = canUploadFor(entityType);
+  return `<div class="file-list">${items.map((a) => {
+    const isImg = (a.mime || '').startsWith('image/');
+    const mayDelete = can('canDeleteWo') && state.user?.role === 'admin' || (canDeleteAny && a.uploaded_by === state.user?.username);
+    return `<div class="file-row">
+      <div class="file-icon">${icon(fileIcon(a))}</div>
+      <div style="min-width:0;flex:1">
+        <div class="f-name">${esc(a.original_name)}</div>
+        <div class="f-meta">${esc(fmtBytes(a.size))} · ${esc(a.uploaded_by || '')} · ${esc(fmtDateTime(a.created_at))}</div>
+      </div>
+      <div class="f-actions">
+        ${isImg ? `<a class="row-icon-btn" href="/api/attachments/${a.id}?inline=1" target="_blank" rel="noopener" title="عرض الصورة">${icon('eye')}</a>` : ''}
+        <a class="row-icon-btn" href="/api/attachments/${a.id}" title="تنزيل الملف">${icon('download')}</a>
+        ${mayDelete ? `<button type="button" class="row-icon-btn danger" data-del-att="${a.id}" data-name="${esc(a.original_name)}" title="حذف">${icon('trash')}</button>` : ''}
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+/**
+ * يرسم قائمة المرفقات + منطقة الرفع داخل الحاوية ويربط أحداثها.
+ * opts: { entityType, entityId, items, reload }
+ */
+export function attachmentsSection(container, opts) {
+  const { entityType, entityId, items = [], reload } = opts;
+  const canUpload = canUploadFor(entityType);
+
+  container.innerHTML = `
+    <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
+      <div class="fs-12 text-muted">${fmtNum(items.length)} ملف مرفق</div>
+      ${canUpload ? `<button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} رفع ملفات</button>` : ''}
+    </div>
+    ${canUpload ? `<div class="dropzone" data-drop>${icon('paperclip')}
+        <div style="font-weight:600;font-size:12.5px">اسحب الملفات هنا أو اضغط للاختيار</div>
+        <div class="fs-11">صور، PDF، Word، Excel، نصوص أو ZIP — بحد أقصى 20 ميجابايت للملف</div>
+        <div class="fs-11 mt-2 hidden" data-att-status></div>
+      </div>` : ''}
+    ${attachmentList(items, entityType)}
+    ${canUpload ? '<input type="file" multiple hidden data-att-input>' : ''}`;
+
+  if (!canUpload) return;
+
+  const input = container.querySelector('[data-att-input]');
+  const statusEl = container.querySelector('[data-att-status]');
+  const drop = container.querySelector('[data-drop]');
+  const pick = container.querySelector('[data-att-pick]');
+
+  async function doUpload(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    statusEl.classList.remove('hidden');
+    statusEl.textContent = `جارٍ رفع ${files.length} ملف…`;
+    if (drop) drop.classList.add('drag');
+    try {
+      const res = await uploadAttachments(entityType, entityId, files);
+      toast(res.message || 'تم رفع الملفات.', 'success');
+      if (reload) await reload();
+    } catch (err) {
+      errorToast(err);
+      statusEl.textContent = '';
+      statusEl.classList.add('hidden');
+      if (drop) drop.classList.remove('drag');
+    }
+  }
+
+  if (pick) pick.addEventListener('click', () => input.click());
+  if (drop) drop.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { doUpload(input.files); input.value = ''; });
+  if (drop) {
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      drop.classList.remove('drag');
+      doUpload(e.dataTransfer.files);
+    });
+  }
+
+  container.querySelectorAll('[data-del-att]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'حذف المرفق',
+        message: `سيتم حذف الملف «${btn.dataset.name}» نهائياً. هل تريد المتابعة؟`,
+        confirmText: 'حذف',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api.del(`/api/attachments/${btn.dataset.delAtt}`);
+        toast('تم حذف الملف.', 'success');
+        if (reload) await reload();
+      } catch (err) { errorToast(err); }
+    });
+  });
+}
+
+/* ---------------- Print ---------------- */
+export function printHtml(html) {
+  const area = document.getElementById('print-area');
+  if (!area) return;
+  area.innerHTML = html;
+  document.body.classList.add('printing');
+  const cleanup = () => {
+    document.body.classList.remove('printing');
+    area.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => window.print(), 80);
+  setTimeout(cleanup, 60000);
+}
+
+/* ---------------- misc ---------------- */
+export function viewHeader({ title, sub = '', actions = '' }) {
+  return `<div class="view-header">
+    <div class="titles"><h2>${esc(title)}</h2>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+    ${actions ? `<div class="view-actions">${actions}</div>` : ''}
+  </div>`;
+}
+
+export function field(label, inputHtml, { hint = '', span = false, required = false } = {}) {
+  return `<div class="field${span ? ' span-2' : ''}">
+    <label>${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
+    ${inputHtml}${hint ? `<div class="hint">${esc(hint)}</div>` : ''}
+  </div>`;
+}
+
+export { fmtDayKey };

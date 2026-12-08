@@ -1,0 +1,35 @@
+'use strict';
+
+const { db } = require('../../db');
+const util = require('../util');
+
+module.exports = (route) => {
+  route('GET', '/api/activity', { action: 'activity.view' }, async (ctx) => {
+    const q = ctx.query;
+    const page = Math.max(1, util.toInt(q.page, 1));
+    const size = util.clamp(util.toInt(q.size, 50), 1, 200);
+
+    const where = [];
+    const params = [];
+    if (q.username) { where.push('username = ?'); params.push(util.cleanStr(q.username, 60)); }
+    if (q.entityType) { where.push('entity_type = ?'); params.push(util.cleanStr(q.entityType, 30)); }
+    if (util.isDateStr(q.from)) { where.push('at >= ?'); params.push(Date.parse(q.from + 'T00:00:00+03:00')); }
+    if (util.isDateStr(q.to)) { where.push('at <= ?'); params.push(Date.parse(q.to + 'T23:59:59+03:00')); }
+    const text = util.cleanStr(q.q, 100);
+    if (text) {
+      const like = util.safeLike(text);
+      where.push(`(action LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\')`);
+      params.push(like, like, like, like);
+    }
+    const whereSql = where.length ? where.join(' AND ') : '1=1';
+
+    const total = db.prepare(`SELECT COUNT(*) AS c FROM audit_log WHERE ${whereSql}`).get(...params).c;
+    const items = db.prepare(`
+      SELECT * FROM audit_log WHERE ${whereSql} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?
+    `).all(...params, size, (page - 1) * size);
+
+    const users = db.prepare(`SELECT DISTINCT username FROM audit_log WHERE username IS NOT NULL ORDER BY username`).all().map((r) => r.username);
+
+    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), users };
+  });
+};
