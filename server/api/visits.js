@@ -131,6 +131,57 @@ module.exports = (route) => {
     return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts };
   });
 
+  route('GET', '/api/visits/schedule', {}, async (ctx) => {
+    const user = ctx.user;
+    const q = ctx.query;
+    const today = util.todayKey();
+    const from = util.isDateStr(q.from) ? q.from : today;
+    const to = util.isDateStr(q.to) ? q.to : null;
+
+    const where = [`v.status = 'pending'`];
+    const params = [];
+    const site = siteClause(user);
+    if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
+    if (q.contractorId) { where.push('v.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
+    if (q.site) { where.push('v.site_id = ?'); params.push(q.site); }
+    const baseSql = where.join(' AND ');
+
+    const dateWhere = ['v.visit_date >= ?'];
+    const dateParams = [from];
+    if (to) { dateWhere.push('v.visit_date <= ?'); dateParams.push(to); }
+
+    const items = await db.prepare(`
+      ${SELECT_VISIT} WHERE ${baseSql} AND ${dateWhere.join(' AND ')}
+      ORDER BY v.visit_date ASC, COALESCE(v.visit_time, '') ASC, v.id ASC LIMIT 200
+    `).all(...params, ...dateParams);
+
+    const late = await db.prepare(`
+      ${SELECT_VISIT} WHERE ${baseSql} AND v.visit_date < ?
+      ORDER BY v.visit_date DESC, v.id DESC LIMIT 50
+    `).all(...params, today);
+
+    const countsRow = (await db.prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN v.visit_date = ? THEN 1 ELSE 0 END), 0) AS today,
+        COALESCE(SUM(CASE WHEN v.visit_date >= ? AND v.visit_date <= ? THEN 1 ELSE 0 END), 0) AS week,
+        COALESCE(SUM(CASE WHEN v.visit_date < ? THEN 1 ELSE 0 END), 0) AS late,
+        COUNT(*) AS total
+      FROM visits v JOIN contractors c ON c.id = v.contractor_id
+      WHERE ${baseSql}
+    `).get(today, today, util.todayKey(6), today, ...params));
+
+    return {
+      items,
+      late,
+      counts: {
+        today: Number(countsRow.today) || 0,
+        week: Number(countsRow.week) || 0,
+        late: Number(countsRow.late) || 0,
+        total: Number(countsRow.total) || 0,
+      },
+    };
+  });
+
   route('GET', '/api/visits/:id', {}, async (ctx) => {
     const visit = await getVisit(ctx.params.id, ctx.user);
     const full = (await db.prepare(`${SELECT_VISIT} WHERE v.id = ?`).get(visit.id));

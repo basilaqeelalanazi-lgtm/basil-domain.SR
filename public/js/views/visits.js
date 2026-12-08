@@ -12,6 +12,159 @@ function allowedSites() {
     : state.meta.sites.filter((s) => (state.user.allowedSites || []).includes(s.id));
 }
 
+export async function openVisitForm(visit, prefill = {}, opts = {}) {
+  if (!state.perms.canVisitCreate && !visit) { toast('ليست لديك صلاحية تسجيل الزيارات.', 'error'); return; }
+  const lookups = opts.lookups || await loadLookups().catch(() => ({ contractors: [] }));
+  const sites = opts.sites || allowedSites();
+  const isSchedule = !visit && !!prefill.scheduled;
+
+  let woInfo = null;
+  const initialWo = visit?.work_order_id || prefill.workOrderId || '';
+  if (initialWo) {
+    try {
+      const d = await api.get(`/api/work-orders/${initialWo}`);
+      woInfo = d.order;
+    } catch (_) { woInfo = null; }
+  }
+
+  const m = modal({
+    title: visit ? 'تعديل الزيارة' : (isSchedule ? 'جدولة زيارة مقاول' : 'تسجيل زيارة مقاول'),
+    sub: visit
+      ? `تحديث زيارة بتاريخ ${fmtDayKey(visit.visit_date)}`
+      : (isSchedule ? 'حدد المقاول والتاريخ والوقت لحفظ الموعد في الجدول.' : 'املأ بيانات الزيارة واربطها بأمر عمل إن لزم.'),
+    size: 'wide',
+    body: `<form id="v-form"><div id="v-form-error" class="alert alert-error hidden mb-3"></div>
+      <div class="form-grid">
+        <div class="field"><label>المقاول <span class="req">*</span></label>
+          <select name="contractorId" id="v-contractor" required>
+            <option value="">اختر المقاول…</option>
+            ${(lookups.contractors || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(visit?.contractor_id || prefill.contractorId || '') ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>الموقع</label>
+          <select name="siteId" id="v-site">
+            ${sites.map((s) => `<option value="${s.id}" ${s.id === (visit?.site_id || woInfo?.site_id || sites[0]?.id) ? 'selected' : ''}>${esc(s.nameAr)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field span-2"><label>أمر العمل المرتبط</label>
+          <div class="wo-picker">
+            <div id="v-wo-chip" class="mb-2"></div>
+            <input type="text" id="v-wo-search" placeholder="ابحث برقم الأمر أو الوصف…" autocomplete="off">
+            <input type="hidden" id="v-wo-id" value="${visit?.work_order_id || prefill.workOrderId || ''}">
+            <div class="wo-picker-results hidden" id="v-wo-results"></div>
+          </div>
+          <div class="hint">اتركه فارغاً لتسجيل زيارة عامة غير مرتبطة بأمر عمل.</div>
+        </div>
+        <div class="field"><label>تاريخ الزيارة <span class="req">*</span></label>
+          <input type="date" name="visitDate" value="${esc(visit?.visit_date || prefill.visitDate || todayKey())}" required>
+        </div>
+        <div class="field"><label>وقت الزيارة</label>
+          <input type="time" name="visitTime" value="${esc(visit?.visit_time || prefill.visitTime || '')}">
+        </div>
+        <div class="field"><label>المنفّذون من المقاول</label>
+          <input type="text" name="representatives" maxlength="500" value="${esc(visit?.representatives || '')}" placeholder="أسماء الفنيين أو أرقامهم">
+        </div>
+        <div class="field"><label>الموقع / التحويلة</label>
+          <input type="text" name="location" maxlength="300" value="${esc(visit?.location || '')}" placeholder="المكان الذي تمت زيارته">
+        </div>
+        <div class="field span-2"><label>الأعمال المنفذة</label>
+          <textarea name="workDone" rows="3" maxlength="5000" placeholder="وصف الأعمال التي تمت خلال الزيارة…">${esc(visit?.work_done || '')}</textarea>
+        </div>
+        <div class="field span-2"><label>ملاحظات وتوصيات</label>
+          <textarea name="notes" rows="2" maxlength="5000" placeholder="ملاحظات، توصيات، قطع غيار مطلوبة…">${esc(visit?.notes || '')}</textarea>
+        </div>
+        <div class="field"><label>حالة الزيارة</label>
+          <select name="status">
+            ${(state.meta.visitStatuses || []).map((s) => `<option value="${s.key}" ${s.key === (visit?.status || 'pending') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="alert alert-info mt-3">${icon('paperclip')} يمكنك رفع صور وتقرير الزيارة بعد الحفظ من شاشة تفاصيل الزيارة.</div>
+    </form>`,
+    footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+      <button type="submit" form="v-form" class="btn btn-primary" id="v-submit">${icon('check')} ${visit ? 'حفظ التعديلات' : (isSchedule ? 'حفظ الموعد' : 'تسجيل الزيارة')}</button>`,
+  });
+  m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+
+  const form = m.body.querySelector('#v-form');
+  const errBox = m.body.querySelector('#v-form-error');
+  const woHidden = m.body.querySelector('#v-wo-id');
+  const woChip = m.body.querySelector('#v-wo-chip');
+  const woSearch = m.body.querySelector('#v-wo-search');
+  const woResults = m.body.querySelector('#v-wo-results');
+  const siteSel = m.body.querySelector('#v-site');
+
+  function setWo(wo) {
+    woHidden.value = wo ? String(wo.id) : '';
+    woChip.innerHTML = wo
+      ? `<span class="picked-chip">${icon('orders', 'icon-sm')} #${esc(wo.wo_number)} — ${esc((wo.description || '').slice(0, 50))}
+           <button type="button" id="v-wo-clear" title="إزالة">${icon('x')}</button></span>`
+      : '';
+    if (wo) siteSel.value = wo.site_id;
+    const clear = woChip.querySelector('#v-wo-clear');
+    if (clear) clear.addEventListener('click', () => { setWo(null); woSearch.value = ''; });
+    woResults.classList.add('hidden');
+    woSearch.value = '';
+  }
+  if (woInfo) setWo(woInfo);
+
+  const searchWo = debounce(async () => {
+    const q = woSearch.value.trim();
+    if (!q) { woResults.classList.add('hidden'); woResults.innerHTML = ''; return; }
+    try {
+      const res = await api.get(`/api/work-orders${qstring({ q, status: 'active', size: 8 })}`);
+      if (!res.items.length) {
+        woResults.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px">لا توجد أوامر مطابقة.</div>';
+      } else {
+        woResults.innerHTML = res.items.map((w) => `<button type="button" data-pick="${w.id}">
+          <span class="mono" style="font-weight:700">#${esc(w.wo_number)}</span> — ${esc((w.description || '').slice(0, 80))}
+          <div class="fs-11 text-muted">${esc(w.department || '')} · ${esc(siteShort(w.site_id))}</div>
+        </button>`).join('');
+        woResults.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+          const wo = res.items.find((x) => String(x.id) === b.dataset.pick);
+          if (wo) setWo(wo);
+        }));
+      }
+      woResults.classList.remove('hidden');
+    } catch (err) { errorToast(err); }
+  }, 320);
+  woSearch.addEventListener('input', searchWo);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.add('hidden');
+    const btn = m.foot.querySelector('#v-submit');
+    const fd = new FormData(form);
+    if (!fd.get('contractorId')) { errBox.textContent = 'يجب اختيار المقاول.'; errBox.classList.remove('hidden'); return; }
+    const body = {
+      contractorId: Number(fd.get('contractorId')),
+      siteId: fd.get('siteId'),
+      workOrderId: woHidden.value ? Number(woHidden.value) : null,
+      visitDate: fd.get('visitDate'),
+      visitTime: fd.get('visitTime') || null,
+      representatives: fd.get('representatives'),
+      location: fd.get('location'),
+      workDone: fd.get('workDone'),
+      notes: fd.get('notes'),
+      status: fd.get('status'),
+    };
+    setLoading(btn, true);
+    try {
+      const res = visit
+        ? await api.patch(`/api/visits/${visit.id}`, body)
+        : await api.post('/api/visits', body);
+      toast(res.message || 'تم حفظ الزيارة.', 'success');
+      m.close();
+      if (opts.onSaved) await opts.onSaved(res);
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+      errorToast(err);
+      setLoading(btn, false);
+    }
+  });
+}
+
 export async function render(el, ctx) {
   const lookups = await loadLookups().catch(() => ({ contractors: [], contracts: [] }));
   const sites = allowedSites();
@@ -36,7 +189,8 @@ export async function render(el, ctx) {
     ${viewHeader({
       title: 'زيارات مقاولي الباطن',
       sub: 'تسجيل الزيارات وربطها بأوامر العمل والمقاولين مع حفظ التقارير والمرفقات.',
-      actions: canCreate ? `<button type="button" class="btn btn-primary" id="visit-new">${icon('plus')} تسجيل زيارة</button>` : '',
+      actions: `<a class="btn" href="#/visits/schedule">${icon('calendar')} جدول الزيارات</a>`
+        + (canCreate ? `<button type="button" class="btn btn-primary" id="visit-new">${icon('plus')} تسجيل زيارة</button>` : ''),
     })}
     <div class="toolbar">
       <div class="search-field">${icon('search')}
@@ -313,151 +467,13 @@ export async function render(el, ctx) {
 
   /* ---------- نموذج الزيارة ---------- */
   async function openForm(visit, prefill = {}) {
-    if (!canCreate && !visit) { toast('ليست لديك صلاحية تسجيل الزيارات.', 'error'); return; }
-
-    let woInfo = null;
-    const initialWo = visit?.work_order_id || prefill.workOrderId || '';
-    if (initialWo) {
-      try {
-        const d = await api.get(`/api/work-orders/${initialWo}`);
-        woInfo = d.order;
-      } catch (_) { woInfo = null; }
-    }
-
-    const m = modal({
-      title: visit ? 'تعديل الزيارة' : 'تسجيل زيارة مقاول',
-      sub: visit ? `تحديث زيارة بتاريخ ${fmtDayKey(visit.visit_date)}` : 'املأ بيانات الزيارة واربطها بأمر عمل إن لزم.',
-      size: 'wide',
-      body: `<form id="v-form"><div id="v-form-error" class="alert alert-error hidden mb-3"></div>
-        <div class="form-grid">
-          <div class="field"><label>المقاول <span class="req">*</span></label>
-            <select name="contractorId" id="v-contractor" required>
-              <option value="">اختر المقاول…</option>
-              ${(lookups.contractors || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(visit?.contractor_id || prefill.contractorId || '') ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field"><label>الموقع</label>
-            <select name="siteId" id="v-site">
-              ${sites.map((s) => `<option value="${s.id}" ${s.id === (visit?.site_id || woInfo?.site_id || sites[0]?.id) ? 'selected' : ''}>${esc(s.nameAr)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field span-2"><label>أمر العمل المرتبط</label>
-            <div class="wo-picker">
-              <div id="v-wo-chip" class="mb-2"></div>
-              <input type="text" id="v-wo-search" placeholder="ابحث برقم الأمر أو الوصف…" autocomplete="off">
-              <input type="hidden" id="v-wo-id" value="${visit?.work_order_id || prefill.workOrderId || ''}">
-              <div class="wo-picker-results hidden" id="v-wo-results"></div>
-            </div>
-            <div class="hint">اتركه فارغاً لتسجيل زيارة عامة غير مرتبطة بأمر عمل.</div>
-          </div>
-          <div class="field"><label>تاريخ الزيارة <span class="req">*</span></label>
-            <input type="date" name="visitDate" value="${esc(visit?.visit_date || todayKey())}" required>
-          </div>
-          <div class="field"><label>وقت الزيارة</label>
-            <input type="time" name="visitTime" value="${esc(visit?.visit_time || '')}">
-          </div>
-          <div class="field"><label>المنفّذون من المقاول</label>
-            <input type="text" name="representatives" maxlength="500" value="${esc(visit?.representatives || '')}" placeholder="أسماء الفنيين أو أرقامهم">
-          </div>
-          <div class="field"><label>الموقع / التحويلة</label>
-            <input type="text" name="location" maxlength="300" value="${esc(visit?.location || '')}" placeholder="المكان الذي تمت زيارته">
-          </div>
-          <div class="field span-2"><label>الأعمال المنفذة</label>
-            <textarea name="workDone" rows="3" maxlength="5000" placeholder="وصف الأعمال التي تمت خلال الزيارة…">${esc(visit?.work_done || '')}</textarea>
-          </div>
-          <div class="field span-2"><label>ملاحظات وتوصيات</label>
-            <textarea name="notes" rows="2" maxlength="5000" placeholder="ملاحظات، توصيات، قطع غيار مطلوبة…">${esc(visit?.notes || '')}</textarea>
-          </div>
-          <div class="field"><label>حالة الزيارة</label>
-            <select name="status">
-              ${(state.meta.visitStatuses || []).map((s) => `<option value="${s.key}" ${s.key === (visit?.status || 'pending') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="alert alert-info mt-3">${icon('paperclip')} يمكنك رفع صور وتقرير الزيارة بعد الحفظ من شاشة تفاصيل الزيارة.</div>
-      </form>`,
-      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
-        <button type="submit" form="v-form" class="btn btn-primary" id="v-submit">${icon('check')} ${visit ? 'حفظ التعديلات' : 'تسجيل الزيارة'}</button>`,
-    });
-    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
-
-    const form = m.body.querySelector('#v-form');
-    const errBox = m.body.querySelector('#v-form-error');
-    const woHidden = m.body.querySelector('#v-wo-id');
-    const woChip = m.body.querySelector('#v-wo-chip');
-    const woSearch = m.body.querySelector('#v-wo-search');
-    const woResults = m.body.querySelector('#v-wo-results');
-    const siteSel = m.body.querySelector('#v-site');
-
-    function setWo(wo) {
-      woHidden.value = wo ? String(wo.id) : '';
-      woChip.innerHTML = wo
-        ? `<span class="picked-chip">${icon('orders', 'icon-sm')} #${esc(wo.wo_number)} — ${esc((wo.description || '').slice(0, 50))}
-             <button type="button" id="v-wo-clear" title="إزالة">${icon('x')}</button></span>`
-        : '';
-      if (wo) siteSel.value = wo.site_id;
-      const clear = woChip.querySelector('#v-wo-clear');
-      if (clear) clear.addEventListener('click', () => { setWo(null); woSearch.value = ''; });
-      woResults.classList.add('hidden');
-      woSearch.value = '';
-    }
-    if (woInfo) setWo(woInfo);
-
-    const searchWo = debounce(async () => {
-      const q = woSearch.value.trim();
-      if (!q) { woResults.classList.add('hidden'); woResults.innerHTML = ''; return; }
-      try {
-        const res = await api.get(`/api/work-orders${qstring({ q, status: 'active', size: 8 })}`);
-        if (!res.items.length) {
-          woResults.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px">لا توجد أوامر مطابقة.</div>';
-        } else {
-          woResults.innerHTML = res.items.map((w) => `<button type="button" data-pick="${w.id}">
-            <span class="mono" style="font-weight:700">#${esc(w.wo_number)}</span> — ${esc((w.description || '').slice(0, 80))}
-            <div class="fs-11 text-muted">${esc(w.department || '')} · ${esc(siteShort(w.site_id))}</div>
-          </button>`).join('');
-          woResults.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
-            const wo = res.items.find((x) => String(x.id) === b.dataset.pick);
-            if (wo) setWo(wo);
-          }));
-        }
-        woResults.classList.remove('hidden');
-      } catch (err) { errorToast(err); }
-    }, 320);
-    woSearch.addEventListener('input', searchWo);
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errBox.classList.add('hidden');
-      const btn = m.foot.querySelector('#v-submit');
-      const fd = new FormData(form);
-      if (!fd.get('contractorId')) { errBox.textContent = 'يجب اختيار المقاول.'; errBox.classList.remove('hidden'); return; }
-      const body = {
-        contractorId: Number(fd.get('contractorId')),
-        siteId: fd.get('siteId'),
-        workOrderId: woHidden.value ? Number(woHidden.value) : null,
-        visitDate: fd.get('visitDate'),
-        visitTime: fd.get('visitTime') || null,
-        representatives: fd.get('representatives'),
-        location: fd.get('location'),
-        workDone: fd.get('workDone'),
-        notes: fd.get('notes'),
-        status: fd.get('status'),
-      };
-      setLoading(btn, true);
-      try {
-        const res = visit
-          ? await api.patch(`/api/visits/${visit.id}`, body)
-          : await api.post('/api/visits', body);
-        toast(res.message || 'تم حفظ الزيارة.', 'success');
-        m.close();
+    return openVisitForm(visit, prefill, {
+      lookups,
+      sites,
+      onSaved: async (res) => {
         await load();
         if (res.visit?.id) openDetail(res.visit.id);
-      } catch (err) {
-        errBox.textContent = err.message;
-        errBox.classList.remove('hidden');
-        errorToast(err);
-        setLoading(btn, false);
-      }
+      },
     });
   }
 

@@ -86,6 +86,7 @@ export async function render(el, ctx) {
             </div>
           </div>
           <div class="detail-actions">
+            <a class="btn" href="#/visits/schedule?contractorId=${c.id}">${icon('calendar')} جدولة زيارة</a>
             <a class="btn" href="#/visits?contractorId=${c.id}">${icon('visits')} الزيارات</a>
             <a class="btn" href="#/contracts?contractorId=${c.id}">${icon('contracts')} العقود</a>
             ${canManage ? `<button type="button" class="btn" id="cp-edit">${icon('edit')} تعديل الملف</button>` : ''}

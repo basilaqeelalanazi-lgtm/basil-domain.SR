@@ -206,6 +206,15 @@ test('creates a linked visit and serves its detail', async () => {
   const list = await req('/api/visits?status=completed');
   assert.ok(list.data.items.some((v) => v.id === visitId));
 
+  const upcoming = await req('/api/visits', {
+    method: 'POST',
+    body: { contractorId, visitDate: '2099-01-01', visitTime: '08:00', notes: 'موعد قادم', status: 'pending' },
+  });
+  const schedule = await req('/api/visits/schedule');
+  assert.equal(schedule.status, 200);
+  assert.ok(schedule.data.items.some((v) => v.id === upcoming.data.visit.id));
+  assert.ok(schedule.data.counts.total >= 1);
+
   globalThis.__testIds.visitId = visitId;
 });
 

@@ -468,6 +468,16 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 }
 .row-icon-btn:hover { background: var(--surface-3); color: var(--text); }
 .row-icon-btn.danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* ---------------- Visit schedule ---------------- */
+.sched-sep td { background: var(--surface-2); padding: 7px 14px; border-bottom: 1px solid var(--border); }
+.sched-sep.sched-late td { background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
+.sched-day { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.sched-day b { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); }
+.sched-day .sched-date { color: var(--muted); }
+.sched-day .sched-count { background: var(--surface-3); color: var(--muted); border-radius: 99px; padding: 1px 8px; font-size: 11px; }
+.sched-day .spacer { flex: 1; }
+.sched-late .sched-day b { color: var(--danger); }
 .meta-inline { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
 .meta-inline .icon { width: 13px; height: 13px; }
 

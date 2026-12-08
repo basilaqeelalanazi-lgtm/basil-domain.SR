@@ -7,6 +7,7 @@ import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
 import { renderDetail as orderDetailView, renderForm as orderFormView } from './views/order.js';
 import { render as visitsView } from './views/visits.js';
+import { render as scheduleView } from './views/schedule.js';
 import { render as contractorsView } from './views/contractors.js';
 import { render as contractorProfileView } from './views/contractor.js';
 import { render as contractsView } from './views/contracts.js';
@@ -37,6 +38,7 @@ const ROUTES = [
   { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
   { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView },
   { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
+  { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },
   { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
   { re: /^\/contractors\/(?<id>\d+)\/?$/, name: 'contractor-profile', nav: 'contractors', title: 'ملف المقاول', crumbs: 'مقاولو الباطن', view: contractorProfileView },
   { re: /^\/contracts\/?$/, name: 'contracts', nav: 'contracts', title: 'إدارة العقود', crumbs: 'العقود والارتباطات', view: contractsView },
