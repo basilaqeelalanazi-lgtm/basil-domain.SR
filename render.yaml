@@ -1,0 +1,30 @@
+# Render Blueprint — نشر دائم مع قرص تخزين لقاعدة SQLite والمرفقات
+# ملاحظة: القرص الدائم يتطلب خطة Starter على الأقل.
+services:
+  - type: web
+    name: sraco-maintenance
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: "1"
+      # كلمة مرور المدير الأولية — تُطلب أثناء إنشاء Blueprint
+      - key: ADMIN_PASSWORD
+        sync: false
+    disk:
+      name: sraco-data
+      mountPath: /var/data
+      sizeGB: 1

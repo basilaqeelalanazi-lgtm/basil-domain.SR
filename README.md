@@ -41,6 +41,22 @@ docker build -t sraco .
 docker run -p 3000:3000 -v sraco-data:/app/data sraco
 ```
 
+## النشر على Render (رابط عام دائم)
+
+المستودع يحتوي `render.yaml` جاهزاً (Node 24 + قرص دائم 1GB لقاعدة SQLite والمرفقات):
+
+1. ادخل إلى [dashboard.render.com](https://dashboard.render.com) وسجّل بحساب GitHub.
+2. **New +** ← **Blueprint** ← اختر مستودع `basil-domain.SR` ووافق على صلاحية الوصول.
+3. Render يقرأ `render.yaml` تلقائياً؛ أدخل قيمة **ADMIN_PASSWORD** (كلمة مرور المدير الأولى) ثم **Apply**.
+4. بعد اكتمال البناء يصبح الرابط جاهزاً بالشكل: `https://sraco-maintenance.onrender.com`.
+
+ملاحظات:
+- البيانات تُحفظ في القرص `/var/data` وتبقى بين عمليات إعادة النشر وإعادة التشغيل.
+- القرص الدائم يتطلب خطة **Starter** أو أعلى (الخطة المجانية تفقد البيانات).
+- كل push إلى `main` يعيد النشر تلقائياً (`autoDeploy`).
+- عند أول دخول سيُطلب تغيير كلمة المرور.
+- إن فشل البناء بسبب إصدار Node، غيّر `NODE_VERSION` في `render.yaml` إلى `22.13.1` ثم أعد الرفع.
+
 ## ملاحظات
 
 - لا ترفع مجلد `data/` أو `backups/` أو `data-perf/` إلى المستودع (مستثناة في `.gitignore`).
