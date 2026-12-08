@@ -732,6 +732,7 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   /* جداول متعددة الأعمدة تحتفظ بعرض مقروء مع تمرير أفقي بدل تكسير النص */
   .table-wrap:has(th:nth-child(6)) > table.data { min-width: 760px; }
+  .table-wrap:has(th:nth-child(8)) > table.data { min-width: 900px; }
   .table-wrap:has(th:nth-child(6)) > table.data th:first-child { inset-inline-start: 0; background: var(--surface-2); z-index: 3; }
   .table-wrap:has(th:nth-child(6)) > table.data td:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); z-index: 2; }
   .table-wrap:has(th:nth-child(6)) > table.data tbody tr:hover td:first-child { background: var(--surface-2); }

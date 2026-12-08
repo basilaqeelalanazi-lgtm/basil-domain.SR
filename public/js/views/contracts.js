@@ -163,9 +163,10 @@ export async function render(el, ctx) {
   const clearBtn = el.querySelector('#k-clear');
   const filtersEl = el.querySelector('#k-filters');
 
-  function renderTabs() {
-    tabsEl.innerHTML = TABS.map((t) => `<button type="button" class="seg-btn ${!F.expiring && F.status === t.key ? 'active' : ''}" data-tab="${t.key}">${esc(t.label)}</button>`).join('')
-      + `<button type="button" class="seg-btn ${F.expiring ? 'active' : ''}" data-expiring="1">${icon('alert', 'icon-sm')} تنتهي قريباً</button>`;
+  function renderTabs(counts = {}) {
+    const n = (key) => (counts[key] !== undefined ? ` <span class="n">${fmtNum(counts[key])}</span>` : '');
+    tabsEl.innerHTML = TABS.map((t) => `<button type="button" class="seg-btn ${!F.expiring && F.status === t.key ? 'active' : ''}" data-tab="${t.key}">${esc(t.label)}${n(t.key || 'all')}</button>`).join('')
+      + `<button type="button" class="seg-btn ${F.expiring ? 'active' : ''}" data-expiring="1">${icon('alert', 'icon-sm')} تنتهي قريباً${n('expiring')}</button>`;
     tabsEl.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       F.status = b.dataset.tab; F.expiring = false; F.page = 1; load();
     }));
@@ -196,8 +197,25 @@ export async function render(el, ctx) {
 
   function renderRows(res) {
     if (!res.items.length) {
-      tableEl.innerHTML = `<table class="data"><thead><tr><th>العقود</th></tr></thead><tbody><tr><td>
-        ${emptyState({ iconName: 'contracts', title: 'لا توجد عقود', sub: 'أضف عقداً جديداً أو غيّر الفلاتر.', action: canManage ? '<button class="btn btn-primary" id="k-empty-add">عقد جديد</button>' : '' })}</td></tr></tbody></table>`;
+      const noContractors = !(lookups.contractors || []).length;
+      const pristine = !F.q && !F.status && !F.expiring && !F.contractorId;
+      let state;
+      if (noContractors && pristine) {
+        state = emptyState({
+          iconName: 'contractors',
+          title: 'لا يوجد مقاولون بعد',
+          sub: 'العقود تُربط بمقاولي الباطن. أضف مقاولاً أولاً ثم أنشئ له عقداً.',
+          action: canManage ? '<a class="btn btn-primary" href="#/contractors">إضافة مقاول</a>' : '',
+        });
+      } else {
+        state = emptyState({
+          iconName: 'contracts',
+          title: 'لا توجد عقود',
+          sub: 'أضف عقداً جديداً أو غيّر الفلاتر.',
+          action: canManage ? '<button class="btn btn-primary" id="k-empty-add">عقد جديد</button>' : '',
+        });
+      }
+      tableEl.innerHTML = `<table class="data"><thead><tr><th>العقود</th></tr></thead><tbody><tr><td>${state}</td></tr></tbody></table>`;
       const add = tableEl.querySelector('#k-empty-add');
       if (add) add.addEventListener('click', () => openContractForm(null, async () => { await load(); }));
       return;
@@ -207,7 +225,7 @@ export async function render(el, ctx) {
       <tbody>${res.items.map((k) => `<tr class="clickable" data-id="${k.id}">
         <td><div class="cell-main mono">${esc(k.number)}</div><div class="cell-sub">${esc(k.title)}</div></td>
         <td>${esc(k.contractor_name)}<div class="cell-sub">${esc(k.contractor_company || '')}</div></td>
-        <td class="cell-nowrap fs-11">${esc(fmtDayKey(k.start_date))}<br>${esc(fmtDayKey(k.end_date))}</td>
+        <td class="cell-nowrap fs-11">${esc(fmtDayKey(k.start_date))}<br><span class="text-muted">إلى</span> ${esc(fmtDayKey(k.end_date))}</td>
         <td class="cell-nowrap">${esc(fmtMoney(k.value))}</td>
         <td class="num">${fmtNum(k.orders_count)}</td>
         <td>${expiryBadge(k)}</td>
@@ -255,7 +273,7 @@ export async function render(el, ctx) {
         status: F.expiring ? '' : F.status, expiring: F.expiring ? '1' : '', contractorId: F.contractorId,
         q: F.q, page: F.page, size: F.size,
       })}`);
-      renderTabs();
+      renderTabs(res.counts);
       renderRows(res);
       pagerEl.innerHTML = pagerHtml(res);
       bindPager(pagerEl, res, {

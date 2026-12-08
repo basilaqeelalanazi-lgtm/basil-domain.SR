@@ -24,7 +24,7 @@ export async function render(el, ctx) {
       <tbody>${data.contracts.map((c) => `<tr class="clickable" data-contract="${c.id}">
         <td class="mono cell-main">${esc(c.number)}</td>
         <td>${esc(c.title)}</td>
-        <td class="cell-nowrap fs-11">${esc(fmtDayKey(c.start_date))}<br>${esc(fmtDayKey(c.end_date))}</td>
+        <td class="cell-nowrap fs-11">${esc(fmtDayKey(c.start_date))}<br><span class="text-muted">إلى</span> ${esc(fmtDayKey(c.end_date))}</td>
         <td class="cell-nowrap">${esc(fmtMoney(c.value))}</td>
         <td class="num">${fmtNum(c.orders_count ?? '—')}</td>
         <td>${contractStatusBadge(c.status)}</td>
@@ -93,7 +93,7 @@ export async function render(el, ctx) {
         </div>
       </section>
 
-      <div class="kpi-grid mt-4" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <div class="kpi-grid mt-4">
         <div class="kpi" style="cursor:default"><div class="kpi-icon tone-emerald">${icon('contracts')}</div>
           <div class="kpi-label">العقود</div><div class="kpi-value mono">${fmtNum(s.contracts)}</div>
           <div class="kpi-foot">سارية: <b class="mono">${fmtNum(s.activeContracts)}</b></div></div>

@@ -112,7 +112,16 @@ module.exports = (route) => {
       LIMIT ? OFFSET ?
     `).all(today, ...params, today, size, (page - 1) * size)).map((r) => ({ ...r, expiry: expiryInfo(r) })));
 
-    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
+    const counts = { all: 0, active: 0, draft: 0, archived: 0, expiring: 0 };
+    for (const r of (await db.prepare('SELECT status, COUNT(*) AS c FROM contracts GROUP BY status').all())) {
+      counts[r.status] = r.c;
+      if (r.status !== 'archived') counts.all += r.c;
+    }
+    counts.expiring = ((await db.prepare(`SELECT COUNT(*) AS c FROM contracts
+      WHERE status = 'active' AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?`)
+      .get(today, util.todayKey(config.CONTRACT_WARN_DAYS))).c);
+
+    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts };
   });
 
   route('GET', '/api/contracts/:id', {}, async (ctx) => {
