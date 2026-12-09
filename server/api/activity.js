@@ -2,6 +2,7 @@
 
 const { db } = require('../../db');
 const util = require('../util');
+const { audit } = require('../audit');
 
 module.exports = (route) => {
   route('GET', '/api/activity', { action: 'activity.view' }, async (ctx) => {
@@ -31,5 +32,21 @@ module.exports = (route) => {
     const users = ((await db.prepare(`SELECT DISTINCT username FROM audit_log WHERE username IS NOT NULL ORDER BY username`).all()).map((r) => r.username));
 
     return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), users };
+  });
+
+  route('DELETE', '/api/activity', { action: 'activity.delete' }, async (ctx) => {
+    const before = (await db.prepare('SELECT COUNT(*) AS c FROM audit_log').get()).c;
+    (await db.prepare('DELETE FROM audit_log').run());
+    await audit(ctx.user, 'مسح سجل النشاط', 'activity', null, `حذف ${before} سجل`, ctx.ip);
+    return { success: true, message: `تم مسح سجل النشاط (${before} سجل).` };
+  });
+
+  route('DELETE', '/api/activity/:id', { action: 'activity.delete' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const row = (await db.prepare('SELECT id FROM audit_log WHERE id = ?').get(id));
+    if (!row) throw util.notFound('السجل غير موجود.');
+    (await db.prepare('DELETE FROM audit_log WHERE id = ?').run(id));
+    await audit(ctx.user, 'حذف سجل نشاط', 'activity', id, `سجل #${id}`, ctx.ip);
+    return { success: true, message: 'تم حذف السجل.' };
   });
 };

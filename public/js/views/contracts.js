@@ -14,7 +14,7 @@ const TABS = [
 ];
 
 export async function openContractForm(contract, onDone) {
-  const lookups = await loadLookups().catch(() => ({ contractors: [] }));
+  const lookups = await loadLookups(true).catch(() => ({ contractors: [] }));
   const isEdit = !!contract;
   if (!(lookups.contractors || []).length) {
     toast('أضف مقاولاً واحداً على الأقل قبل إنشاء عقد.', 'error');

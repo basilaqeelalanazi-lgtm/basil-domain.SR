@@ -88,14 +88,17 @@ export async function uploadLegacyImport(formData) {
 }
 
 let lookupsCache = null;
+let lookupsAt = 0;
+const LOOKUPS_TTL = 30 * 1000;
 
 export async function loadLookups(force = false) {
-  if (lookupsCache && !force) return lookupsCache;
+  if (!force && lookupsCache && Date.now() - lookupsAt < LOOKUPS_TTL) return lookupsCache;
   lookupsCache = await api.get('/api/lookups');
+  lookupsAt = Date.now();
   return lookupsCache;
 }
 
-export function clearLookups() { lookupsCache = null; }
+export function clearLookups() { lookupsCache = null; lookupsAt = 0; }
 
 export function qstring(params) {
   const usp = new URLSearchParams();

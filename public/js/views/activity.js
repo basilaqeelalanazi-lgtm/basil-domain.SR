@@ -1,12 +1,15 @@
 import { api, qstring } from '../api.js';
+import { state, can } from '../state.js';
 import { esc, icon, fmtDateTime, fmtNum, debounce } from '../utils.js';
 import {
   viewHeader, skeletonRows, pagerHtml, bindPager, emptyState, errorToast,
+  confirmDialog, toast,
 } from '../ui.js';
 
 const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
   user: 'مستخدم', report: 'تقرير', attachment: 'مرفق', settings: 'إعدادات',
+  activity: 'سجل النشاط',
 };
 
 export async function render(el, ctx) {
@@ -20,6 +23,7 @@ export async function render(el, ctx) {
     size: Number(ctx.query.size) || 50,
   };
   let data = null;
+  const canDelete = state.perms.canDeleteActivity || can('activity.delete');
 
   el.innerHTML = `
     ${viewHeader({ title: 'سجل النشاط', sub: 'تتبع كل إضافة وتعديل وحذف في النظام مع المستخدم والوقت' })}
@@ -30,6 +34,7 @@ export async function render(el, ctx) {
       </div>
       <div class="spacer"></div>
       <button type="button" class="btn" id="ac-filter-btn">${icon('filter')} فلاتر</button>
+      ${canDelete ? `<button type="button" class="btn btn-danger" id="ac-clear">${icon('trash')} مسح السجل</button>` : ''}
     </div>
 
     <div class="filters-panel ${F.username || F.entityType || F.from || F.to ? '' : 'hidden'}" id="ac-filters">
@@ -50,7 +55,7 @@ export async function render(el, ctx) {
 
     <section class="panel mt-3" style="overflow:hidden">
       <div class="table-wrap"><table class="data">
-        <thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th><th>التفاصيل</th><th>الكيان</th><th>IP</th></tr></thead>
+        <thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th><th>التفاصيل</th><th>الكيان</th><th>IP</th>${canDelete ? '<th></th>' : ''}</tr></thead>
         <tbody id="ac-body">${skeletonRows(6)}</tbody>
       </table></div>
       <div id="ac-pager"></div>
@@ -100,8 +105,9 @@ export async function render(el, ctx) {
     sel.value = F.username || cur;
 
     const body = el.querySelector('#ac-body');
+    const cols = canDelete ? 7 : 6;
     if (!data.items.length) {
-      body.innerHTML = `<tr><td colspan="6">${emptyState({ iconName: 'activity', title: 'لا توجد نتائج مطابقة' })}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="${cols}">${emptyState({ iconName: 'activity', title: 'لا توجد نتائج مطابقة' })}</td></tr>`;
     } else {
       body.innerHTML = data.items.map((r) => `<tr>
         <td class="cell-nowrap fs-11">${esc(fmtDateTime(r.at))}</td>
@@ -113,7 +119,9 @@ export async function render(el, ctx) {
         <td><div class="cell-desc">${esc(r.details || '—')}</div></td>
         <td class="cell-nowrap fs-11">${esc(ENTITY_LABELS[r.entity_type] || r.entity_type || '—')}${r.entity_id ? ` <span class="text-muted">#${esc(r.entity_id)}</span>` : ''}</td>
         <td class="cell-nowrap fs-11 mono text-muted">${esc(r.ip || '—')}</td>
+        ${canDelete ? `<td class="cell-actions"><button type="button" class="row-icon-btn text-rose" data-del-log="${r.id}" title="حذف السجل">${icon('trash')}</button></td>` : ''}
       </tr>`).join('');
+      bindRowDeletes();
     }
 
     el.querySelector('#ac-pager').innerHTML = pagerHtml(data);
@@ -122,6 +130,23 @@ export async function render(el, ctx) {
       onSize: (s) => { F.size = s; F.page = 1; refreshUrl(); load(); },
     });
     chips();
+  }
+
+  function bindRowDeletes() {
+    el.querySelectorAll('[data-del-log]').forEach((b) => b.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'حذف سجل النشاط',
+        message: 'سيتم حذف هذا السجل نهائياً من سجل النشاط. هل تريد المتابعة؟',
+        confirmText: 'حذف',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api.del(`/api/activity/${b.dataset.delLog}`);
+        toast('تم حذف السجل.', 'success');
+        await load();
+      } catch (err) { errorToast(err); }
+    }));
   }
 
   async function load() {
@@ -148,6 +173,22 @@ export async function render(el, ctx) {
     syncInputs();
     refreshUrl();
     load();
+  });
+  const clearBtn = el.querySelector('#ac-clear');
+  if (clearBtn) clearBtn.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'مسح سجل النشاط',
+      message: 'سيتم حذف جميع سجلات النشاط نهائياً ولا يمكن التراجع. هل تريد المتابعة؟',
+      confirmText: 'مسح الكل',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api.del('/api/activity');
+      toast(res.message || 'تم مسح سجل النشاط.', 'success');
+      F.page = 1;
+      await load();
+    } catch (err) { errorToast(err); }
   });
 
   await load();

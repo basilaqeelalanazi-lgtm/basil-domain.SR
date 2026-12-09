@@ -14,7 +14,7 @@ function allowedSites() {
 
 export async function openVisitForm(visit, prefill = {}, opts = {}) {
   if (!state.perms.canVisitCreate && !visit) { toast('ليست لديك صلاحية تسجيل الزيارات.', 'error'); return; }
-  const lookups = opts.lookups || await loadLookups().catch(() => ({ contractors: [] }));
+  const lookups = await loadLookups(true).catch(() => ({ contractors: [] }));
   const sites = opts.sites || allowedSites();
   const isSchedule = !visit && !!prefill.scheduled;
 

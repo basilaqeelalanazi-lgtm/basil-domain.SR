@@ -418,3 +418,34 @@ test('dashboard, lookups, daily report and export respond quickly', async () => 
   assert.ok(activity.data.total > 0);
   assert.ok(activity.data.items.some((r) => r.action === 'إضافة أمر عمل'));
 });
+
+test('only admins can delete activity log entries', async () => {
+  const editor = await login('editor.test', 'Editor@12345');
+  assert.equal(editor.status, 200);
+  assert.equal(editor.data.permissions.canDeleteActivity, false);
+
+  const list = await req('/api/activity?size=5');
+  assert.equal(list.status, 200);
+  const target = list.data.items[0];
+  assert.ok(target, 'expected at least one activity row');
+
+  const forbiddenSingle = await req(`/api/activity/${target.id}`, { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(forbiddenSingle.status, 403);
+  const forbiddenAll = await req('/api/activity', { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(forbiddenAll.status, 403);
+
+  const single = await req(`/api/activity/${target.id}`, { method: 'DELETE' });
+  assert.equal(single.status, 200);
+  const afterSingle = await req('/api/activity?size=200');
+  assert.ok(!afterSingle.data.items.some((r) => r.id === target.id && r.action === target.action),
+    'deleted row should be gone');
+
+  const missing = await req('/api/activity/99999999', { method: 'DELETE' });
+  assert.equal(missing.status, 404);
+
+  const cleared = await req('/api/activity', { method: 'DELETE' });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.data.success, true);
+  const afterClear = await req('/api/activity');
+  assert.ok(afterClear.data.total <= 1, 'only the clear-log audit entry may remain');
+});
