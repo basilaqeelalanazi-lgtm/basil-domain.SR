@@ -488,6 +488,8 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 .cell-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .cell-desc { max-width: 360px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.55; }
 .cell-nowrap { white-space: nowrap; }
+.cell-check { width: 40px; text-align: center; }
+.cell-check input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary); }
 .cell-actions { display: flex; gap: 2px; justify-content: flex-end; }
 .row-icon-btn {
   width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--muted);

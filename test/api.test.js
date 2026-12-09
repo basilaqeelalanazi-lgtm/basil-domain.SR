@@ -433,6 +433,8 @@ test('only admins can delete activity log entries', async () => {
   assert.equal(forbiddenSingle.status, 403);
   const forbiddenAll = await req('/api/activity', { method: 'DELETE', cookie: editor.cookie });
   assert.equal(forbiddenAll.status, 403);
+  const forbiddenBulk = await req('/api/activity?ids=1,2', { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(forbiddenBulk.status, 403);
 
   const single = await req(`/api/activity/${target.id}`, { method: 'DELETE' });
   assert.equal(single.status, 200);
@@ -442,6 +444,19 @@ test('only admins can delete activity log entries', async () => {
 
   const missing = await req('/api/activity/99999999', { method: 'DELETE' });
   assert.equal(missing.status, 404);
+
+  const bulkList = await req('/api/activity?size=200');
+  const bulkPick = bulkList.data.items.slice(0, 2);
+  assert.ok(bulkPick.length >= 2, 'expected at least two rows for bulk delete');
+  const bulk = await req(`/api/activity?ids=${bulkPick.map((r) => r.id).join(',')}`, { method: 'DELETE' });
+  assert.equal(bulk.status, 200);
+  assert.match(bulk.data.message, /تم حذف/);
+  const afterBulk = await req('/api/activity?size=200');
+  const bulkKeys = new Set(bulkPick.map((r) => `${r.id}|${r.action}`));
+  assert.ok(!afterBulk.data.items.some((r) => bulkKeys.has(`${r.id}|${r.action}`)), 'bulk-deleted rows should be gone');
+
+  const badIds = await req('/api/activity?ids=abc', { method: 'DELETE' });
+  assert.equal(badIds.status, 400);
 
   const cleared = await req('/api/activity', { method: 'DELETE' });
   assert.equal(cleared.status, 200);

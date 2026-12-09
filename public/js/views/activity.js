@@ -34,7 +34,8 @@ export async function render(el, ctx) {
       </div>
       <div class="spacer"></div>
       <button type="button" class="btn" id="ac-filter-btn">${icon('filter')} فلاتر</button>
-      ${canDelete ? `<button type="button" class="btn btn-danger" id="ac-clear">${icon('trash')} مسح السجل</button>` : ''}
+      ${canDelete ? `<button type="button" class="btn btn-danger hidden" id="ac-del-selected">${icon('trash')} حذف المحدد (<span id="ac-sel-count">0</span>)</button>
+      <button type="button" class="btn btn-danger" id="ac-clear">${icon('trash')} مسح السجل</button>` : ''}
     </div>
 
     <div class="filters-panel ${F.username || F.entityType || F.from || F.to ? '' : 'hidden'}" id="ac-filters">
@@ -55,7 +56,7 @@ export async function render(el, ctx) {
 
     <section class="panel mt-3" style="overflow:hidden">
       <div class="table-wrap"><table class="data">
-        <thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th><th>التفاصيل</th><th>الكيان</th><th>IP</th>${canDelete ? '<th></th>' : ''}</tr></thead>
+        <thead><tr>${canDelete ? '<th class="cell-check"><input type="checkbox" id="ac-check-all" title="تحديد الكل"></th>' : ''}<th>الوقت</th><th>المستخدم</th><th>الإجراء</th><th>التفاصيل</th><th>الكيان</th>${canDelete ? '<th></th>' : ''}</tr></thead>
         <tbody id="ac-body">${skeletonRows(6)}</tbody>
       </table></div>
       <div id="ac-pager"></div>
@@ -105,11 +106,12 @@ export async function render(el, ctx) {
     sel.value = F.username || cur;
 
     const body = el.querySelector('#ac-body');
-    const cols = canDelete ? 7 : 6;
+    const cols = canDelete ? 7 : 5;
     if (!data.items.length) {
       body.innerHTML = `<tr><td colspan="${cols}">${emptyState({ iconName: 'activity', title: 'لا توجد نتائج مطابقة' })}</td></tr>`;
     } else {
       body.innerHTML = data.items.map((r) => `<tr>
+        ${canDelete ? `<td class="cell-check"><input type="checkbox" data-check="${r.id}" title="تحديد السجل"></td>` : ''}
         <td class="cell-nowrap fs-11">${esc(fmtDateTime(r.at))}</td>
         <td class="cell-nowrap">
           <div class="cell-main" style="font-size:12px">${esc(r.name || r.username || '—')}</div>
@@ -118,10 +120,10 @@ export async function render(el, ctx) {
         <td class="cell-nowrap">${esc(r.action)}</td>
         <td><div class="cell-desc">${esc(r.details || '—')}</div></td>
         <td class="cell-nowrap fs-11">${esc(ENTITY_LABELS[r.entity_type] || r.entity_type || '—')}${r.entity_id ? ` <span class="text-muted">#${esc(r.entity_id)}</span>` : ''}</td>
-        <td class="cell-nowrap fs-11 mono text-muted">${esc(r.ip || '—')}</td>
-        ${canDelete ? `<td class="cell-actions"><button type="button" class="row-icon-btn text-rose" data-del-log="${r.id}" title="حذف السجل">${icon('trash')}</button></td>` : ''}
+        ${canDelete ? `<td class="cell-actions"><button type="button" class="row-icon-btn danger" data-del-log="${r.id}" title="حذف السجل">${icon('trash')}</button></td>` : ''}
       </tr>`).join('');
       bindRowDeletes();
+      bindSelection();
     }
 
     el.querySelector('#ac-pager').innerHTML = pagerHtml(data);
@@ -149,6 +151,31 @@ export async function render(el, ctx) {
     }));
   }
 
+  function selectedIds() {
+    return Array.from(el.querySelectorAll('#ac-body [data-check]:checked'))
+      .map((c) => Number(c.dataset.check));
+  }
+
+  function updateSelection() {
+    const boxes = el.querySelectorAll('#ac-body [data-check]');
+    const n = selectedIds().length;
+    const btn = el.querySelector('#ac-del-selected');
+    if (btn) {
+      btn.classList.toggle('hidden', n === 0);
+      el.querySelector('#ac-sel-count').textContent = String(n);
+    }
+    const all = el.querySelector('#ac-check-all');
+    if (all) {
+      all.checked = boxes.length > 0 && n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+    }
+  }
+
+  function bindSelection() {
+    el.querySelectorAll('#ac-body [data-check]').forEach((c) => c.addEventListener('change', updateSelection));
+    updateSelection();
+  }
+
   async function load() {
     try {
       data = await api.get(`/api/activity${qstring(F)}`);
@@ -173,6 +200,28 @@ export async function render(el, ctx) {
     syncInputs();
     refreshUrl();
     load();
+  });
+  const checkAll = el.querySelector('#ac-check-all');
+  if (checkAll) checkAll.addEventListener('change', () => {
+    el.querySelectorAll('#ac-body [data-check]').forEach((c) => { c.checked = checkAll.checked; });
+    updateSelection();
+  });
+  const delSelected = el.querySelector('#ac-del-selected');
+  if (delSelected) delSelected.addEventListener('click', async () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    const ok = await confirmDialog({
+      title: 'حذف السجلات المحددة',
+      message: `سيتم حذف ${ids.length} سجل نهائياً من سجل النشاط. هل تريد المتابعة؟`,
+      confirmText: 'حذف المحدد',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api.del(`/api/activity${qstring({ ids: ids.join(',') })}`);
+      toast(res.message || 'تم حذف السجلات المحددة.', 'success');
+      await load();
+    } catch (err) { errorToast(err); }
   });
   const clearBtn = el.querySelector('#ac-clear');
   if (clearBtn) clearBtn.addEventListener('click', async () => {

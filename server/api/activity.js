@@ -35,6 +35,19 @@ module.exports = (route) => {
   });
 
   route('DELETE', '/api/activity', { action: 'activity.delete' }, async (ctx) => {
+    const rawIds = util.cleanStr(ctx.query.ids, 2000);
+    if (rawIds) {
+      const ids = rawIds.split(',')
+        .map((s) => util.toInt(s.trim(), 0))
+        .filter((n) => n > 0)
+        .slice(0, 500);
+      if (!ids.length) throw util.badRequest('لم يتم تحديد أي سجل.');
+      const marks = ids.map(() => '?').join(',');
+      const before = (await db.prepare(`SELECT COUNT(*) AS c FROM audit_log WHERE id IN (${marks})`).get(...ids)).c;
+      (await db.prepare(`DELETE FROM audit_log WHERE id IN (${marks})`).run(...ids));
+      await audit(ctx.user, 'حذف سجلات نشاط', 'activity', null, `حذف ${before} سجل`, ctx.ip);
+      return { success: true, message: `تم حذف ${before} سجل.` };
+    }
     const before = (await db.prepare('SELECT COUNT(*) AS c FROM audit_log').get()).c;
     (await db.prepare('DELETE FROM audit_log').run());
     await audit(ctx.user, 'مسح سجل النشاط', 'activity', null, `حذف ${before} سجل`, ctx.ip);
