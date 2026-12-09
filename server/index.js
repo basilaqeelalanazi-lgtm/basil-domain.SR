@@ -39,6 +39,19 @@ function matchRoute(method, pathname) {
   return null;
 }
 
+const WO_VIEWER_GET = [
+  /^\/api\/auth\/me$/,
+  /^\/api\/(?:lookups|sites)$/,
+  /^\/api\/work-orders(?:\/[^/]+)?$/,
+  /^\/api\/attachments\/[^/]+$/,
+];
+
+function woViewerAllowed(method, pathname) {
+  if (method === 'GET') return WO_VIEWER_GET.some((re) => re.test(pathname));
+  if (method === 'POST') return /^\/api\/auth\/(?:logout|password)$/.test(pathname);
+  return false;
+}
+
 // تسجيل واجهات API
 for (const mod of [
   './api/auth', './api/lookups', './api/sites', './api/dashboard', './api/workorders',
@@ -210,6 +223,12 @@ async function handleApi(req, res, url) {
 
   if (route.opts.action && !perms.can(ctx.user, route.opts.action)) {
     util.sendJson(res, 403, { error: { code: 'forbidden', message: 'ليست لديك صلاحية لتنفيذ هذا الإجراء.' } });
+    return;
+  }
+
+  // دور «مشاهد أوامر العمل» يصل فقط لواجهات العرض الخاصة بأوامر العمل.
+  if (!route.opts.public && ctx.user && ctx.user.role === perms.ROLES.WO_VIEWER && !woViewerAllowed(req.method, url.pathname)) {
+    util.sendJson(res, 403, { error: { code: 'forbidden', message: 'هذا الحساب مخصص لعرض أوامر العمل فقط.' } });
     return;
   }
 

@@ -295,9 +295,10 @@ export async function renderDetail(el, ctx) {
   function paint() {
     const o = data.order;
     const perms = state.perms;
+    const woOnly = !!perms.woOnly;
 
     const sideContractor = data.contractor ? `
-      <div class="mini-card clickable" data-goto="#/contractors/${data.contractor.id}">
+      <div class="mini-card${woOnly ? '' : ' clickable'}"${woOnly ? '' : ` data-goto="#/contractors/${data.contractor.id}"`}>
         <div class="mc-head">${icon('contractors')} مقاول الباطن</div>
         <div class="mc-main">${esc(data.contractor.name)}</div>
         <div class="mc-sub">${esc(data.contractor.company || '')}</div>
@@ -305,7 +306,7 @@ export async function renderDetail(el, ctx) {
       </div>` : `<div class="mini-card"><div class="mc-head">${icon('contractors')} مقاول الباطن</div><div class="mc-sub">لم يُربط مقاول بهذا الأمر.</div></div>`;
 
     const sideContract = data.contract ? `
-      <div class="mini-card clickable" data-goto="#/contracts/${data.contract.id}">
+      <div class="mini-card${woOnly ? '' : ' clickable'}"${woOnly ? '' : ` data-goto="#/contracts/${data.contract.id}"`}>
         <div class="mc-head">${icon('contracts')} العقد المرتبط</div>
         <div class="mc-main">${esc(data.contract.number)}</div>
         <div class="mc-sub">${esc(data.contract.title)}</div>
@@ -363,7 +364,7 @@ export async function renderDetail(el, ctx) {
             <div class="info-item"><div class="k">تاريخ الإغلاق</div><div class="v">${o.closed_at ? esc(fmtDateTime(o.closed_at)) : '—'}</div></div>
             <div class="info-item"><div class="k">أُنشئ بواسطة</div><div class="v" style="font-weight:500">${esc(o.created_by || '—')}</div></div>
             <div class="info-item"><div class="k">آخر تحديث</div><div class="v" style="font-weight:500">${esc(o.updated_by || '—')} · ${esc(timeAgo(o.updated_at))}</div></div>
-            <div class="info-item span-2"><div class="k">وصف المشكلة${o.description ? ' <button type="button" class="btn btn-sm btn-ghost" id="btn-translate">ترجمة للأجانب</button>' : ''}</div><div class="v light">${esc(o.description || '—')}</div></div>
+            <div class="info-item span-2"><div class="k">وصف المشكلة${o.description && !woOnly ? ' <button type="button" class="btn btn-sm btn-ghost" id="btn-translate">ترجمة للأجانب</button>' : ''}</div><div class="v light">${esc(o.description || '—')}</div></div>
             <div class="info-item span-2 hidden" id="translate-box"><div class="k">الترجمة الإنجليزية</div><div class="v light" dir="ltr" style="text-align:left"></div></div>
             ${o.description_en ? `<div class="info-item span-2"><div class="k">الوصف بالإنجليزية</div><div class="v light" dir="ltr" style="text-align:left">${esc(o.description_en)}</div></div>` : ''}
           </section>
@@ -372,7 +373,7 @@ export async function renderDetail(el, ctx) {
             <div class="tabs" id="detail-tabs">
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${woOnly ? ' hidden' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
@@ -389,9 +390,9 @@ export async function renderDetail(el, ctx) {
           <div class="mini-card">
             <div class="mc-head">${icon('link')} ارتباطات سريعة</div>
             <div style="display:grid;gap:6px">
-              <a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>
+              ${woOnly ? '' : `<a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>`}
               <a class="fs-12" href="#/work-orders?status=all&contractorId=${o.contractor_id || ''}">${icon('orders', 'icon-sm')} أوامر المقاول</a>
-              ${data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
+              ${!woOnly && data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
             </div>
           </div>
         </aside>

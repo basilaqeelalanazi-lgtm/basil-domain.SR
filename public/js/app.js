@@ -34,9 +34,9 @@ let entered = false;
 const ROUTES = [
   { re: /^\/dashboard\/?$/, name: 'dashboard', nav: 'dashboard', title: 'لوحة التحكم', crumbs: 'نظرة عامة على العمليات', view: dashboardView },
   { re: /^\/work-orders\/?$/, name: 'work-orders', nav: 'work-orders', title: 'أوامر العمل', crumbs: 'إدارة ومتابعة كافة الأوامر', view: workOrdersView },
-  { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView },
+  { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView, perm: 'canCreateWo' },
   { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
-  { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView },
+  { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView, perm: 'canEditWo' },
   { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
   { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },
   { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
@@ -50,6 +50,8 @@ const ROUTES = [
   { re: /^\/import-legacy\/?$/, name: 'import-legacy', nav: 'import-legacy', title: 'استيراد البيانات القديمة', crumbs: 'الإدارة والنظام', view: importLegacyView, perm: 'canImportLegacy' },
   { re: /^\/profile\/?$/, name: 'profile', nav: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
 ];
+
+const WO_VIEWER_ROUTES = new Set(['work-orders', 'order-detail', 'profile']);
 
 /* ---------------- Theme ---------------- */
 function applyTheme(theme) {
@@ -110,6 +112,13 @@ function fillUserUI() {
     const perm = el.dataset.perm;
     el.classList.toggle('hidden', !!perm && !state.perms[perm]);
   });
+
+  if (state.perms.woOnly) {
+    document.querySelectorAll('.sidebar-nav .nav-section').forEach((el) => el.classList.add('hidden'));
+    document.querySelectorAll('.sidebar-nav .nav-item').forEach((el) => {
+      el.classList.toggle('hidden', el.dataset.route !== '#/work-orders');
+    });
+  }
 }
 
 function enterApp() {
@@ -118,7 +127,7 @@ function enterApp() {
   shell.classList.remove('hidden');
   fillUserUI();
   onUnauthorized(handleExpired);
-  if (!location.hash) location.hash = '#/dashboard';
+  if (!location.hash) location.hash = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
   renderRoute();
   loadLookups().catch(() => {});
   if (state.user?.mustChangePassword) {
@@ -223,18 +232,24 @@ async function renderRoute() {
   if (!found) {
     setPageTitle('صفحة غير موجودة', '');
     highlightNav('');
+    const home = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
     viewEl.innerHTML = `<div class="panel" style="padding:70px 20px;text-align:center">
       <div class="text-muted">${icon('search', 'icon-lg')}</div>
       <h2 style="margin:12px 0 6px">الصفحة غير موجودة</h2>
-      <p class="text-muted fs-12">تأكد من الرابط أو عد إلى لوحة التحكم.</p>
-      <a class="btn btn-primary mt-3" href="#/dashboard">${icon('dashboard')} لوحة التحكم</a>
+      <p class="text-muted fs-12">تأكد من الرابط أو عد إلى القائمة.</p>
+      <a class="btn btn-primary mt-3" href="${home}">${icon(state.perms.woOnly ? 'orders' : 'dashboard')} ${state.perms.woOnly ? 'أوامر العمل' : 'لوحة التحكم'}</a>
     </div>`;
+    return;
+  }
+
+  if (state.perms.woOnly && !WO_VIEWER_ROUTES.has(found.name)) {
+    location.hash = '#/work-orders';
     return;
   }
 
   if (found.perm && !state.perms[found.perm]) {
     toast('ليست لديك صلاحية الوصول لهذه الصفحة.', 'error');
-    location.hash = '#/dashboard';
+    location.hash = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
     return;
   }
 

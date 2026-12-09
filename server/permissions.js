@@ -6,6 +6,7 @@ const ROLES = {
   EYE_FOLLOW_UP: 'eye_follow_up',
   DHAHRAN_FOLLOW_UP: 'dhahran_follow_up',
   VIEWER: 'viewer',
+  WO_VIEWER: 'wo_viewer',
 };
 
 const ROLE_LABELS = {
@@ -14,6 +15,7 @@ const ROLE_LABELS = {
   eye_follow_up: 'متابعة العيون',
   dhahran_follow_up: 'متابعة الظهران',
   viewer: 'مشاهد',
+  wo_viewer: 'مشاهد أوامر العمل',
 };
 
 const ACTIONS = {
@@ -76,6 +78,7 @@ function permissionsPayload(user) {
     canDeleteActivity: can(user, 'activity.delete'),
     canExport: can(user, 'export'),
     canBackup: can(user, 'backup'),
+    woOnly: user.role === ROLES.WO_VIEWER,
   };
 }
 

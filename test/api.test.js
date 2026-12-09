@@ -502,6 +502,62 @@ test('enforces role and site permissions on the server', async () => {
   assert.equal(deleteAttempt.status, 403);
 });
 
+test('work-orders-only viewer reaches only the work-order endpoints', async () => {
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'wo.viewer',
+      name: 'مشاهد أوامر العمل',
+      role: 'wo_viewer',
+      password: 'Viewer@12345',
+      allowedSites: ['Eye', 'Dhahran'],
+    },
+  });
+  assert.equal(created.status, 200);
+
+  const viewer = await login('wo.viewer', 'Viewer@12345');
+  assert.equal(viewer.status, 200);
+  assert.equal(viewer.data.permissions.woOnly, true);
+  assert.equal(viewer.data.permissions.canEditWo, false);
+  assert.equal(viewer.data.roleLabel, 'مشاهد أوامر العمل');
+
+  const me = await req('/api/auth/me', { cookie: viewer.cookie });
+  assert.equal(me.status, 200);
+
+  const list = await req('/api/work-orders?status=all', { cookie: viewer.cookie });
+  assert.equal(list.status, 200);
+  assert.ok(list.data.items.length > 0);
+
+  const detail = await req(`/api/work-orders/${list.data.items[0].id}`, { cookie: viewer.cookie });
+  assert.equal(detail.status, 200);
+
+  const lookups = await req('/api/lookups', { cookie: viewer.cookie });
+  assert.equal(lookups.status, 200);
+
+  for (const path of ['/api/dashboard', '/api/visits', '/api/contractors', '/api/contracts', '/api/reports/daily', '/api/activity', '/api/users', '/api/drive/status']) {
+    const res = await req(path, { cookie: viewer.cookie });
+    assert.equal(res.status, 403, `${path} should be forbidden for wo_viewer`);
+  }
+
+  const createWo = await req('/api/work-orders', {
+    method: 'POST',
+    cookie: viewer.cookie,
+    body: { siteId: 'Eye', woNumber: 'V-1001', department: 'تكييف - AC', description: 'محاولة إنشاء' },
+  });
+  assert.equal(createWo.status, 403);
+
+  const exportCsv = await req('/api/work-orders/export', { cookie: viewer.cookie });
+  assert.equal(exportCsv.status, 403);
+
+  // An active wo_viewer session must not block a new login (public route).
+  const relogin = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-csrf': '1', Cookie: viewer.cookie },
+    body: JSON.stringify({ username: 'editor.test', password: 'Editor@12345', remember: false }),
+  });
+  assert.equal(relogin.status, 200);
+});
+
 test('paginates closed orders server-side', async () => {
   for (let i = 0; i < 14; i++) {
     const res = await req('/api/work-orders', {
