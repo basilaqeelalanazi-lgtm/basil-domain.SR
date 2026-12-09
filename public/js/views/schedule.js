@@ -278,9 +278,12 @@ export async function render(el, ctx) {
       let when = '<span class="text-muted">—</span>';
       if (p.next) {
         const due = p.days_left !== null && p.days_left <= 7;
-        const time = p.visit_time ? `${fmtTime(p.visit_time)} · ` : '';
+        const time = p.next_time ? `${fmtTime(p.next_time)} · ` : '';
         const left = p.days_left === 0 ? 'اليوم' : `خلال ${fmtNum(p.days_left)} يوم`;
-        when = `<div class="cell-main">${esc(fmtDayKey(p.next))}</div>
+        const mark = p.next_overridden
+          ? ` <span class="badge badge-amber" style="font-size:10px;padding:1px 6px" title="الموعد الأصلي: ${esc(fmtDayKey(p.next_due))}">معدّل</span>`
+          : '';
+        when = `<div class="cell-main">${esc(fmtDayKey(p.next))}${mark}</div>
           <div class="cell-sub">${esc(time)}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
       }
       return `<tr class="${p.active ? '' : 'plan-off'}">
@@ -290,6 +293,7 @@ export async function render(el, ctx) {
         <td class="cell-nowrap">${when}</td>
         <td>${p.active ? '<span class="badge badge-emerald">نشط</span>' : '<span class="badge badge-slate">موقوف</span>'}</td>
         ${canEdit ? `<td class="cell-actions">
+          ${p.next ? `<button type="button" class="row-icon-btn" data-plan-adjust="${p.id}" title="تعديل موعد الزيارة القادمة">${icon('calendar')}</button>` : ''}
           <button type="button" class="row-icon-btn" data-plan-edit="${p.id}" title="تعديل">${icon('edit')}</button>
           <button type="button" class="row-icon-btn danger" data-plan-del="${p.id}" title="حذف">${icon('trash')}</button>
         </td>` : ''}
@@ -297,6 +301,11 @@ export async function render(el, ctx) {
     }).join('');
 
     plansWrap.innerHTML = `<table class="data">${head}<tbody>${rows}</tbody></table>`;
+
+    plansWrap.querySelectorAll('[data-plan-adjust]').forEach((b) => b.addEventListener('click', () => {
+      const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planAdjust);
+      if (p) openAdjustForm(p);
+    }));
 
     plansWrap.querySelectorAll('[data-plan-edit]').forEach((b) => b.addEventListener('click', () => {
       const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planEdit);
@@ -318,6 +327,71 @@ export async function render(el, ctx) {
         await loadPlans();
       } catch (err) { errorToast(err); }
     }));
+  }
+
+  function openAdjustForm(plan) {
+    if (!canEdit) { toast('ليست لديك صلاحية.', 'error'); return; }
+    if (!plan.next || !plan.next_due) { toast('لا يوجد موعد قادم لتعديله.', 'error'); return; }
+
+    const m = modal({
+      title: 'تعديل موعد الزيارة القادمة',
+      sub: `${plan.contractor_name} — ${intervalLabel(plan.interval_months)}. التعديل يخص هذه الزيارة فقط ويبقى التكرار كما هو.`,
+      body: `<form id="adj-form"><div id="adj-err" class="alert alert-error hidden mb-3"></div>
+        <div class="form-grid">
+          <div class="field span-2"><label>الموعد الأصلي</label>
+            <div class="callout-line" style="padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)">
+              ${esc(fmtDayKey(plan.next_due))}${plan.next_overridden ? ` <span class="text-muted fs-11">(معدّل حالياً إلى ${esc(fmtDayKey(plan.next))})</span>` : ''}
+            </div></div>
+          <div class="field"><label>التاريخ الجديد <span class="req">*</span></label>
+            <input type="date" name="visitDate" required value="${esc(plan.next)}"></div>
+          <div class="field"><label>الوقت</label>
+            <input type="time" name="visitTime" value="${esc(plan.next_time || '')}"></div>
+        </div></form>`,
+      footer: `${plan.next_overridden ? '<button type="button" class="btn btn-ghost" data-reset>إرجاع للموعد الأصلي</button>' : ''}
+        <button type="button" class="btn" data-cancel>إلغاء</button>
+        <button type="submit" form="adj-form" class="btn btn-primary" id="adj-submit">${icon('check')} حفظ</button>`,
+    });
+    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+
+    const form = m.body.querySelector('#adj-form');
+    const errBox = m.body.querySelector('#adj-err');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = m.foot.querySelector('#adj-submit');
+      const fd = new FormData(form);
+      const visitDate = fd.get('visitDate');
+      if (!visitDate) return;
+      setLoading(btn, true);
+      try {
+        const res = await api.post(`/api/visits/plans/${plan.id}/overrides`, {
+          dueDate: plan.next_due,
+          visitDate,
+          visitTime: fd.get('visitTime') || '',
+        });
+        toast(res.message || 'تم تعديل الموعد.', 'success');
+        m.close();
+        await loadPlans();
+      } catch (err) {
+        setLoading(btn, false);
+        errBox.textContent = err.message || 'تعذر الحفظ.';
+        errBox.classList.remove('hidden');
+      }
+    });
+
+    const resetBtn = m.foot.querySelector('[data-reset]');
+    if (resetBtn) resetBtn.addEventListener('click', async () => {
+      setLoading(resetBtn, true);
+      try {
+        const res = await api.del(`/api/visits/plans/${plan.id}/overrides?dueDate=${encodeURIComponent(plan.next_due)}`);
+        toast(res.message || 'تم إرجاع الموعد الأصلي.', 'success');
+        m.close();
+        await loadPlans();
+      } catch (err) {
+        setLoading(resetBtn, false);
+        errBox.textContent = err.message || 'تعذر الإرجاع.';
+        errBox.classList.remove('hidden');
+      }
+    });
   }
 
   async function loadPlans() {

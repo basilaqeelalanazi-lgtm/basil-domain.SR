@@ -55,8 +55,11 @@ export async function render(el, ctx) {
         if (p.next) {
           const due = p.days_left !== null && p.days_left <= 7;
           const left = p.days_left === 0 ? 'اليوم' : `خلال ${fmtNum(p.days_left)} يوم`;
-          when = `<div class="cell-main">${esc(fmtDayKey(p.next))}</div>
-            <div class="cell-sub">${p.visit_time ? `${esc(fmtTime(p.visit_time))} · ` : ''}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
+          const mark = p.next_overridden
+            ? ` <span class="badge badge-amber" style="font-size:10px;padding:1px 6px" title="الموعد الأصلي: ${esc(fmtDayKey(p.next_due))}">معدّل</span>`
+            : '';
+          when = `<div class="cell-main">${esc(fmtDayKey(p.next))}${mark}</div>
+            <div class="cell-sub">${p.next_time ? `${esc(fmtTime(p.next_time))} · ` : ''}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
         }
         return `<tr class="${p.active ? '' : 'plan-off'}">
           <td class="cell-nowrap"><span class="badge badge-soft">${esc(intervalLabel(p.interval_months))}</span></td>

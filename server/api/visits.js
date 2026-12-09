@@ -54,9 +54,35 @@ function planOccurrences(plan, from, to) {
   return out;
 }
 
-function nextOccurrence(plan, today) {
-  const list = planOccurrences(plan, today, addMonths(today, 600));
-  return list.length ? list[0] : null;
+function effectiveOccurrence(plan, ovMap, due) {
+  const ov = ovMap.get(due);
+  return {
+    due,
+    date: ov ? ov.visit_date : due,
+    time: ov ? (ov.visit_time || null) : (plan.visit_time || null),
+    overridden: !!ov,
+  };
+}
+
+function effectiveNext(plan, ovMap, today) {
+  // ابدأ قبل الموعد السابق بدورة كاملة حتى تُلتقط الزيارة المؤجلة إلى اليوم أو بعده
+  const back = Math.max(1, Number(plan.interval_months) || 1) + 1;
+  const dues = planOccurrences(plan, addMonths(today, -back), addMonths(today, 600));
+  let best = null;
+  for (const due of dues) {
+    const e = effectiveOccurrence(plan, ovMap, due);
+    if (e.date >= today && (!best || e.date < best.date)) best = e;
+  }
+  return best;
+}
+
+function overridesMap(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.plan_id)) map.set(r.plan_id, new Map());
+    map.get(r.plan_id).set(r.due_date, r);
+  }
+  return map;
 }
 
 function daysBetween(from, to) {
@@ -265,17 +291,29 @@ module.exports = (route) => {
       FROM visit_plans p JOIN contractors c ON c.id = p.contractor_id
       ORDER BY p.active DESC, c.name ASC, p.id ASC
     `).all();
+    const ovByPlan = overridesMap(await db.prepare(
+      'SELECT plan_id, due_date, visit_date, visit_time FROM visit_plan_overrides'
+    ).all());
 
     const plans = rows.map((p) => {
-      const config = { interval_months: p.interval_months, start_date: p.start_date };
-      const next = nextOccurrence(config, today);
+      const config = { interval_months: p.interval_months, start_date: p.start_date, visit_time: p.visit_time };
+      const ovMap = ovByPlan.get(p.id) || new Map();
+      const next = effectiveNext(config, ovMap, today);
+      const occurrences = [];
+      for (const due of planOccurrences(config, today, to)) {
+        const e = effectiveOccurrence(config, ovMap, due);
+        if (e.date >= today && e.date <= to) occurrences.push(e.date);
+      }
       return {
         ...p,
         active: Number(p.active) ? 1 : 0,
         interval_months: Number(p.interval_months),
-        occurrences: planOccurrences(config, today, to),
-        next,
-        days_left: next ? daysBetween(today, next) : null,
+        occurrences,
+        next: next ? next.date : null,
+        next_due: next ? next.due : null,
+        next_time: next ? next.time : null,
+        next_overridden: next ? next.overridden : false,
+        days_left: next ? daysBetween(today, next.date) : null,
       };
     });
 
@@ -324,6 +362,60 @@ module.exports = (route) => {
       `مقاول #${existing.contractor_id}`, ctx.ip);
     invalidateData();
     return { success: true, message: 'تم حذف الزيارة الدورية.' };
+  });
+
+  route('POST', '/api/visits/plans/:id/overrides', { action: 'visit.edit' }, async (ctx) => {
+    const plan = (await db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(util.toInt(ctx.params.id)));
+    if (!plan) throw util.notFound('الزيارة الدورية غير موجودة.');
+    const body = await ctx.json();
+
+    const dueDate = String(body.dueDate || '').slice(0, 10);
+    if (!util.isDateStr(dueDate)) throw util.badRequest('الموعد الأصلي غير صحيح (YYYY-MM-DD).');
+    if (!planOccurrences(plan, dueDate, dueDate).length) {
+      throw util.badRequest('هذا الموعد ليس ضمن جدول الزيارة الدورية.');
+    }
+    const visitDate = String(body.visitDate || '').slice(0, 10);
+    if (!util.isDateStr(visitDate)) throw util.badRequest('التاريخ الجديد غير صحيح (YYYY-MM-DD).');
+    let visitTime = body.visitTime !== undefined ? util.cleanStr(body.visitTime, 10) : '';
+    if (visitTime && !/^\d{2}:\d{2}$/.test(visitTime)) throw util.badRequest('الوقت غير صحيح (HH:MM).');
+    if (!visitTime) visitTime = null;
+    const note = util.optStr(body.note, 500);
+
+    const now = Date.now();
+    const existing = (await db.prepare(
+      'SELECT id FROM visit_plan_overrides WHERE plan_id = ? AND due_date = ?'
+    ).get(plan.id, dueDate));
+    if (existing) {
+      (await db.prepare(`
+        UPDATE visit_plan_overrides SET visit_date = ?, visit_time = ?, note = ?, updated_at = ?, updated_by = ?
+        WHERE id = ?
+      `).run(visitDate, visitTime, note, now, ctx.user.username, existing.id));
+    } else {
+      (await db.prepare(`
+        INSERT INTO visit_plan_overrides (plan_id, due_date, visit_date, visit_time, note,
+          created_at, updated_at, created_by, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(plan.id, dueDate, visitDate, visitTime, note, now, now, ctx.user.username, ctx.user.username));
+    }
+    await audit(ctx.user, 'تعديل موعد زيارة دورية', 'visit_plan', plan.id,
+      `${dueDate} ← ${visitDate}`, ctx.ip);
+    invalidateData();
+    return { success: true, message: 'تم تعديل موعد الزيارة.' };
+  });
+
+  route('DELETE', '/api/visits/plans/:id/overrides', { action: 'visit.edit' }, async (ctx) => {
+    const plan = (await db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(util.toInt(ctx.params.id)));
+    if (!plan) throw util.notFound('الزيارة الدورية غير موجودة.');
+    const dueDate = String(ctx.query.dueDate || '').slice(0, 10);
+    if (!util.isDateStr(dueDate)) throw util.badRequest('الموعد الأصلي غير صحيح (YYYY-MM-DD).');
+    const existing = (await db.prepare(
+      'SELECT id FROM visit_plan_overrides WHERE plan_id = ? AND due_date = ?'
+    ).get(plan.id, dueDate));
+    if (!existing) throw util.notFound('لا يوجد تعديل على هذا الموعد.');
+    (await db.prepare('DELETE FROM visit_plan_overrides WHERE id = ?').run(existing.id));
+    await audit(ctx.user, 'إرجاع موعد زيارة دورية', 'visit_plan', plan.id, dueDate, ctx.ip);
+    invalidateData();
+    return { success: true, message: 'تم إرجاع الموعد الأصلي.' };
   });
 
   route('GET', '/api/visits/:id', {}, async (ctx) => {

@@ -259,6 +259,35 @@ test('manages recurring contractor visit plans', async () => {
   assert.equal(edited.interval_months, 2);
   assert.equal(edited.active, 0);
 
+  // تعديل موعد زيارة واحدة فقط دون تغيير التكرار
+  assert.ok(edited.next_due, 'plan should expose the original due date');
+  assert.equal(edited.next_overridden, false);
+  const shiftedDate = new Date(Date.parse(edited.next_due + 'T00:00:00Z') + 5 * 86400000).toISOString().slice(0, 10);
+  const ov = await req(`/api/visits/plans/${planId}/overrides`, {
+    method: 'POST',
+    body: { dueDate: edited.next_due, visitDate: shiftedDate, visitTime: '11:15' },
+  });
+  assert.equal(ov.status, 200);
+  const withOv = await req('/api/visits/plans');
+  const shifted = withOv.data.plans.find((p) => p.id === planId);
+  assert.equal(shifted.next, shiftedDate);
+  assert.equal(shifted.next_due, edited.next_due);
+  assert.equal(shifted.next_overridden, true);
+  assert.equal(shifted.next_time, '11:15');
+
+  const badOv = await req(`/api/visits/plans/${planId}/overrides`, {
+    method: 'POST',
+    body: { dueDate: '2030-05-05', visitDate: '2030-05-07' },
+  });
+  assert.equal(badOv.status, 400);
+
+  const reset = await req(`/api/visits/plans/${planId}/overrides?dueDate=${encodeURIComponent(edited.next_due)}`, { method: 'DELETE' });
+  assert.equal(reset.status, 200);
+  const restored = await req('/api/visits/plans');
+  const back = restored.data.plans.find((p) => p.id === planId);
+  assert.equal(back.next, edited.next_due);
+  assert.equal(back.next_overridden, false);
+
   const del = await req(`/api/visits/plans/${planId}`, { method: 'DELETE' });
   assert.equal(del.status, 200);
   const gone = await req('/api/visits/plans');
