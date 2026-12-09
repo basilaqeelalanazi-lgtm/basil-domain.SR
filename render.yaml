@@ -1,5 +1,5 @@
 # Render Blueprint — خطة Free (بلا بطاقة ائتمانية)
-# قاعدة البيانات: Supabase PostgreSQL مجاناً. الملفات: Google Drive + مرفقات داخل قاعدة البيانات.
+# قاعدة البيانات: Supabase PostgreSQL مجاناً. الملفات: Google Drive فقط.
 services:
   - type: web
     name: sraco-maintenance
@@ -25,7 +25,14 @@ services:
       # كلمة مرور المدير الأولية (تُستخدم فقط عند إنشاء قاعدة فارغة)
       - key: ADMIN_PASSWORD
         sync: false
-      # تكامل Google Drive (قسم ثانٍ في التقرير)
+      # تكامل Google Drive — OAuth بحساب الشركة (الأساسي حالياً)
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REFRESH_TOKEN
+        sync: false
+      # تكامل Google Drive — حساب خدمة (بديل)
       - key: GOOGLE_SA_JSON
         sync: false
       - key: GOOGLE_DRIVE_FOLDER_ID
