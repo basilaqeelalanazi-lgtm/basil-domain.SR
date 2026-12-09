@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { state, siteShort, metaLabel } from '../state.js';
-import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, initials } from '../utils.js';
+import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, initials } from '../utils.js';
 import {
   contractorStatusBadge, contractStatusBadge, expiryBadge, statusBadge, visitStatusBadge,
   emptyState, toast, errorToast, attachmentsSection,
@@ -10,11 +10,61 @@ import { openContractorForm } from './contractors.js';
 export async function render(el, ctx) {
   const id = Number(ctx.params.id);
   let data = null;
+  let plans = [];
   let activeTab = 'contracts';
 
   async function load() {
-    data = await api.get(`/api/contractors/${id}`);
+    const [detail, planData] = await Promise.all([
+      api.get(`/api/contractors/${id}`),
+      api.get('/api/visits/plans').catch(() => ({ plans: [] })),
+    ]);
+    data = detail;
+    plans = (planData.plans || [])
+      .filter((p) => String(p.contractor_id) === String(id))
+      .sort((a, b) => {
+        if (a.active !== b.active) return b.active - a.active;
+        if (a.next && b.next) return a.next < b.next ? -1 : (a.next > b.next ? 1 : 0);
+        return a.next ? -1 : b.next ? 1 : 0;
+      });
     paint();
+  }
+
+  function intervalLabel(n) {
+    const v = Number(n) || 1;
+    if (v === 1) return 'كل شهر';
+    if (v === 2) return 'كل شهرين';
+    if (v === 3) return 'كل 3 أشهر';
+    if (v === 4) return 'كل 4 أشهر';
+    if (v === 6) return 'كل 6 أشهر';
+    if (v === 12) return 'كل سنة';
+    return `كل ${fmtNum(v)} أشهر`;
+  }
+
+  function plansHtml() {
+    if (!plans.length) {
+      return `<div style="padding:14px">${emptyState({
+        iconName: 'calendar',
+        title: 'لا توجد جدولة دورية',
+        sub: 'أضف موعداً متكرراً (مثل كل 3 أشهر) من صفحة جدول الزيارات ليظهر هنا.',
+      })}</div>`;
+    }
+    return `<div class="table-wrap"><table class="data">
+      <thead><tr><th>التكرار</th><th>تبدأ من</th><th>الموعد القادم</th><th>الحالة</th></tr></thead>
+      <tbody>${plans.map((p) => {
+        let when = '<span class="text-muted">—</span>';
+        if (p.next) {
+          const due = p.days_left !== null && p.days_left <= 7;
+          const left = p.days_left === 0 ? 'اليوم' : `خلال ${fmtNum(p.days_left)} يوم`;
+          when = `<div class="cell-main">${esc(fmtDayKey(p.next))}</div>
+            <div class="cell-sub">${p.visit_time ? `${esc(fmtTime(p.visit_time))} · ` : ''}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
+        }
+        return `<tr class="${p.active ? '' : 'plan-off'}">
+          <td class="cell-nowrap"><span class="badge badge-soft">${esc(intervalLabel(p.interval_months))}</span></td>
+          <td class="cell-nowrap fs-11">${esc(fmtDayKey(p.start_date))}</td>
+          <td class="cell-nowrap">${when}</td>
+          <td>${p.active ? '<span class="badge badge-emerald">نشط</span>' : '<span class="badge badge-slate">موقوف</span>'}</td>
+        </tr>`;
+      }).join('')}</tbody></table></div>`;
   }
 
   function contractsHtml() {
@@ -108,6 +158,17 @@ export async function render(el, ctx) {
           <div class="kpi-label">المستندات</div><div class="kpi-value mono">${fmtNum(s.attachments)}</div>
           <div class="kpi-foot">ملفات ومستندات رسمية</div></div>
       </div>
+
+      <section class="panel mt-4" style="overflow:hidden">
+        <div class="panel-head">
+          <div>
+            <h3>${icon('calendar', 'icon-sm')} الجدولة الدورية</h3>
+            <div class="sub">مواعيد الزيارات المتكررة لهذا المقاول</div>
+          </div>
+          <a class="btn btn-sm" href="#/visits/schedule?contractorId=${c.id}">${icon('calendar', 'icon-sm')} إدارة الجدولة</a>
+        </div>
+        ${plansHtml()}
+      </section>
 
       <div class="detail-grid mt-4">
         <div style="min-width:0">

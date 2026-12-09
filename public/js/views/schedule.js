@@ -16,8 +16,6 @@ const PERIODS = [
   { key: 'month', label: 'هذا الشهر' },
 ];
 
-const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-
 function allowedSites() {
   return state.user.role === 'admin'
     ? state.meta.sites
@@ -41,20 +39,6 @@ function dayLabel(key) {
   if (key === today) return 'اليوم';
   if (key === addDaysKey(today, 1)) return 'غداً';
   return fmtWeekday(key);
-}
-
-function monthColumns(count) {
-  const [y, m] = todayKey().split('-').map(Number);
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const total = y * 12 + (m - 1) + i;
-    out.push({
-      key: `${Math.floor(total / 12)}-${String(total % 12 + 1).padStart(2, '0')}`,
-      label: MONTH_NAMES[total % 12],
-      year: Math.floor(total / 12),
-    });
-  }
-  return out;
 }
 
 function intervalLabel(n) {
@@ -111,12 +95,12 @@ export async function render(el, ctx) {
     </section>
     <section class="panel mt-3" id="plans-panel" style="overflow:hidden">
       <div class="panel-head">
-        <div><h3>الزيارات الدورية</h3>
-          <div class="sub">مواعيد متكررة لكل مقاول (كل شهر، شهرين، 3 أشهر…) مع الموعد القادم ووقته.</div></div>
+        <div><h3>جدولة الزيارات الدورية</h3>
+          <div class="sub">مواعيد متكررة لكل المقاولين مع الموعد القادم ووقته.</div></div>
         ${canCreate ? `<button type="button" class="btn btn-sm btn-primary" id="plan-new">${icon('plus')} زيارة دورية</button>` : ''}
       </div>
       <div class="table-wrap" id="plans-wrap">
-        <table class="data plan-grid"><tbody><tr><td class="text-muted" style="padding:16px">جارٍ التحميل…</td></tr></tbody></table>
+        <table class="data"><tbody><tr><td class="text-muted" style="padding:16px">جارٍ التحميل…</td></tr></tbody></table>
       </div>
     </section>`;
 
@@ -266,48 +250,45 @@ export async function render(el, ctx) {
 
   function renderPlans() {
     if (!plans) return;
-    const visible = (plans.plans || []).filter((p) => !F.contractorId || String(p.contractor_id) === String(F.contractorId));
-    const cols = monthColumns(plans.months || 12);
-    const today = plans.today || todayKey();
-    const span = cols.length + 1 + (canEdit ? 1 : 0);
-    const head = `<thead><tr><th class="plan-name-col">المقاول</th>${cols.map((c) => `<th class="plan-month" title="${esc(c.label)} ${c.year}">${esc(c.label)}<div class="plan-year">${c.year}</div></th>`).join('')}${canEdit ? '<th></th>' : ''}</tr></thead>`;
+    const visible = (plans.plans || [])
+      .filter((p) => !F.contractorId || String(p.contractor_id) === String(F.contractorId))
+      .sort((a, b) => {
+        if (a.active !== b.active) return b.active - a.active;
+        if (a.next && b.next) return a.next < b.next ? -1 : (a.next > b.next ? 1 : 0);
+        if (a.next) return -1;
+        if (b.next) return 1;
+        return String(a.contractor_name).localeCompare(String(b.contractor_name), 'ar');
+      });
+    const span = canEdit ? 6 : 5;
+    const head = `<thead><tr><th>المقاول</th><th>التكرار</th><th>تبدأ من</th><th>الموعد القادم</th><th>الحالة</th>${canEdit ? '<th></th>' : ''}</tr></thead>`;
 
     if (!visible.length) {
-      plansWrap.innerHTML = `<table class="data plan-grid">${head}<tbody><tr><td colspan="${span}">${emptyState({
+      plansWrap.innerHTML = `<table class="data">${head}<tbody><tr><td colspan="${span}">${emptyState({
         iconName: 'calendar',
         title: plans.plans && plans.plans.length ? 'لا توجد مواعيد لهذا المقاول' : 'لا توجد زيارات دورية بعد',
-        sub: 'أضف جدول زيارة متكرر (مثلاً كل 3 أشهر) وسيظهر هنا كجدول مواعيد.',
+        sub: 'أضف جدولة متكررة (مثلاً كل 3 أشهر) وسيظهر الموعد القادم هنا.',
         action: canCreate ? '<button class="btn btn-primary" id="plan-empty-add">إضافة زيارة دورية</button>' : '',
       })}</td></tr></tbody></table>`;
       const add = plansWrap.querySelector('#plan-empty-add');
-      if (add) add.addEventListener('click', () => openPlanForm(null));
+      if (add) add.addEventListener('click', () => openPlanForm(null, F.contractorId));
       return;
     }
 
     const rows = visible.map((p) => {
-      const due = !!p.next && p.days_left !== null && p.days_left <= 7;
-      let nextLine = 'بدون موعد قادم';
+      let when = '<span class="text-muted">—</span>';
       if (p.next) {
-        const time = p.visit_time ? ` · ${fmtTime(p.visit_time)}` : '';
-        const left = p.days_left === 0 ? ' · اليوم' : (p.days_left !== null ? ` · خلال ${fmtNum(p.days_left)} يوم` : '');
-        nextLine = `القادمة: ${fmtDayKey(p.next)}${time}${left}`;
+        const due = p.days_left !== null && p.days_left <= 7;
+        const time = p.visit_time ? `${fmtTime(p.visit_time)} · ` : '';
+        const left = p.days_left === 0 ? 'اليوم' : `خلال ${fmtNum(p.days_left)} يوم`;
+        when = `<div class="cell-main">${esc(fmtDayKey(p.next))}</div>
+          <div class="cell-sub">${esc(time)}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
       }
-      const cells = cols.map((c) => {
-        const dates = (p.occurrences || []).filter((d) => d.slice(0, 7) === c.key);
-        return `<td class="plan-month">${dates.map((d) => {
-          const isNext = p.next === d;
-          const past = d < today;
-          return `<span class="plan-chip${isNext && due ? ' due' : ''}${past ? ' past' : ''}" title="${esc(fmtDayKey(d))}${p.visit_time ? ` · ${esc(fmtTime(p.visit_time))}` : ''}">${Number(d.slice(8, 10))}${p.visit_time ? ` · ${esc(fmtTime(p.visit_time))}` : ''}</span>`;
-        }).join('') || '<span class="text-muted fs-11">—</span>'}</td>`;
-      }).join('');
-
       return `<tr class="${p.active ? '' : 'plan-off'}">
-        <td class="plan-name-col">
-          <div class="cell-main">${esc(p.contractor_name)}</div>
-          <div class="cell-sub">${esc(p.contractor_company || '')}${p.title ? ` · ${esc(p.title)}` : ''}</div>
-          <div class="plan-next">${esc(intervalLabel(p.interval_months))} — ${esc(nextLine)}${p.active ? '' : ' · موقوف'}</div>
-        </td>
-        ${cells}
+        <td><div class="cell-main">${esc(p.contractor_name)}</div><div class="cell-sub">${esc(p.contractor_company || '')}${p.title ? ` · ${esc(p.title)}` : ''}</div></td>
+        <td class="cell-nowrap"><span class="badge badge-soft">${esc(intervalLabel(p.interval_months))}</span></td>
+        <td class="cell-nowrap fs-11">${esc(fmtDayKey(p.start_date))}</td>
+        <td class="cell-nowrap">${when}</td>
+        <td>${p.active ? '<span class="badge badge-emerald">نشط</span>' : '<span class="badge badge-slate">موقوف</span>'}</td>
         ${canEdit ? `<td class="cell-actions">
           <button type="button" class="row-icon-btn" data-plan-edit="${p.id}" title="تعديل">${icon('edit')}</button>
           <button type="button" class="row-icon-btn danger" data-plan-del="${p.id}" title="حذف">${icon('trash')}</button>
@@ -315,7 +296,7 @@ export async function render(el, ctx) {
       </tr>`;
     }).join('');
 
-    plansWrap.innerHTML = `<table class="data plan-grid">${head}<tbody>${rows}</tbody></table>`;
+    plansWrap.innerHTML = `<table class="data">${head}<tbody>${rows}</tbody></table>`;
 
     plansWrap.querySelectorAll('[data-plan-edit]').forEach((b) => b.addEventListener('click', () => {
       const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planEdit);
@@ -349,7 +330,7 @@ export async function render(el, ctx) {
     }
   }
 
-  function openPlanForm(plan) {
+  function openPlanForm(plan, presetContractorId) {
     if ((plan && !canEdit) || (!plan && !canCreate)) { toast('ليست لديك صلاحية.', 'error'); return; }
     const isEdit = !!plan;
     const contractors = lookups.contractors || [];
@@ -364,7 +345,7 @@ export async function render(el, ctx) {
           <div class="field"><label>المقاول <span class="req">*</span></label>
             <select name="contractorId" required>
               <option value="">اختر المقاول…</option>
-              ${contractors.map((c) => `<option value="${c.id}" ${String(c.id) === String(plan?.contractor_id) ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
+              ${contractors.map((c) => `<option value="${c.id}" ${String(c.id) === String(plan?.contractor_id || presetContractorId || '') ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
             </select></div>
           <div class="field"><label>التكرار <span class="req">*</span></label>
             <select name="intervalMonths">
@@ -449,7 +430,7 @@ export async function render(el, ctx) {
     scheduled: true, visitDate: todayKey(), contractorId: F.contractorId,
   }, { lookups, sites, onSaved: load }));
   const planNew = el.querySelector('#plan-new');
-  if (planNew) planNew.addEventListener('click', () => openPlanForm(null));
+  if (planNew) planNew.addEventListener('click', () => openPlanForm(null, F.contractorId));
 
   await Promise.all([load(), loadPlans()]);
 }
