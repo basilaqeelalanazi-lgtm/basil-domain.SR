@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const config = require('../config');
 const { db } = require('../../db');
 const util = require('../util');
@@ -20,15 +19,6 @@ const ALLOWED = new Set([
   'text/plain', 'text/csv',
   'application/zip',
 ]);
-const EXT_BY_MIME = {
-  'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
-  'application/pdf': '.pdf',
-  'application/msword': '.doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
-  'application/vnd.ms-excel': '.xls',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
-  'text/plain': '.txt', 'text/csv': '.csv', 'application/zip': '.zip',
-};
 
 const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
@@ -88,6 +78,9 @@ module.exports = (route) => {
     const created = [];
     const now = Date.now();
     const useDrive = drive.hasCredentials();
+    if (!useDrive) {
+      throw new util.HttpError(503, 'تخزين المرفقات على Google Drive غير مُفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
+    }
     const pending = [];
 
     for (const file of files.slice(0, 8)) {
@@ -101,46 +94,39 @@ module.exports = (route) => {
       pending.push({
         file,
         original: path.basename(file.filename).slice(0, 255) || 'ملف',
-        ext: EXT_BY_MIME[file.mime] || path.extname(file.filename).toLowerCase().slice(0, 10),
       });
     }
     if (!pending.length) throw util.badRequest('الملفات المرفوعة فارغة.');
 
-    if (useDrive) {
-      const uploadedIds = [];
-      try {
-        for (const item of pending) {
-          const up = await drive.uploadFile({
-            buffer: item.file.data,
-            name: item.original,
-            mime: item.file.mime,
-            appProperties: {
-              entityType: type,
-              entityId: String(entityId),
-              uploadedBy: String(ctx.user.username).slice(0, 100),
-            },
-          });
-          if (!up || !up.id) throw new Error('لم يُرجع Drive معرّف الملف.');
-          uploadedIds.push(up.id);
-          item.storedName = `gdrive:${up.id}`;
-        }
-      } catch (err) {
-        for (const id of uploadedIds) {
-          try { await drive.deleteFile(id); } catch (_) { /* best effort */ }
-        }
-        throw new util.HttpError(502, `تعذر رفع الملفات إلى Google Drive: ${err.message}`, 'drive_upload_failed');
-      }
-    } else {
+    const uploadedIds = [];
+    try {
       for (const item of pending) {
-        item.storedName = crypto.randomBytes(18).toString('hex') + item.ext;
+        const up = await drive.uploadFile({
+          buffer: item.file.data,
+          name: item.original,
+          mime: item.file.mime,
+          appProperties: {
+            entityType: type,
+            entityId: String(entityId),
+            uploadedBy: String(ctx.user.username).slice(0, 100),
+          },
+        });
+        if (!up || !up.id) throw new Error('لم يُرجع Drive معرّف الملف.');
+        uploadedIds.push(up.id);
+        item.storedName = `gdrive:${up.id}`;
       }
+    } catch (err) {
+      for (const id of uploadedIds) {
+        try { await drive.deleteFile(id); } catch (_) { /* best effort */ }
+      }
+      throw new util.HttpError(502, `تعذر رفع الملفات إلى Google Drive: ${err.message}`, 'drive_upload_failed');
     }
 
     for (const item of pending) {
       const info = (await db.prepare(`
         INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(type, entityId, item.original, item.storedName, item.file.mime, item.file.data.length, ctx.user.username, now, useDrive ? null : item.file.data));
+      `).run(type, entityId, item.original, item.storedName, item.file.mime, item.file.data.length, ctx.user.username, now, null));
 
       created.push({
         id: Number(info.lastInsertRowid),
@@ -151,17 +137,15 @@ module.exports = (route) => {
         size: item.file.data.length,
         uploaded_by: ctx.user.username,
         created_at: now,
-        storage: useDrive ? 'drive' : 'database',
+        storage: 'drive',
       });
     }
 
     await audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، '), ctx.ip);
     return {
       attachments: created,
-      storage: useDrive ? 'drive' : 'database',
-      message: useDrive
-        ? `تم رفع ${created.length} ملف إلى Google Drive.`
-        : `تم رفع ${created.length} ملف بنجاح.`,
+      storage: 'drive',
+      message: `تم رفع ${created.length} ملف إلى Google Drive.`,
     };
   });
 

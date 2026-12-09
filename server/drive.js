@@ -1,12 +1,15 @@
 'use strict';
 
 /**
- * تكامل Google Drive عبر Service Account:
+ * تكامل Google Drive:
+ * الطريقة المفضلة: OAuth لحساب الشركة (الملفات تخص المستخدم وتُحسب على مساحته)
+ * - GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET / GOOGLE_OAUTH_REFRESH_TOKEN
+ *   أو GOOGLE_OAUTH_JSON يحتوي {client_id, client_secret, refresh_token}
+ * بديل: Service Account
  * - GOOGLE_SA_JSON : محتوى مفتاح الحساب (JSON) كمتغير بيئة
  * - GOOGLE_SA_FILE : أو مسار ملف المفتاح
- * - GOOGLE_DRIVE_FOLDER_ID : معرّف المجلد الجذر المشترك مع الحساب
+ * - GOOGLE_DRIVE_FOLDER_ID : معرّف المجلد الجذر
  * - GOOGLE_DRIVE_ATTACHMENTS_FOLDER_ID : مجلد رفع المرفقات (اختياري)
- * مجلد جذري يحتوي مجلداً لكل مقاول باطن، وملفات بداخل المجلدات.
  * المرفقات الجديدة تُرفع إلى Drive وتُحذف منه، وليس إلى قاعدة البيانات.
  */
 
@@ -21,7 +24,29 @@ const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const DEFAULT_ATTACHMENTS_FOLDER = '15QjCkOqiuoAx09u-3rm-0ciydGfDWD72';
 
 let saCache;
+let oauthCache;
 let token = null;
+
+function oauthClient() {
+  if (oauthCache !== undefined) return oauthCache;
+  oauthCache = null;
+  let data = null;
+  try {
+    if (process.env.GOOGLE_OAUTH_JSON) {
+      data = JSON.parse(process.env.GOOGLE_OAUTH_JSON);
+    } else if (process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET && process.env.GOOGLE_OAUTH_REFRESH_TOKEN) {
+      data = {
+        client_id: process.env.GOOGLE_OAUTH_CLIENT_ID,
+        client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
+        refresh_token: process.env.GOOGLE_OAUTH_REFRESH_TOKEN,
+      };
+    }
+  } catch (err) {
+    console.error('[drive] تعذر قراءة إعداد OAuth:', err.message);
+  }
+  if (data && data.client_id && data.client_secret && data.refresh_token) oauthCache = data;
+  return oauthCache;
+}
 
 function serviceAccount() {
   if (saCache !== undefined) return saCache;
@@ -50,6 +75,7 @@ function attachmentsFolderId() {
 }
 
 function hasCredentials() {
+  if (oauthClient()) return true;
   const sa = serviceAccount();
   return !!(sa && sa.client_email && sa.private_key);
 }
@@ -64,8 +90,30 @@ function b64url(input) {
 
 async function accessToken() {
   if (token && token.expiresAt - 60 > Date.now()) return token.value;
+
+  const oc = oauthClient();
+  if (oc) {
+    const res = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: oc.client_id,
+        client_secret: oc.client_secret,
+        refresh_token: oc.refresh_token,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.access_token) {
+      const detail = data.error_description || data.error || `HTTP ${res.status}`;
+      throw new Error(`فشل تجديد صلاحية Drive: ${detail}`);
+    }
+    token = { value: data.access_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000 };
+    return token.value;
+  }
+
   const sa = serviceAccount();
-  if (!sa) throw new Error('لم يتم ضبط مفتاح حساب خدمة Google.');
+  if (!sa) throw new Error('لم يتم ضبط بيانات اعتماد Google Drive.');
 
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));

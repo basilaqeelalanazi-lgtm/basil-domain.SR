@@ -218,7 +218,7 @@ test('creates a linked visit and serves its detail', async () => {
   globalThis.__testIds.visitId = visitId;
 });
 
-test('uploads, downloads and deletes an attachment', async () => {
+test('rejects attachment upload when Google Drive is not configured', async () => {
   const { visitId } = globalThis.__testIds;
   const fd = new FormData();
   fd.append('entityType', 'visit');
@@ -230,23 +230,38 @@ test('uploads, downloads and deletes an attachment', async () => {
     headers: { 'x-csrf': '1', Cookie: adminCookie },
     body: fd,
   });
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
   const data = await res.json();
-  const attId = data.attachments[0].id;
+  assert.equal(data.error.code, 'drive_not_configured');
+});
 
-  const download = await req(`/api/attachments/${attId}`, { raw: true });
-  assert.equal(download.status, 200);
-  assert.match(download.headers.get('content-disposition'), /attachment/);
-  assert.equal(await download.text(), 'hello attachment');
+test('serves and deletes a legacy database-backed attachment', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { visitId } = globalThis.__testIds;
+  const legacyDb = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    const info = legacyDb.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('visit', ?, 'legacy.txt', 'legacy.txt', 'text/plain', 15, 'admin', ?, ?)
+    `).run(visitId, Date.now(), Buffer.from('hello attachment'));
+    const attId = Number(info.lastInsertRowid);
 
-  const visitDetail = await req(`/api/visits/${visitId}`);
-  assert.equal(visitDetail.data.attachments.length, 1);
+    const download = await req(`/api/attachments/${attId}`, { raw: true });
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition'), /attachment/);
+    assert.equal(await download.text(), 'hello attachment');
 
-  const del = await req(`/api/attachments/${attId}`, { method: 'DELETE' });
-  assert.equal(del.status, 200);
+    const visitDetail = await req(`/api/visits/${visitId}`);
+    assert.equal(visitDetail.data.attachments.length, 1);
 
-  const gone = await req(`/api/attachments/${attId}`);
-  assert.equal(gone.status, 404);
+    const del = await req(`/api/attachments/${attId}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+
+    const gone = await req(`/api/attachments/${attId}`);
+    assert.equal(gone.status, 404);
+  } finally {
+    legacyDb.close();
+  }
 });
 
 test('enforces role and site permissions on the server', async () => {
