@@ -1,4 +1,5 @@
 import { api, loadLookups, qstring, download } from '../api.js';
+import { isEn } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../utils.js';
 import {
@@ -211,7 +212,7 @@ export async function render(el, ctx) {
               <div class="cell-sub">${esc(siteShort(r.site_id))}${r.archived ? ' · مؤرشف' : ''}</div>
             </td>
             <td>
-              <div class="cell-desc" title="${esc(r.description)}">${esc(r.description)}</div>
+              <div class="cell-desc" title="${esc((isEn() && r.description_en) || r.description)}">${esc((isEn() && r.description_en) || r.description)}</div>
               <div class="cell-sub">${esc(r.department || '')}${r.location ? ' · ' + esc(r.location) : ''}</div>
             </td>
             <td>

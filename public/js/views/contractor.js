@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { isEn } from '../i18n.js';
 import { state, siteShort, visitSitesShort, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, todayKey, initials } from '../utils.js';
 import {
@@ -134,7 +135,7 @@ export async function render(el, ctx) {
       <tbody>${data.workOrders.map((w) => `<tr class="clickable" data-order="${w.id}">
         <td class="mono cell-main">#${esc(w.wo_number)}</td>
         <td>${esc(w.department || '—')}</td>
-        <td><div class="cell-desc">${esc(w.description || '')}</div></td>
+        <td><div class="cell-desc">${esc((isEn() && w.description_en) || w.description || '')}</div></td>
         <td class="cell-nowrap">${esc(siteShort(w.site_id))}</td>
         <td>${statusBadge(w.status)}</td>
         <td class="cell-nowrap">${esc(fmtDayKey(new Date(w.created_at + 3 * 3600e3).toISOString().slice(0, 10)))}</td>

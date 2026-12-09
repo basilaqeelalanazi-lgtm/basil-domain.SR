@@ -1,4 +1,5 @@
 import { api, loadLookups } from '../api.js';
+import { isEn } from '../i18n.js';
 import { state, siteName, siteShort, metaLabel } from '../state.js';
 import {
   esc, icon, fmtDate, fmtDateTime, fmtDayKey, fmtTime, fmtNum, timeAgo,
@@ -140,10 +141,6 @@ export async function renderForm(el, ctx) {
             <label>وصف المشكلة <span class="req">*</span></label>
             <textarea name="description" rows="4" maxlength="5000" required placeholder="وصف دقيق للمشكلة والموقع…">${esc(order?.description || '')}</textarea>
           </div>
-          <div class="field span-2">
-            <label>الوصف بالإنجليزية (اختياري)</label>
-            <textarea name="descriptionEn" rows="2" maxlength="5000" placeholder="Optional English description">${esc(order?.description_en || '')}</textarea>
-          </div>
         </div>
       </div>
       <div class="modal-foot" style="border-radius:0 0 var(--radius) var(--radius)">
@@ -197,7 +194,6 @@ export async function renderForm(el, ctx) {
       contractorId: contractorSel.value ? Number(contractorSel.value) : null,
       contractId: contractSel.value ? Number(contractSel.value) : null,
       description: fd.get('description'),
-      descriptionEn: fd.get('descriptionEn'),
     };
     if (canStatus) body.status = fd.get('status');
 
@@ -330,7 +326,7 @@ export async function renderDetail(el, ctx) {
         <div class="detail-head">
           <div class="detail-title" style="min-width:0">
             <span class="badge badge-soft mono" style="font-size:13px">#${esc(o.wo_number)}</span>
-            <h2 style="font-size:19px;max-width:720px">${esc(o.description || 'بدون وصف')}</h2>
+            <h2 style="font-size:19px;max-width:720px">${esc((isEn() && o.description_en) || o.description || (isEn() ? 'No description' : 'بدون وصف'))}</h2>
             <div class="flex-center gap-2" style="flex-wrap:wrap">
               ${statusBadge(o.status)}
               ${priorityBadge(o.priority)}
@@ -364,9 +360,7 @@ export async function renderDetail(el, ctx) {
             <div class="info-item"><div class="k">تاريخ الإغلاق</div><div class="v">${o.closed_at ? esc(fmtDateTime(o.closed_at)) : '—'}</div></div>
             <div class="info-item"><div class="k">أُنشئ بواسطة</div><div class="v" style="font-weight:500">${esc(o.created_by || '—')}</div></div>
             <div class="info-item"><div class="k">آخر تحديث</div><div class="v" style="font-weight:500">${esc(o.updated_by || '—')} · ${esc(timeAgo(o.updated_at))}</div></div>
-            <div class="info-item span-2"><div class="k">وصف المشكلة${o.description && !woOnly ? ' <button type="button" class="btn btn-sm btn-ghost" id="btn-translate">ترجمة للأجانب</button>' : ''}</div><div class="v light">${esc(o.description || '—')}</div></div>
-            <div class="info-item span-2 hidden" id="translate-box"><div class="k">الترجمة الإنجليزية</div><div class="v light" dir="ltr" style="text-align:left"></div></div>
-            ${o.description_en ? `<div class="info-item span-2"><div class="k">الوصف بالإنجليزية</div><div class="v light" dir="ltr" style="text-align:left">${esc(o.description_en)}</div></div>` : ''}
+            <div class="info-item span-2"><div class="k">وصف المشكلة</div><div class="v light" id="wo-desc">${esc(isEn() ? (o.description_en || o.description || '—') : (o.description || '—'))}</div></div>
           </section>
 
           <section class="panel" style="overflow:hidden">
@@ -412,21 +406,12 @@ export async function renderDetail(el, ctx) {
 
     el.querySelectorAll('[data-goto]').forEach((c) => c.addEventListener('click', () => { location.hash = c.dataset.goto; }));
 
-    const trBtn = el.querySelector('#btn-translate');
-    if (trBtn) {
-      trBtn.addEventListener('click', async () => {
-        const box = el.querySelector('#translate-box');
-        setLoading(trBtn, true);
-        try {
-          const res = await api.post('/api/translate', { text: data.order.description || '', to: 'en' });
-          box.querySelector('.v').textContent = res.translated;
-          box.classList.remove('hidden');
-        } catch (err) {
-          errorToast(err);
-        } finally {
-          setLoading(trBtn, false);
-        }
-      });
+    const descEl = el.querySelector('#wo-desc');
+    const desc = data.order.description || '';
+    if (descEl && isEn() && !data.order.description_en && /[\u0600-\u06FF]/.test(desc)) {
+      api.post('/api/translate', { text: desc, to: 'en' })
+        .then((res) => { if (res && res.translated) descEl.textContent = res.translated; })
+        .catch(() => {});
     }
 
     attachmentsSection(el.querySelector('#att-holder'), {
@@ -590,7 +575,7 @@ function printDoc(data) {
       ${rows('المستلم', o.delivered_to)}
     </div>
     <div class="p-section"><h2>وصف المشكلة</h2>
-      <div style="border:1px solid #ccc;padding:10px;font-size:12px;line-height:1.8;min-height:70px;white-space:pre-wrap">${esc(o.description || '')}</div>
+      <div style="border:1px solid #ccc;padding:10px;font-size:12px;line-height:1.8;min-height:70px;white-space:pre-wrap">${esc((isEn() && o.description_en) || o.description || '')}</div>
     </div>
     <div class="p-section"><h2>الزيارات المرتبطة</h2>${visitsRows}</div>
     <div class="p-section"><h2>المرفقات</h2>

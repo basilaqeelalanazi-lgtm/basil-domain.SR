@@ -10,6 +10,22 @@ const constants = require('../constants');
 const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { cache, invalidateData } = require('../cache');
+const translation = require('../translate');
+
+const ARABIC_TEXT = /[\u0600-\u06FF]/;
+
+// تعبئة الوصف الإنجليزي تلقائياً في الخلفية حتى يظهر الواجهة الإنجليزية كاملة.
+async function fillEnglishDescription(id, description, existingEn) {
+  if (existingEn || !ARABIC_TEXT.test(String(description || ''))) return;
+  try {
+    const result = await translation.translate(description, { from: 'ar', to: 'en' });
+    if (!result || !result.text) return;
+    (await db.prepare('UPDATE work_orders SET description_en = ? WHERE id = ?').run(result.text, id));
+    invalidateData();
+  } catch {
+    // الترجمة اختيارية: الواجهة الإنجليزية تترجم عند العرض إن غاب الحقل.
+  }
+}
 
 const FIELD_LABELS = {
   wo_number: 'رقم أمر العمل',
@@ -412,6 +428,7 @@ module.exports = (route) => {
     });
 
     invalidateData();
+    fillEnglishDescription(id, description, util.optStr(body.descriptionEn, 5000));
     const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(id)));
     return { order: row, message: `تم إضافة أمر العمل رقم ${number} بنجاح.` };
   });
@@ -442,7 +459,15 @@ module.exports = (route) => {
     if (body.department !== undefined) set('department', util.requireStr(body.department, 'القسم', 200));
     if (body.location !== undefined) set('location', util.optStr(body.location, 300));
     if (body.office !== undefined) set('office', util.optStr(body.office, 300));
-    if (body.description !== undefined) set('description', util.requireStr(body.description, 'وصف المشكلة', 5000));
+    let translateAfter = null;
+    if (body.description !== undefined) {
+      const description = util.requireStr(body.description, 'وصف المشكلة', 5000);
+      set('description', description);
+      if (body.descriptionEn === undefined && description !== wo.description) {
+        set('description_en', null);
+        translateAfter = description;
+      }
+    }
     if (body.descriptionEn !== undefined) set('description_en', util.optStr(body.descriptionEn, 5000));
     if (body.priority !== undefined) set('priority', util.oneOf(body.priority, constants.PRIORITY_KEYS, 'الأولوية'));
     if (body.dueDate !== undefined) {
@@ -499,6 +524,8 @@ module.exports = (route) => {
       await audit(user, 'تعديل أمر عمل', 'work_order', wo.id, `${wo.wo_number}`);
       invalidateData();
     }
+
+    if (translateAfter !== null) fillEnglishDescription(wo.id, translateAfter, null);
 
     const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id)));
     return { order: row, message: 'تم حفظ التعديلات.' };

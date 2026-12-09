@@ -159,7 +159,7 @@ module.exports = (route) => {
       }
 
       const recentOrders = (await db.prepare(`
-        SELECT w.id, w.wo_number, w.site_id, w.department, w.description, w.status, w.priority,
+        SELECT w.id, w.wo_number, w.site_id, w.department, w.description, w.description_en, w.status, w.priority,
                w.created_at, w.due_date, w.contractor_id, c.name AS contractor_name
         FROM work_orders w LEFT JOIN contractors c ON c.id = w.contractor_id
         WHERE ${baseWhere}

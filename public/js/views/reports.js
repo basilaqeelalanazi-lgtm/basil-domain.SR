@@ -1,4 +1,5 @@
 import { api, qstring, download } from '../api.js';
+import { isEn } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, todayKey } from '../utils.js';
 import {
@@ -34,7 +35,7 @@ export async function render(el, ctx) {
         <td class="mono cell-main">#${esc(r.wo_number)}</td>
         <td class="cell-nowrap">${esc(siteShort(r.site_id))}</td>
         <td class="cell-nowrap">${esc(r.department || '—')}</td>
-        <td><div class="cell-desc">${esc(r.description || '')}</div></td>
+        <td><div class="cell-desc">${esc((isEn() && r.description_en) || r.description || '')}</div></td>
         <td class="cell-nowrap">${esc(r.contractor_name || '—')}</td>
         <td>${statusBadge(r.status)}</td>
         <td class="cell-nowrap fs-11">${r.created_at ? esc(fmtDate(r.created_at)) : '—'}</td>
@@ -134,7 +135,7 @@ export async function render(el, ctx) {
         <tbody>${rows.map((r) => `<tr>
           ${[
             `#${esc(r.wo_number)}`, esc(r.site_name || siteShort(r.site_id)), esc(r.department || '—'),
-            esc(r.description || ''), esc(r.contractor_name || '—'),
+            esc((isEn() && r.description_en) || r.description || ''), esc(r.contractor_name || '—'),
             esc((state.meta.statuses.find((x) => x.key === r.status) || {}).ar || r.status),
             r.created_at ? esc(fmtDate(r.created_at)) : '—',
             r.delivered_at ? esc(fmtDate(r.delivered_at)) : '—',
