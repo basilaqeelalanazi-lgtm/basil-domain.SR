@@ -94,7 +94,8 @@ module.exports = (route) => {
     };
 
     const contracts = ((await db.prepare(`
-      SELECT * FROM contracts WHERE contractor_id = ? ORDER BY end_date DESC, id DESC
+      SELECT c.*, (SELECT COUNT(*) FROM attachments a WHERE a.entity_type = 'contract' AND a.entity_id = c.id) AS attachments_count
+      FROM contracts c WHERE c.contractor_id = ? ORDER BY c.end_date DESC, c.id DESC
     `).all(contractor.id)).map((c) => ({
       ...c,
       days_left: c.end_date ? Math.round((Date.parse(c.end_date) - Date.parse(util.todayKey())) / 86400000) : null,

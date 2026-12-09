@@ -168,7 +168,8 @@ module.exports = (route) => {
       buf = fs.readFileSync(filePath);
     }
 
-    const inline = ctx.query.inline === '1' && row.mime.startsWith('image/');
+    const inline = ctx.query.inline === '1'
+      && (row.mime.startsWith('image/') || row.mime === 'application/pdf');
     const encoded = encodeURIComponent(row.original_name);
     ctx.res.writeHead(200, {
       'Content-Type': row.mime,
@@ -176,7 +177,9 @@ module.exports = (route) => {
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`,
       'Cache-Control': 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self'; sandbox",
+      'Content-Security-Policy': row.mime === 'application/pdf'
+        ? "default-src 'none'"
+        : "default-src 'none'; img-src 'self'; sandbox",
     });
     ctx.res.end(buf);
   });

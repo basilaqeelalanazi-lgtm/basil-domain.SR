@@ -1,4 +1,4 @@
-import { api, loadLookups, qstring } from '../api.js';
+import { api, loadLookups, qstring, uploadAttachments } from '../api.js';
 import { state, siteName, siteShort, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtTime, todayKey, debounce, initials } from '../utils.js';
 import {
@@ -78,8 +78,11 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
             ${(state.meta.visitStatuses || []).map((s) => `<option value="${s.key}" ${s.key === (visit?.status || 'pending') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
           </select>
         </div>
+        <div class="field span-2"><label>تقرير الزيارة (PDF أو صور)</label>
+          <input type="file" name="reportFiles" multiple accept=".pdf,application/pdf,image/*">
+          <div class="hint">يُرفع بعد حفظ الزيارة ويظهر في تبويب «تقرير الزيارة والمرفقات» داخل تفاصيل الزيارة — منفصل عن مرفقات العقود وأوامر العمل.</div>
+        </div>
       </div>
-      <div class="alert alert-info mt-3">${icon('paperclip')} يمكنك رفع صور وتقرير الزيارة بعد الحفظ من شاشة تفاصيل الزيارة.</div>
     </form>`,
     footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
       <button type="submit" form="v-form" class="btn btn-primary" id="v-submit">${icon('check')} ${visit ? 'حفظ التعديلات' : (isSchedule ? 'حفظ الموعد' : 'تسجيل الزيارة')}</button>`,
@@ -150,9 +153,17 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
     };
     setLoading(btn, true);
     try {
+      const files = fd.getAll('reportFiles').filter((f) => f && f.size);
       const res = visit
         ? await api.patch(`/api/visits/${visit.id}`, body)
         : await api.post('/api/visits', body);
+      if (files.length && res.visit?.id) {
+        try {
+          await uploadAttachments('visit', res.visit.id, files);
+        } catch (upErr) {
+          errorToast(new Error(`تم حفظ الزيارة، لكن تعذر رفع تقرير الزيارة: ${upErr.message}`));
+        }
+      }
       toast(res.message || 'تم حفظ الزيارة.', 'success');
       m.close();
       if (opts.onSaved) await opts.onSaved(res);
@@ -431,7 +442,7 @@ export async function render(el, ctx) {
             <div class="info-item span-2"><div class="k">ملاحظات وتوصيات</div><div class="v light">${esc(v.notes || '—')}</div></div>
             <div class="info-item"><div class="k">سُجلت بواسطة</div><div class="v" style="font-weight:500">${esc(v.created_by || '—')}</div></div>
             <div class="info-item"><div class="k">آخر تحديث</div><div class="v" style="font-weight:500">${esc(v.updated_by || '—')} · ${esc(fmtDateTime(v.updated_at))}</div></div>
-            <div class="info-item span-2"><div class="k">المرفقات والصور</div><div id="vd-att"></div></div>
+            <div class="info-item span-2"><div class="k">تقرير الزيارة والمرفقات</div><div id="vd-att"></div></div>
           </div>`;
 
         m.body.querySelectorAll('[data-nav]').forEach((a) => a.addEventListener('click', () => m.close()));

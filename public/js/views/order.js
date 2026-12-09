@@ -341,6 +341,7 @@ export async function renderDetail(el, ctx) {
             ${perms.canStatus ? `<button type="button" class="btn" id="btn-status">${icon('refresh')} تغيير الحالة</button>` : ''}
             ${perms.canDeliver && o.status !== 'closed' ? `<button type="button" class="btn" id="btn-deliver">${icon('send')} تسليم</button>` : ''}
             ${perms.canEditWo ? `<a class="btn" href="#/work-orders/${o.id}/edit">${icon('edit')} تعديل</a>` : ''}
+            ${perms.canCreateWo || perms.canEditWo ? `<button type="button" class="btn" id="btn-attach">${icon('paperclip')} تقرير الإنجاز</button>` : ''}
             <button type="button" class="btn" id="btn-print">${icon('printer')} طباعة</button>
             ${perms.canArchiveWo ? `<button type="button" class="btn" id="btn-archive">${icon('archive')} ${o.archived ? 'استعادة' : 'أرشفة'}</button>` : ''}
             ${perms.canDeleteWo ? `<button type="button" class="btn btn-danger" id="btn-delete">${icon('trash')} حذف</button>` : ''}
@@ -372,7 +373,7 @@ export async function renderDetail(el, ctx) {
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات <span class="n">${fmtNum(data.attachments.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
             <div class="tab-panel ${activeTab === 'notes' ? '' : 'hidden'}" data-panel="notes">${notesHtml()}</div>
@@ -432,6 +433,18 @@ export async function renderDetail(el, ctx) {
       entityId: data.order.id,
       items: data.attachments,
       reload: load,
+    });
+
+    const attachBtn = el.querySelector('#btn-attach');
+    if (attachBtn) attachBtn.addEventListener('click', () => {
+      const tab = el.querySelector('#detail-tabs [data-tab="files"]');
+      if (tab) tab.click();
+      const drop = el.querySelector('#att-holder [data-drop]');
+      if (drop) {
+        drop.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        drop.classList.add('drag');
+        setTimeout(() => drop.classList.remove('drag'), 1500);
+      }
     });
 
     const noteAdd = el.querySelector('#note-add');

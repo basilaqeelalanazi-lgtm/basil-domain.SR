@@ -227,6 +227,7 @@ export function attachmentList(items, entityType) {
   const canDeleteAny = canUploadFor(entityType);
   return `<div class="file-list">${items.map((a) => {
     const isImg = (a.mime || '').startsWith('image/');
+    const isPdf = a.mime === 'application/pdf';
     const mayDelete = can('canDeleteWo') && state.user?.role === 'admin' || (canDeleteAny && a.uploaded_by === state.user?.username);
     return `<div class="file-row">
       <div class="file-icon">${icon(fileIcon(a))}</div>
@@ -236,6 +237,7 @@ export function attachmentList(items, entityType) {
       </div>
       <div class="f-actions">
         ${isImg ? `<a class="row-icon-btn" href="/api/attachments/${a.id}?inline=1" data-view-img="${a.id}" target="_blank" rel="noopener" title="عرض الصورة">${icon('eye')}</a>` : ''}
+        ${isPdf ? `<a class="row-icon-btn" href="/api/attachments/${a.id}?inline=1" target="_blank" rel="noopener" title="قراءة الملف">${icon('eye')}</a>` : ''}
         <a class="row-icon-btn" href="/api/attachments/${a.id}" title="تنزيل الملف">${icon('download')}</a>
         ${mayDelete ? `<button type="button" class="row-icon-btn danger" data-del-att="${a.id}" data-name="${esc(a.original_name)}" title="حذف">${icon('trash')}</button>` : ''}
       </div>

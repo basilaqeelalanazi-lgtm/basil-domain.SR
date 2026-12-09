@@ -1,4 +1,4 @@
-import { api, loadLookups, qstring } from '../api.js';
+import { api, loadLookups, qstring, uploadAttachments } from '../api.js';
 import { state } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtMoney, debounce } from '../utils.js';
 import {
@@ -13,7 +13,7 @@ const TABS = [
   { key: 'archived', label: 'مؤرشفة' },
 ];
 
-export async function openContractForm(contract, onDone) {
+export async function openContractForm(contract, onDone, opts = {}) {
   const lookups = await loadLookups(true).catch(() => ({ contractors: [] }));
   const isEdit = !!contract;
   if (!(lookups.contractors || []).length) {
@@ -21,16 +21,17 @@ export async function openContractForm(contract, onDone) {
     return;
   }
 
+  const presetContractor = contract?.contractor_id || opts.contractorId || '';
   const m = modal({
     title: isEdit ? 'تعديل العقد' : 'إضافة عقد جديد',
-    sub: 'اربط العقد بمقاول الباطن وأرفق نسخته بعد الحفظ من صفحة العقد.',
+    sub: 'اربط العقد بمقاول الباطن وأرفق نسخته (PDF) — تُحفظ النسخة في «المستندات» داخل صفحة العقد.',
     size: 'wide',
     body: `<form id="k-form"><div id="k-form-error" class="alert alert-error hidden mb-3"></div>
       <div class="form-grid">
         <div class="field"><label>المقاول <span class="req">*</span></label>
           <select name="contractorId" required>
             <option value="">اختر المقاول…</option>
-            ${(lookups.contractors || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(contract?.contractor_id) ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
+            ${(lookups.contractors || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(presetContractor) ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
           </select>
         </div>
         <div class="field"><label>رقم العقد <span class="req">*</span></label>
@@ -59,6 +60,10 @@ export async function openContractForm(contract, onDone) {
         <div class="field span-2"><label>ملاحظات</label>
           <textarea name="notes" rows="2" maxlength="5000">${esc(contract?.notes || '')}</textarea>
         </div>
+        <div class="field span-2"><label>نسخة العقد (PDF أو صور)</label>
+          <input type="file" name="contractFiles" multiple accept=".pdf,application/pdf,image/*">
+          <div class="hint">تُرفع بعد الحفظ وتظهر في تبويب «المستندات» داخل صفحة العقد للقراءة أو التنزيل.</div>
+        </div>
       </div></form>`,
     footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
       <button type="submit" form="k-form" class="btn btn-primary" id="k-submit">${icon('check')} ${isEdit ? 'حفظ التعديلات' : 'إضافة العقد'}</button>`,
@@ -85,9 +90,17 @@ export async function openContractForm(contract, onDone) {
     };
     setLoading(btn, true);
     try {
+      const files = fd.getAll('contractFiles').filter((f) => f && f.size);
       const res = isEdit
         ? await api.patch(`/api/contracts/${contract.id}`, body)
         : await api.post('/api/contracts', body);
+      if (files.length && res.contract?.id) {
+        try {
+          await uploadAttachments('contract', res.contract.id, files);
+        } catch (upErr) {
+          errorToast(new Error(`تم حفظ العقد، لكن تعذر رفع نسخة العقد: ${upErr.message}`));
+        }
+      }
       toast(res.message || 'تم الحفظ.', 'success');
       m.close();
       if (onDone) await onDone(res.contract);

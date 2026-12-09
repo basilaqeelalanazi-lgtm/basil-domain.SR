@@ -330,6 +330,20 @@ test('serves and deletes a legacy database-backed attachment', async () => {
     const visitDetail = await req(`/api/visits/${visitId}`);
     assert.equal(visitDetail.data.attachments.length, 1);
 
+    const pdfInfo = legacyDb.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('visit', ?, 'report.pdf', 'report.pdf', 'application/pdf', 4, 'admin', ?, ?)
+    `).run(visitId, Date.now(), Buffer.from('%PDF'));
+    const pdfId = Number(pdfInfo.lastInsertRowid);
+
+    const inlinePdf = await req(`/api/attachments/${pdfId}?inline=1`, { raw: true });
+    assert.equal(inlinePdf.status, 200);
+    assert.match(inlinePdf.headers.get('content-disposition'), /inline/);
+    assert.equal(inlinePdf.headers.get('content-type'), 'application/pdf');
+
+    const asDownload = await req(`/api/attachments/${pdfId}`, { raw: true });
+    assert.match(asDownload.headers.get('content-disposition'), /attachment/);
+
     const del = await req(`/api/attachments/${attId}`, { method: 'DELETE' });
     assert.equal(del.status, 200);
 

@@ -5,6 +5,7 @@ import {
   viewHeader, contractorStatusBadge, emptyState, skeletonRows, pagerHtml, bindPager,
   modal, confirmDialog, toast, errorToast, setLoading,
 } from '../ui.js';
+import { openContractForm } from './contracts.js';
 
 const STATUS_TABS = [
   { key: 'all', label: 'الكل' },
@@ -71,6 +72,9 @@ export async function openContractorForm(contractor, onDone) {
       toast(res.message || 'تم الحفظ.', 'success');
       m.close();
       if (onDone) await onDone(res.contractor);
+      if (!isEdit && res.contractor?.id && state.perms.canManageContracts) {
+        openContractForm(null, onDone ? async () => { await onDone(res.contractor); } : null, { contractorId: res.contractor.id });
+      }
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove('hidden');

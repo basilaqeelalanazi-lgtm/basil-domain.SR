@@ -1,11 +1,12 @@
 import { api } from '../api.js';
 import { state, siteShort, metaLabel } from '../state.js';
-import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, initials } from '../utils.js';
+import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, todayKey, initials } from '../utils.js';
 import {
   contractorStatusBadge, contractStatusBadge, expiryBadge, statusBadge, visitStatusBadge,
   emptyState, toast, errorToast, attachmentsSection,
 } from '../ui.js';
 import { openContractorForm } from './contractors.js';
+import { openContractForm } from './contracts.js';
 
 export async function render(el, ctx) {
   const id = Number(ctx.params.id);
@@ -82,7 +83,10 @@ export async function render(el, ctx) {
         <td class="num">${fmtNum(c.orders_count ?? '—')}</td>
         <td>${contractStatusBadge(c.status)}</td>
         <td>${expiryBadge(c)}</td>
-        <td class="cell-actions"><span class="row-icon-btn">${icon('chevron-left')}</span></td>
+        <td class="cell-actions">
+          ${c.attachments_count ? `<a class="row-icon-btn" href="#/contracts/${c.id}?tab=files" title="قراءة مستندات العقد" data-stop>${icon('eye')}</a>` : ''}
+          <span class="row-icon-btn">${icon('chevron-left')}</span>
+        </td>
       </tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -118,6 +122,8 @@ export async function render(el, ctx) {
     const c = data.contractor;
     const s = data.stats;
     const canManage = state.perms.canManageContractors;
+    const canManageContracts = state.perms.canManageContracts;
+    const activeContract = data.contracts.find((k) => k.status === 'active' && (!k.end_date || k.end_date >= todayKey()));
 
     el.innerHTML = `
       <div class="flex-center gap-2 mb-3" style="flex-wrap:wrap">
@@ -136,12 +142,20 @@ export async function render(el, ctx) {
                 ${c.email ? `<span class="meta-inline">${icon('mail')} ${esc(c.email)}</span>` : ''}
                 <span class="meta-inline">${icon('calendar')} أُضيف ${esc(fmtDateTime(c.created_at))}</span>
               </div>
+              ${activeContract ? `<div class="flex-center gap-2 mt-2" style="flex-wrap:wrap;font-size:11.5px">
+                ${icon('contracts', 'icon-sm')} <span class="text-muted">العقد الساري:</span>
+                <a class="mono" href="#/contracts/${activeContract.id}" style="font-weight:700">${esc(activeContract.number)}</a>
+                ${contractStatusBadge(activeContract.status)}
+                ${activeContract.end_date ? `<span class="text-muted">حتى ${esc(fmtDayKey(activeContract.end_date))}</span>` : ''}
+                <a class="btn btn-sm" href="#/contracts/${activeContract.id}?tab=files">${icon('eye', 'icon-sm')} قراءة العقد</a>
+              </div>` : `<div class="flex-center gap-2 mt-2 fs-11 text-muted">${icon('contracts', 'icon-sm')} لا يوجد عقد ساري لهذا المقاول بعد.</div>`}
             </div>
           </div>
           <div class="detail-actions">
             <a class="btn" href="#/visits/schedule?contractorId=${c.id}">${icon('calendar')} جدولة زيارة</a>
             <a class="btn" href="#/visits?contractorId=${c.id}">${icon('visits')} الزيارات</a>
             <a class="btn" href="#/contracts?contractorId=${c.id}">${icon('contracts')} العقود</a>
+            ${canManageContracts ? `<button type="button" class="btn" id="cp-new-contract">${icon('plus')} عقد جديد</button>` : ''}
             ${canManage ? `<button type="button" class="btn" id="cp-edit">${icon('edit')} تعديل الملف</button>` : ''}
           </div>
         </div>
@@ -220,7 +234,10 @@ export async function render(el, ctx) {
       el.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== activeTab));
     }));
 
-    el.querySelectorAll('[data-contract]').forEach((tr) => tr.addEventListener('click', () => { location.hash = `#/contracts/${tr.dataset.contract}`; }));
+    el.querySelectorAll('[data-contract]').forEach((tr) => tr.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      location.hash = `#/contracts/${tr.dataset.contract}`;
+    }));
     el.querySelectorAll('[data-order]').forEach((tr) => tr.addEventListener('click', (e) => {
       if (e.target.closest('a')) return;
       location.hash = `#/work-orders/${tr.dataset.order}`;
@@ -242,6 +259,12 @@ export async function render(el, ctx) {
       toast('تم تحديث ملف المقاول.', 'success');
       await load();
     }));
+
+    const newContractBtn = el.querySelector('#cp-new-contract');
+    if (newContractBtn) newContractBtn.addEventListener('click', () => openContractForm(null, async () => {
+      toast('تمت إضافة العقد.', 'success');
+      await load();
+    }, { contractorId: c.id }));
   }
 
   await load();

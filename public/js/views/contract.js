@@ -10,7 +10,8 @@ import { openContractForm } from './contracts.js';
 export async function render(el, ctx) {
   const id = Number(ctx.params.id);
   let data = null;
-  let activeTab = 'orders';
+  let activeTab = ctx.query.tab === 'files' ? 'files' : 'orders';
+  let tabScrolled = false;
 
   async function load() {
     data = await api.get(`/api/contracts/${id}`);
@@ -96,7 +97,7 @@ export async function render(el, ctx) {
             <div class="tabs">
               <button type="button" class="tab ${activeTab === 'orders' ? 'active' : ''}" data-tab="orders">${icon('orders')} أوامر العمل <span class="n">${fmtNum(data.workOrders.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المستندات <span class="n">${fmtNum(data.attachments.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} نسخة العقد والمستندات <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'orders' ? '' : 'hidden'}" data-panel="orders" style="padding:0">${ordersHtml()}</div>
             <div class="tab-panel ${activeTab === 'visits' ? '' : 'hidden'}" data-panel="visits" style="padding:0">${visitsHtml()}</div>
@@ -165,6 +166,11 @@ export async function render(el, ctx) {
         location.hash = '#/contracts';
       } catch (err) { errorToast(err); }
     });
+
+    if (activeTab === 'files' && !tabScrolled) {
+      tabScrolled = true;
+      el.querySelector('.tabs')?.scrollIntoView({ block: 'center' });
+    }
   }
 
   await load();
