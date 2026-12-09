@@ -231,16 +231,64 @@ export function attachmentList(items, entityType) {
     return `<div class="file-row">
       <div class="file-icon">${icon(fileIcon(a))}</div>
       <div style="min-width:0;flex:1">
-        <div class="f-name">${esc(a.original_name)}</div>
+        <div class="f-name${isImg ? ' is-viewable' : ''}"${isImg ? ` data-view-img="${a.id}" role="button" tabindex="0"` : ''}>${esc(a.original_name)}</div>
         <div class="f-meta">${esc(fmtBytes(a.size))} · ${esc(a.uploaded_by || '')} · ${esc(fmtDateTime(a.created_at))}</div>
       </div>
       <div class="f-actions">
-        ${isImg ? `<a class="row-icon-btn" href="/api/attachments/${a.id}?inline=1" target="_blank" rel="noopener" title="عرض الصورة">${icon('eye')}</a>` : ''}
+        ${isImg ? `<a class="row-icon-btn" href="/api/attachments/${a.id}?inline=1" data-view-img="${a.id}" target="_blank" rel="noopener" title="عرض الصورة">${icon('eye')}</a>` : ''}
         <a class="row-icon-btn" href="/api/attachments/${a.id}" title="تنزيل الملف">${icon('download')}</a>
         ${mayDelete ? `<button type="button" class="row-icon-btn danger" data-del-att="${a.id}" data-name="${esc(a.original_name)}" title="حذف">${icon('trash')}</button>` : ''}
       </div>
     </div>`;
   }).join('')}</div>`;
+}
+
+/**
+ * عارض صورة بسيط: يعرض الصورة المحددة فقط، مع تنزيل ورجوع.
+ * لا يوجد تنقل بين الصور الأخرى.
+ */
+export function openImageViewer(a) {
+  const existing = document.querySelector('.image-viewer-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.className = 'image-viewer-overlay';
+  overlay.innerHTML = `
+    <div class="image-viewer" role="dialog" aria-modal="true" aria-label="${esc(a.original_name)}">
+      <div class="image-viewer-bar">
+        <div class="name">${esc(a.original_name)}</div>
+        <a class="btn btn-sm" href="/api/attachments/${a.id}">${icon('download')} تنزيل</a>
+        <button type="button" class="btn btn-sm btn-ghost" data-viewer-close>${icon('x')} رجوع</button>
+      </div>
+      <div class="image-viewer-stage">
+        <div class="image-viewer-hint">جارٍ تحميل الصورة…</div>
+        <img src="/api/attachments/${a.id}?inline=1" alt="${esc(a.original_name)}" hidden>
+      </div>
+    </div>`;
+
+  const stage = overlay.querySelector('.image-viewer-stage');
+  const img = overlay.querySelector('img');
+  const hint = overlay.querySelector('.image-viewer-hint');
+  img.addEventListener('load', () => { img.hidden = false; hint.remove(); });
+  img.addEventListener('error', () => {
+    hint.textContent = 'تعذر عرض الصورة. جرّب تنزيلها.';
+    hint.classList.add('is-error');
+  });
+
+  function close() {
+    window.removeEventListener('keydown', onKey, true);
+    overlay.remove();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  }
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay || e.target.closest('[data-viewer-close]')) close();
+  });
+  window.addEventListener('keydown', onKey, true);
+  (document.getElementById('modal-root') || document.body).appendChild(overlay);
+  overlay.querySelector('[data-viewer-close]').focus();
 }
 
 /**
@@ -263,6 +311,19 @@ export function attachmentsSection(container, opts) {
       </div>` : ''}
     ${attachmentList(items, entityType)}
     ${canUpload ? '<input type="file" multiple hidden data-att-input>' : ''}`;
+
+  const byId = new Map(items.map((a) => [String(a.id), a]));
+  container.querySelectorAll('[data-view-img]').forEach((node) => {
+    const open = (e) => {
+      e.preventDefault();
+      const att = byId.get(node.dataset.viewImg);
+      if (att) openImageViewer(att);
+    };
+    node.addEventListener('click', open);
+    if (node.getAttribute('role') === 'button') {
+      node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
+    }
+  });
 
   if (!canUpload) return;
 

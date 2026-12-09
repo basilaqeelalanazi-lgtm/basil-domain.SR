@@ -8,3 +8,7 @@ test/.tmp/
 *.log
 
 .env
+service-account*.json
+google-service-account*.json
+gdrive*.json
+credentials*.json
