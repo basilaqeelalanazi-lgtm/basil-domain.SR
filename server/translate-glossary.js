@@ -177,6 +177,7 @@ add('التعقيم من الخارج', 'External Sterilization');
   ['مستودعات النظافة - رجاء الحسن', 'Housekeeping Warehouses - Raja Al-Hassan'],
   ['مدخل الموافق من جهة التغذية', 'Parking Entrance from the Nutrition Side'],
   ['مكتب مدير المستشفى', "Hospital Director's Office"],
+  ['السطح (الخارجي)', 'Roof (Exterior)'],
 ].forEach(([ar, en]) => add(ar, en));
 
 // مكاتب شائعة ترجمتها خدمة الترجمة ترجمة ركيكة أو خاطئة
