@@ -9,7 +9,7 @@ import {
 const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
   user: 'مستخدم', report: 'تقرير', attachment: 'مرفق', settings: 'إعدادات',
-  activity: 'سجل النشاط',
+  activity: 'سجل النشاط', visit_plan: 'زيارة دورية',
 };
 
 export async function render(el, ctx) {

@@ -218,6 +218,53 @@ test('creates a linked visit and serves its detail', async () => {
   globalThis.__testIds.visitId = visitId;
 });
 
+test('manages recurring contractor visit plans', async () => {
+  const { contractorId } = globalThis.__testIds;
+
+  const created = await req('/api/visits/plans', {
+    method: 'POST',
+    body: { contractorId, intervalMonths: 3, startDate: '2026-01-01', visitTime: '09:00', title: 'صيانة دورية' },
+  });
+  assert.equal(created.status, 200);
+  const planId = created.data.id;
+
+  const list = await req('/api/visits/plans?months=12');
+  assert.equal(list.status, 200);
+  const plan = list.data.plans.find((p) => p.id === planId);
+  assert.ok(plan, 'plan should be listed');
+  assert.equal(plan.contractor_name, 'مقاول اختبار');
+  assert.equal(plan.interval_months, 3);
+  assert.equal(plan.active, 1);
+  assert.match(plan.next, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(plan.next >= list.data.today);
+  assert.ok(plan.occurrences.length >= 1);
+  assert.ok(plan.occurrences.every((d) => d >= list.data.today && d <= list.data.end));
+  for (let i = 1; i < plan.occurrences.length; i++) {
+    const prev = Date.parse(plan.occurrences[i - 1] + 'T00:00:00Z');
+    const cur = Date.parse(plan.occurrences[i] + 'T00:00:00Z');
+    const months = Math.round((cur - prev) / (30.44 * 86400000));
+    assert.ok(months >= 2 && months <= 4, `expected ~3-month spacing, got ${months}`);
+  }
+
+  const bad = await req('/api/visits/plans', {
+    method: 'POST',
+    body: { contractorId, intervalMonths: 0, startDate: '2026-01-01' },
+  });
+  assert.equal(bad.status, 400);
+
+  const patched = await req(`/api/visits/plans/${planId}`, { method: 'PATCH', body: { intervalMonths: 2, active: false } });
+  assert.equal(patched.status, 200);
+  const after = await req('/api/visits/plans');
+  const edited = after.data.plans.find((p) => p.id === planId);
+  assert.equal(edited.interval_months, 2);
+  assert.equal(edited.active, 0);
+
+  const del = await req(`/api/visits/plans/${planId}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+  const gone = await req('/api/visits/plans');
+  assert.ok(!gone.data.plans.some((p) => p.id === planId));
+});
+
 test('rejects attachment upload when Google Drive is not configured', async () => {
   const { visitId } = globalThis.__testIds;
   const fd = new FormData();

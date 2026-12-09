@@ -5,6 +5,7 @@ import {
 } from '../utils.js';
 import {
   viewHeader, emptyState, visitStatusBadge, confirmDialog, toast, errorToast, skeletonRows,
+  modal, setLoading,
 } from '../ui.js';
 import { openVisitForm } from './visits.js';
 
@@ -14,6 +15,8 @@ const PERIODS = [
   { key: 'week', label: 'خلال 7 أيام' },
   { key: 'month', label: 'هذا الشهر' },
 ];
+
+const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
 function allowedSites() {
   return state.user.role === 'admin'
@@ -38,6 +41,31 @@ function dayLabel(key) {
   if (key === today) return 'اليوم';
   if (key === addDaysKey(today, 1)) return 'غداً';
   return fmtWeekday(key);
+}
+
+function monthColumns(count) {
+  const [y, m] = todayKey().split('-').map(Number);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const total = y * 12 + (m - 1) + i;
+    out.push({
+      key: `${Math.floor(total / 12)}-${String(total % 12 + 1).padStart(2, '0')}`,
+      label: MONTH_NAMES[total % 12],
+      year: Math.floor(total / 12),
+    });
+  }
+  return out;
+}
+
+function intervalLabel(n) {
+  const v = Number(n) || 1;
+  if (v === 1) return 'كل شهر';
+  if (v === 2) return 'كل شهرين';
+  if (v === 3) return 'كل 3 أشهر';
+  if (v === 4) return 'كل 4 أشهر';
+  if (v === 6) return 'كل 6 أشهر';
+  if (v === 12) return 'كل سنة';
+  return `كل ${fmtNum(v)} أشهر`;
 }
 
 export async function render(el, ctx) {
@@ -80,11 +108,23 @@ export async function render(el, ctx) {
           <tbody>${skeletonRows(6, 7)}</tbody>
         </table>
       </div>
+    </section>
+    <section class="panel mt-3" id="plans-panel" style="overflow:hidden">
+      <div class="panel-head">
+        <div><h3>الزيارات الدورية</h3>
+          <div class="sub">مواعيد متكررة لكل مقاول (كل شهر، شهرين، 3 أشهر…) مع الموعد القادم ووقته.</div></div>
+        ${canCreate ? `<button type="button" class="btn btn-sm btn-primary" id="plan-new">${icon('plus')} زيارة دورية</button>` : ''}
+      </div>
+      <div class="table-wrap" id="plans-wrap">
+        <table class="data plan-grid"><tbody><tr><td class="text-muted" style="padding:16px">جارٍ التحميل…</td></tr></tbody></table>
+      </div>
     </section>`;
 
   const periodsEl = el.querySelector('#sched-periods');
   const kpisEl = el.querySelector('#sched-kpis');
   const tableEl = el.querySelector('#sched-table');
+  const plansWrap = el.querySelector('#plans-wrap');
+  let plans = null;
 
   function renderPeriods() {
     periodsEl.innerHTML = PERIODS.map((p) =>
@@ -224,6 +264,160 @@ export async function render(el, ctx) {
     bindRows();
   }
 
+  function renderPlans() {
+    if (!plans) return;
+    const visible = (plans.plans || []).filter((p) => !F.contractorId || String(p.contractor_id) === String(F.contractorId));
+    const cols = monthColumns(plans.months || 12);
+    const today = plans.today || todayKey();
+    const span = cols.length + 1 + (canEdit ? 1 : 0);
+    const head = `<thead><tr><th class="plan-name-col">المقاول</th>${cols.map((c) => `<th class="plan-month" title="${esc(c.label)} ${c.year}">${esc(c.label)}<div class="plan-year">${c.year}</div></th>`).join('')}${canEdit ? '<th></th>' : ''}</tr></thead>`;
+
+    if (!visible.length) {
+      plansWrap.innerHTML = `<table class="data plan-grid">${head}<tbody><tr><td colspan="${span}">${emptyState({
+        iconName: 'calendar',
+        title: plans.plans && plans.plans.length ? 'لا توجد مواعيد لهذا المقاول' : 'لا توجد زيارات دورية بعد',
+        sub: 'أضف جدول زيارة متكرر (مثلاً كل 3 أشهر) وسيظهر هنا كجدول مواعيد.',
+        action: canCreate ? '<button class="btn btn-primary" id="plan-empty-add">إضافة زيارة دورية</button>' : '',
+      })}</td></tr></tbody></table>`;
+      const add = plansWrap.querySelector('#plan-empty-add');
+      if (add) add.addEventListener('click', () => openPlanForm(null));
+      return;
+    }
+
+    const rows = visible.map((p) => {
+      const due = !!p.next && p.days_left !== null && p.days_left <= 7;
+      let nextLine = 'بدون موعد قادم';
+      if (p.next) {
+        const time = p.visit_time ? ` · ${fmtTime(p.visit_time)}` : '';
+        const left = p.days_left === 0 ? ' · اليوم' : (p.days_left !== null ? ` · خلال ${fmtNum(p.days_left)} يوم` : '');
+        nextLine = `القادمة: ${fmtDayKey(p.next)}${time}${left}`;
+      }
+      const cells = cols.map((c) => {
+        const dates = (p.occurrences || []).filter((d) => d.slice(0, 7) === c.key);
+        return `<td class="plan-month">${dates.map((d) => {
+          const isNext = p.next === d;
+          const past = d < today;
+          return `<span class="plan-chip${isNext && due ? ' due' : ''}${past ? ' past' : ''}" title="${esc(fmtDayKey(d))}${p.visit_time ? ` · ${esc(fmtTime(p.visit_time))}` : ''}">${Number(d.slice(8, 10))}${p.visit_time ? ` · ${esc(fmtTime(p.visit_time))}` : ''}</span>`;
+        }).join('') || '<span class="text-muted fs-11">—</span>'}</td>`;
+      }).join('');
+
+      return `<tr class="${p.active ? '' : 'plan-off'}">
+        <td class="plan-name-col">
+          <div class="cell-main">${esc(p.contractor_name)}</div>
+          <div class="cell-sub">${esc(p.contractor_company || '')}${p.title ? ` · ${esc(p.title)}` : ''}</div>
+          <div class="plan-next">${esc(intervalLabel(p.interval_months))} — ${esc(nextLine)}${p.active ? '' : ' · موقوف'}</div>
+        </td>
+        ${cells}
+        ${canEdit ? `<td class="cell-actions">
+          <button type="button" class="row-icon-btn" data-plan-edit="${p.id}" title="تعديل">${icon('edit')}</button>
+          <button type="button" class="row-icon-btn danger" data-plan-del="${p.id}" title="حذف">${icon('trash')}</button>
+        </td>` : ''}
+      </tr>`;
+    }).join('');
+
+    plansWrap.innerHTML = `<table class="data plan-grid">${head}<tbody>${rows}</tbody></table>`;
+
+    plansWrap.querySelectorAll('[data-plan-edit]').forEach((b) => b.addEventListener('click', () => {
+      const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planEdit);
+      if (p) openPlanForm(p);
+    }));
+    plansWrap.querySelectorAll('[data-plan-del]').forEach((b) => b.addEventListener('click', async () => {
+      const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planDel);
+      if (!p) return;
+      const ok = await confirmDialog({
+        title: 'حذف الزيارة الدورية',
+        message: `سيتم حذف جدول «${p.contractor_name}» نهائياً.`,
+        confirmText: 'حذف',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api.del(`/api/visits/plans/${p.id}`);
+        toast('تم حذف الزيارة الدورية.', 'success');
+        await loadPlans();
+      } catch (err) { errorToast(err); }
+    }));
+  }
+
+  async function loadPlans() {
+    try {
+      plans = await api.get('/api/visits/plans?months=12');
+      renderPlans();
+    } catch (err) {
+      errorToast(err);
+      if (err?.status !== 401) plansWrap.innerHTML = emptyState({ iconName: 'alert', title: 'تعذر تحميل الزيارات الدورية', sub: err.message });
+    }
+  }
+
+  function openPlanForm(plan) {
+    if ((plan && !canEdit) || (!plan && !canCreate)) { toast('ليست لديك صلاحية.', 'error'); return; }
+    const isEdit = !!plan;
+    const contractors = lookups.contractors || [];
+    if (!contractors.length) { toast('أضف مقاولاً واحداً على الأقل أولاً.', 'error'); return; }
+    const INTERVALS = [1, 2, 3, 4, 6, 12];
+
+    const m = modal({
+      title: isEdit ? 'تعديل زيارة دورية' : 'زيارة دورية جديدة',
+      sub: 'حدد المقاول والتكرار وتاريخ الانطلاق؛ سيُبنى الجدول تلقائياً.',
+      body: `<form id="plan-form"><div id="plan-err" class="alert alert-error hidden mb-3"></div>
+        <div class="form-grid">
+          <div class="field"><label>المقاول <span class="req">*</span></label>
+            <select name="contractorId" required>
+              <option value="">اختر المقاول…</option>
+              ${contractors.map((c) => `<option value="${c.id}" ${String(c.id) === String(plan?.contractor_id) ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
+            </select></div>
+          <div class="field"><label>التكرار <span class="req">*</span></label>
+            <select name="intervalMonths">
+              ${INTERVALS.map((n) => `<option value="${n}" ${Number(plan?.interval_months || 3) === n ? 'selected' : ''}>${intervalLabel(n)}</option>`).join('')}
+            </select></div>
+          <div class="field"><label>تبدأ من <span class="req">*</span></label>
+            <input type="date" name="startDate" required value="${esc(plan?.start_date || todayKey())}"></div>
+          <div class="field"><label>الوقت</label>
+            <input type="time" name="visitTime" value="${esc(plan?.visit_time || '')}"></div>
+          <div class="field span-2"><label>نوع الزيارة</label>
+            <input type="text" name="title" maxlength="200" value="${esc(plan?.title || '')}" placeholder="مثال: صيانة دورية لأنظمة التكييف"></div>
+          <div class="field span-2"><label>ملاحظات</label>
+            <textarea name="notes" rows="2" maxlength="2000">${esc(plan?.notes || '')}</textarea></div>
+          ${isEdit ? `<div class="field"><label>الحالة</label>
+            <select name="active"><option value="1" ${plan.active ? 'selected' : ''}>نشط</option><option value="0" ${!plan.active ? 'selected' : ''}>موقوف</option></select></div>` : ''}
+        </div></form>`,
+      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+        <button type="submit" form="plan-form" class="btn btn-primary" id="plan-submit">${icon('check')} ${isEdit ? 'حفظ' : 'إضافة'}</button>`,
+    });
+    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+
+    const form = m.body.querySelector('#plan-form');
+    const errBox = m.body.querySelector('#plan-err');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errBox.classList.add('hidden');
+      const btn = m.foot.querySelector('#plan-submit');
+      const fd = new FormData(form);
+      const body = {
+        contractorId: Number(fd.get('contractorId')) || null,
+        intervalMonths: Number(fd.get('intervalMonths')) || 3,
+        startDate: fd.get('startDate') || '',
+        visitTime: fd.get('visitTime') || '',
+        title: fd.get('title') || '',
+        notes: fd.get('notes') || '',
+      };
+      if (isEdit) body.active = fd.get('active') !== '0';
+      setLoading(btn, true);
+      try {
+        const res = isEdit
+          ? await api.patch(`/api/visits/plans/${plan.id}`, body)
+          : await api.post('/api/visits/plans', body);
+        toast(res.message || 'تم الحفظ.', 'success');
+        m.close();
+        await loadPlans();
+      } catch (err) {
+        setLoading(btn, false);
+        errBox.textContent = err.message || 'تعذر الحفظ.';
+        errBox.classList.remove('hidden');
+      }
+    });
+  }
+
   async function load() {
     try {
       const { from, to } = periodRange(F.period);
@@ -244,12 +438,18 @@ export async function render(el, ctx) {
     }
   }
 
-  el.querySelector('#sched-contractor').addEventListener('change', (e) => { F.contractorId = e.target.value; load(); });
+  el.querySelector('#sched-contractor').addEventListener('change', (e) => {
+    F.contractorId = e.target.value;
+    load();
+    renderPlans();
+  });
   el.querySelector('#sched-site').addEventListener('change', (e) => { F.site = e.target.value; load(); });
   const newBtn = el.querySelector('#sched-new');
   if (newBtn) newBtn.addEventListener('click', () => openVisitForm(null, {
     scheduled: true, visitDate: todayKey(), contractorId: F.contractorId,
   }, { lookups, sites, onSaved: load }));
+  const planNew = el.querySelector('#plan-new');
+  if (planNew) planNew.addEventListener('click', () => openPlanForm(null));
 
-  await load();
+  await Promise.all([load(), loadPlans()]);
 }

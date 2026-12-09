@@ -23,6 +23,46 @@ const SELECT_VISIT = `
   LEFT JOIN work_orders w ON w.id = v.work_order_id
 `;
 
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function addMonths(dateStr, months) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12 + 12) % 12 + 1;
+  const lastDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${pad2(nm)}-${pad2(Math.min(d, lastDay))}`;
+}
+
+function occurrenceAt(plan, k) {
+  return k === 0 ? String(plan.start_date).slice(0, 10) : addMonths(plan.start_date, k * plan.interval_months);
+}
+
+function planOccurrences(plan, from, to) {
+  const interval = Math.max(1, Number(plan.interval_months) || 1);
+  const [sy, sm] = String(plan.start_date).slice(0, 10).split('-').map(Number);
+  const [fy, fm] = String(from).slice(0, 10).split('-').map(Number);
+  let k = Math.max(0, Math.floor(((fy * 12 + fm) - (sy * 12 + sm)) / interval) - 1);
+  const out = [];
+  for (let guard = 0; guard < 600; guard++, k++) {
+    const d = occurrenceAt(plan, k);
+    if (d > to) break;
+    if (d >= from) out.push(d);
+  }
+  return out;
+}
+
+function nextOccurrence(plan, today) {
+  const list = planOccurrences(plan, today, addMonths(today, 600));
+  return list.length ? list[0] : null;
+}
+
+function daysBetween(from, to) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
 async function getVisit(id, user) {
   const row = (await db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id)));
   if (!row) throw util.notFound('الزيارة غير موجودة.');
@@ -78,6 +118,40 @@ async function readPayload(body, user, existing) {
     work_done: util.optStr(body.workDone, 5000),
     notes: util.optStr(body.notes, 5000),
     status,
+  };
+}
+
+async function readPlanPayload(body, existing) {
+  const contractorId = body.contractorId !== undefined
+    ? util.toInt(body.contractorId) : (existing ? existing.contractor_id : 0);
+  if (!contractorId) throw util.badRequest('يجب اختيار المقاول.');
+  const contractor = (await db.prepare('SELECT id FROM contractors WHERE id = ?').get(contractorId));
+  if (!contractor) throw util.badRequest('المقاول المحدد غير موجود.');
+
+  const intervalMonths = body.intervalMonths !== undefined
+    ? util.toInt(body.intervalMonths) : (existing ? existing.interval_months : 3);
+  if (intervalMonths < 1 || intervalMonths > 24) throw util.badRequest('التكرار يجب أن يكون بين شهر و24 شهراً.');
+
+  const startDate = body.startDate !== undefined
+    ? String(body.startDate).slice(0, 10) : (existing ? existing.start_date : '');
+  if (!util.isDateStr(startDate)) throw util.badRequest('تاريخ البداية غير صحيح (YYYY-MM-DD).');
+
+  let visitTime = body.visitTime !== undefined
+    ? util.cleanStr(body.visitTime, 10) : (existing ? existing.visit_time : '');
+  if (visitTime) {
+    if (!/^\d{2}:\d{2}$/.test(visitTime)) throw util.badRequest('وقت الزيارة غير صحيح (HH:MM).');
+  } else {
+    visitTime = null;
+  }
+
+  return {
+    contractor_id: contractor.id,
+    interval_months: intervalMonths,
+    start_date: startDate,
+    visit_time: visitTime,
+    title: body.title !== undefined ? util.optStr(body.title, 200) : (existing ? existing.title : null),
+    notes: body.notes !== undefined ? util.optStr(body.notes, 2000) : (existing ? existing.notes : null),
+    active: body.active !== undefined ? (body.active ? 1 : 0) : (existing ? existing.active : 1),
   };
 }
 
@@ -180,6 +254,76 @@ module.exports = (route) => {
         total: Number(countsRow.total) || 0,
       },
     };
+  });
+
+  route('GET', '/api/visits/plans', {}, async (ctx) => {
+    const today = util.todayKey();
+    const months = util.clamp(util.toInt(ctx.query.months, 12), 1, 24);
+    const to = addMonths(today, months);
+    const rows = await db.prepare(`
+      SELECT p.*, c.name AS contractor_name, c.company AS contractor_company
+      FROM visit_plans p JOIN contractors c ON c.id = p.contractor_id
+      ORDER BY p.active DESC, c.name ASC, p.id ASC
+    `).all();
+
+    const plans = rows.map((p) => {
+      const config = { interval_months: p.interval_months, start_date: p.start_date };
+      const next = nextOccurrence(config, today);
+      return {
+        ...p,
+        active: Number(p.active) ? 1 : 0,
+        interval_months: Number(p.interval_months),
+        occurrences: planOccurrences(config, today, to),
+        next,
+        days_left: next ? daysBetween(today, next) : null,
+      };
+    });
+
+    return { plans, today, end: to, months };
+  });
+
+  route('POST', '/api/visits/plans', { action: 'visit.create' }, async (ctx) => {
+    const body = await ctx.json();
+    const data = await readPlanPayload(body);
+    const now = Date.now();
+    const info = (await db.prepare(`
+      INSERT INTO visit_plans (contractor_id, interval_months, start_date, visit_time, title, notes,
+        active, created_at, updated_at, created_by, updated_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(data.contractor_id, data.interval_months, data.start_date, data.visit_time, data.title,
+      data.notes, data.active, now, now, ctx.user.username, ctx.user.username));
+    const id = Number(info.lastInsertRowid);
+    await audit(ctx.user, 'إضافة زيارة دورية', 'visit_plan', id,
+      `مقاول #${data.contractor_id} — كل ${data.interval_months} شهر — من ${data.start_date}`, ctx.ip);
+    invalidateData();
+    return { id, message: 'تم إضافة الزيارة الدورية.' };
+  });
+
+  route('PATCH', '/api/visits/plans/:id', { action: 'visit.edit' }, async (ctx) => {
+    const existing = (await db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(util.toInt(ctx.params.id)));
+    if (!existing) throw util.notFound('الزيارة الدورية غير موجودة.');
+    const body = await ctx.json();
+    const data = await readPlanPayload(body, existing);
+    (await db.prepare(`
+      UPDATE visit_plans SET contractor_id = ?, interval_months = ?, start_date = ?, visit_time = ?,
+        title = ?, notes = ?, active = ?, updated_at = ?, updated_by = ?
+      WHERE id = ?
+    `).run(data.contractor_id, data.interval_months, data.start_date, data.visit_time, data.title,
+      data.notes, data.active, Date.now(), ctx.user.username, existing.id));
+    await audit(ctx.user, 'تعديل زيارة دورية', 'visit_plan', existing.id,
+      `مقاول #${data.contractor_id} — كل ${data.interval_months} شهر`, ctx.ip);
+    invalidateData();
+    return { message: 'تم تحديث الزيارة الدورية.' };
+  });
+
+  route('DELETE', '/api/visits/plans/:id', { action: 'visit.edit' }, async (ctx) => {
+    const existing = (await db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(util.toInt(ctx.params.id)));
+    if (!existing) throw util.notFound('الزيارة الدورية غير موجودة.');
+    (await db.prepare('DELETE FROM visit_plans WHERE id = ?').run(existing.id));
+    await audit(ctx.user, 'حذف زيارة دورية', 'visit_plan', existing.id,
+      `مقاول #${existing.contractor_id}`, ctx.ip);
+    invalidateData();
+    return { success: true, message: 'تم حذف الزيارة الدورية.' };
   });
 
   route('GET', '/api/visits/:id', {}, async (ctx) => {

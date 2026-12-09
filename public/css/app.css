@@ -850,3 +850,15 @@ table.data td.num { font-variant-numeric: tabular-nums; }
   body.printing #print-area .print-doc { padding: 0; }
   @page { size: A4; margin: 12mm; }
 }
+
+/* ---------------- Recurring visit plans ---------------- */
+.plan-grid th, .plan-grid td { text-align: center; }
+.plan-grid thead th { white-space: nowrap; font-size: 11px; }
+.plan-grid .plan-name-col { text-align: right; min-width: 210px; }
+.plan-grid .plan-month { min-width: 62px; }
+.plan-year { font-size: 10px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+.plan-chip { display: inline-block; padding: 3px 7px; border-radius: 8px; background: var(--primary-soft); color: var(--primary-strong); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.plan-chip.due { background: var(--danger-soft); color: var(--danger); }
+.plan-chip.past { opacity: .45; }
+.plan-next { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+.plan-grid tr.plan-off td { opacity: .55; }
