@@ -32,7 +32,9 @@ const PRIORITY_KEYS = PRIORITIES.map((p) => p.key);
 
 const VISIT_STATUSES = [
   { key: 'pending', ar: 'مجدولة', tone: 'sky' },
+  { key: 'in_progress', ar: 'قيد التنفيذ', tone: 'blue' },
   { key: 'completed', ar: 'منجزة', tone: 'emerald' },
+  { key: 'postponed', ar: 'مؤجلة', tone: 'amber' },
   { key: 'cancelled', ar: 'ملغاة', tone: 'rose' },
 ];
 const VISIT_STATUS_KEYS = VISIT_STATUSES.map((s) => s.key);

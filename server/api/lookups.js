@@ -36,10 +36,6 @@ module.exports = (route) => {
     });
   });
 
-  route('GET', '/api/sites', {}, async () => {
-    return (await db.prepare('SELECT * FROM sites').all());
-  });
-
   route('GET', '/api/health', { public: true }, async () => {
     // يلمس القاعدة عمداً: نبضة cron تمنع سكون Render وتمنع إيقاف Supabase بسبب الخمول.
     let dbUp = true;

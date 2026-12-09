@@ -39,10 +39,95 @@ export async function render(el, ctx) {
         <thead><tr><th>المستخدم</th><th>الدور</th><th>المواقع</th><th>التواصل</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead>
         <tbody id="us-body">${skeletonRows(6, 6)}</tbody>
       </table></div>
+    </section>
+
+    <section class="panel mt-4" style="overflow:hidden">
+      <div class="panel-head">
+        <div>
+          <h3>${icon('map-pin', 'icon-sm')} مواقع المنشآت</h3>
+          <div class="sub">المواقع المتاحة في أوامر العمل والزيارات — أضف موقعاً جديداً ليظهر في جميع النماذج والفلاتر.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" id="site-add">${icon('plus')} إضافة موقع</button>
+      </div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>الرمز</th><th>الاسم العربي</th><th>الاسم الإنجليزي</th><th></th></tr></thead>
+        <tbody id="site-body">${skeletonRows(2, 4)}</tbody>
+      </table></div>
     </section>`;
 
   const body = el.querySelector('#us-body');
   const count = el.querySelector('#us-count');
+  const siteBody = el.querySelector('#site-body');
+  let sites = [];
+
+  function renderSites() {
+    if (!sites.length) {
+      siteBody.innerHTML = `<tr><td colspan="4">${emptyState({ iconName: 'map-pin', title: 'لا توجد مواقع' })}</td></tr>`;
+      return;
+    }
+    siteBody.innerHTML = sites.map((s) => `<tr>
+      <td class="mono">${esc(s.id)}</td>
+      <td>${esc(s.nameAr)}</td>
+      <td dir="ltr" style="text-align:right">${esc(s.nameEn)}</td>
+      <td class="cell-actions"><button type="button" class="row-icon-btn" data-site-edit="${esc(s.id)}" title="تعديل">${icon('edit')}</button></td>
+    </tr>`).join('');
+    siteBody.querySelectorAll('[data-site-edit]').forEach((b) => b.addEventListener('click', () => {
+      const s = sites.find((x) => x.id === b.dataset.siteEdit);
+      if (s) openSiteForm(s);
+    }));
+  }
+
+  async function loadSites() {
+    try {
+      const res = await api.get('/api/sites');
+      sites = res.sites || [];
+      renderSites();
+    } catch (err) { errorToast(err); }
+  }
+
+  function openSiteForm(site) {
+    const isEdit = !!site;
+    const m = modal({
+      title: isEdit ? 'تعديل موقع' : 'إضافة موقع',
+      sub: isEdit ? site.id : 'سيظهر الموقع مباشرة في أوامر العمل والزيارات',
+      body: `<div id="sf-err" class="alert alert-error hidden mb-3"></div>
+        <div class="form-grid">
+          ${field('رمز الموقع (إنجليزي)', `<input class="input mono" name="code" dir="ltr" maxlength="20" ${isEdit ? 'disabled' : 'required'} value="${esc(site?.id || '')}" placeholder="مثال: Riyadh">`, { required: !isEdit, hint: isEdit ? 'لا يمكن تغيير الرمز بعد الإنشاء' : 'حروف/أرقام إنجليزية بطول 2–20 حرفاً' })}
+          ${field('الاسم العربي', `<input class="input" name="nameAr" required maxlength="100" value="${esc(site?.nameAr || '')}">`, { required: true })}
+          ${field('الاسم الإنجليزي', `<input class="input" name="nameEn" maxlength="100" dir="ltr" value="${esc(site?.nameEn || '')}">`, { span: true })}
+        </div>`,
+      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+        <button type="button" class="btn btn-primary" data-save>${icon('check')} ${isEdit ? 'حفظ' : 'إضافة'}</button>`,
+    });
+    const err = m.body.querySelector('#sf-err');
+    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+    m.foot.querySelector('[data-save]').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const form = m.body;
+      const payload = {
+        code: form.querySelector('[name=code]').value.trim(),
+        nameAr: form.querySelector('[name=nameAr]').value.trim(),
+        nameEn: form.querySelector('[name=nameEn]').value.trim(),
+      };
+      err.classList.add('hidden');
+      setLoading(btn, true);
+      try {
+        const res = isEdit
+          ? await api.patch(`/api/sites/${encodeURIComponent(site.id)}`, payload)
+          : await api.post('/api/sites', payload);
+        state.meta.sites = res.sites || state.meta.sites;
+        sites = res.sites || [];
+        renderSites();
+        toast(res.message || 'تم الحفظ.', 'success');
+        m.close();
+      } catch (e2) {
+        err.textContent = e2.message;
+        err.classList.remove('hidden');
+        errorToast(e2);
+        setLoading(btn, false);
+      }
+    });
+  }
 
   function paint() {
     const term = q.toLowerCase();
@@ -118,8 +203,9 @@ export async function render(el, ctx) {
 
   el.querySelector('#us-q').addEventListener('input', (e) => { q = e.target.value.trim(); paint(); });
   el.querySelector('#us-add').addEventListener('click', () => openForm(null, load));
+  el.querySelector('#site-add').addEventListener('click', () => openSiteForm(null));
 
-  await load();
+  await Promise.all([load(), loadSites()]);
 }
 
 export function openForm(user, onDone) {

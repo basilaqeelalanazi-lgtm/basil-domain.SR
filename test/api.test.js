@@ -105,10 +105,18 @@ test('rejects bad credentials and unauthenticated access', async () => {
 test('creates contractor, contract, work order and links them', async () => {
   const con = await req('/api/contractors', {
     method: 'POST',
-    body: { name: 'مقاول اختبار', company: 'شركة الاختبار', phone: '0500000000', specialty: 'كهرباء', status: 'active' },
+    body: {
+      name: 'مقاول اختبار', company: 'شركة الاختبار', contactPerson: 'محمد المسؤول',
+      phone: '0500000000', specialty: 'كهرباء', status: 'active',
+      crNumber: '1010101010', taxNumber: '300000000000003',
+      serviceSites: ['Eye', 'Dhahran'],
+    },
   });
   assert.equal(con.status, 200);
   const contractorId = con.data.contractor.id;
+  assert.equal(con.data.contractor.contact_person, 'محمد المسؤول');
+  assert.equal(con.data.contractor.cr_number, '1010101010');
+  assert.equal(con.data.contractor.service_sites, ',Eye,Dhahran,');
 
   const ct = await req('/api/contracts', {
     method: 'POST',
@@ -176,12 +184,13 @@ test('creates contractor, contract, work order and links them', async () => {
 });
 
 test('creates a linked visit and serves its detail', async () => {
-  const { contractorId, woId } = globalThis.__testIds;
+  const { contractorId, contractId, woId } = globalThis.__testIds;
   const res = await req('/api/visits', {
     method: 'POST',
     body: {
       contractorId,
       workOrderId: woId,
+      contractId,
       visitDate: '2026-12-08',
       visitTime: '09:30',
       representatives: 'فني أول',
@@ -193,12 +202,20 @@ test('creates a linked visit and serves its detail', async () => {
   });
   assert.equal(res.status, 200);
   const visitId = res.data.visit.id;
+  assert.equal(res.data.visit.contract_id, contractId);
+  assert.equal(res.data.visit.contract_number, 'T-2026-001');
 
   const detail = await req(`/api/visits/${visitId}`);
   assert.equal(detail.status, 200);
   assert.equal(detail.data.visit.work_order_id, woId);
+  assert.equal(detail.data.visit.contract_number, 'T-2026-001');
   assert.equal(detail.data.order.wo_number, 'T-1001');
   assert.equal(detail.data.contractor.id, contractorId);
+
+  const byContract = await req(`/api/visits?contractId=${contractId}`);
+  assert.ok(byContract.data.items.some((v) => v.id === visitId));
+  assert.ok(byContract.data.counts.completed >= 1);
+  assert.equal(byContract.data.counts.postponed, 0);
 
   const woDetail = await req(`/api/work-orders/${woId}`);
   assert.ok(woDetail.data.visits.some((v) => v.id === visitId));
@@ -210,6 +227,25 @@ test('creates a linked visit and serves its detail', async () => {
     method: 'POST',
     body: { contractorId, visitDate: '2099-01-01', visitTime: '08:00', notes: 'موعد قادم', status: 'pending' },
   });
+  assert.equal(upcoming.status, 200);
+
+  const inProgress = await req('/api/visits', {
+    method: 'POST',
+    body: { contractorId, visitDate: '2026-12-14', status: 'in_progress' },
+  });
+  assert.equal(inProgress.status, 200);
+  assert.equal(inProgress.data.visit.status, 'in_progress');
+
+  const postponed = await req('/api/visits', {
+    method: 'POST',
+    body: { contractorId, visitDate: '2026-12-15', status: 'postponed' },
+  });
+  assert.equal(postponed.status, 200);
+  assert.equal(postponed.data.visit.status, 'postponed');
+
+  const statusCounts = await req('/api/visits');
+  assert.ok(statusCounts.data.counts.in_progress >= 1);
+  assert.ok(statusCounts.data.counts.postponed >= 1);
   const schedule = await req('/api/visits/schedule');
   assert.equal(schedule.status, 200);
   assert.ok(schedule.data.items.some((v) => v.id === upcoming.data.visit.id));
@@ -250,6 +286,41 @@ test('creates a linked visit and serves its detail', async () => {
   assert.equal(badSite.status, 400);
 
   globalThis.__testIds.visitId = visitId;
+});
+
+test('adds a site from settings and uses it across modules', async () => {
+  const created = await req('/api/sites', {
+    method: 'POST',
+    body: { code: 'Riyadh', nameAr: 'مقر الرياض', nameEn: 'Riyadh Office' },
+  });
+  assert.equal(created.status, 200);
+  assert.ok(created.data.sites.some((s) => s.id === 'Riyadh' && s.nameAr === 'مقر الرياض'));
+
+  const dup = await req('/api/sites', { method: 'POST', body: { code: 'Riyadh', nameAr: 'مكرر' } });
+  assert.equal(dup.status, 409);
+
+  const { contractorId } = globalThis.__testIds;
+  const visit = await req('/api/visits', {
+    method: 'POST',
+    body: { contractorId, siteIds: ['Riyadh'], visitDate: '2026-12-16', status: 'pending' },
+  });
+  assert.equal(visit.status, 200);
+  assert.equal(visit.data.visit.site_id, 'Riyadh');
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    body: {
+      siteId: 'Riyadh',
+      woNumber: 'T-3003',
+      description: 'اختبار موقع جديد',
+      department: 'كهربائي - Electrical',
+    },
+  });
+  assert.equal(wo.status, 200);
+  assert.equal(wo.data.order.site_id, 'Riyadh');
+
+  const me = await req('/api/auth/me');
+  assert.ok(me.data.meta.sites.some((s) => s.id === 'Riyadh'));
 });
 
 test('manages recurring contractor visit plans', async () => {

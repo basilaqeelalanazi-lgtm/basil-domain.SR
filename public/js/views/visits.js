@@ -53,6 +53,10 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
           </div>
           <div class="hint">يمكن اختيار الموقعين معاً إذا شملت الزيارة العيون والظهران.</div>
         </div>
+        <div class="field"><label>العقد المرتبط</label>
+          <select name="contractId" id="v-contract"><option value="">بدون عقد</option></select>
+          <div class="hint">عقود المقاول المختار فقط.</div>
+        </div>
         <div class="field span-2"><label>أمر العمل المرتبط</label>
           <div class="wo-picker">
             <div id="v-wo-chip" class="mb-2"></div>
@@ -103,6 +107,21 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
   const woSearch = m.body.querySelector('#v-wo-search');
   const woResults = m.body.querySelector('#v-wo-results');
   const siteChecks = [...m.body.querySelectorAll('input[name="siteIds"]')];
+  const contractSel = m.body.querySelector('#v-contract');
+  const contractorSel = form.querySelector('[name="contractorId"]');
+
+  function renderContracts(contractorId, selected) {
+    const list = (lookups.contracts || []).filter((c) => !contractorId || String(c.contractor_id) === String(contractorId));
+    const opts = list.map((c) => `<option value="${c.id}">${esc(c.number)} — ${esc(c.title)}</option>`);
+    if (selected && !list.some((c) => String(c.id) === String(selected))) {
+      opts.unshift(`<option value="${selected}">${esc(visit?.contract_number || `عقد #${selected}`)}</option>`);
+    }
+    contractSel.innerHTML = '<option value="">بدون عقد</option>' + opts.join('');
+    if (selected) contractSel.value = String(selected);
+    else if (list.length === 1) contractSel.value = String(list[0].id);
+  }
+  renderContracts(visit?.contractor_id || prefill.contractorId || '', visit?.contract_id || prefill.contractId || '');
+  contractorSel.addEventListener('change', () => renderContracts(contractorSel.value, ''));
 
   function setWo(wo) {
     woHidden.value = wo ? String(wo.id) : '';
@@ -153,6 +172,7 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
     if (!siteIds.length) { errBox.textContent = 'يجب اختيار موقع واحد على الأقل.'; errBox.classList.remove('hidden'); return; }
     const body = {
       contractorId: Number(fd.get('contractorId')),
+      contractId: fd.get('contractId') ? Number(fd.get('contractId')) : null,
       siteIds,
       workOrderId: woHidden.value ? Number(woHidden.value) : null,
       visitDate: fd.get('visitDate'),
@@ -196,6 +216,7 @@ export async function render(el, ctx) {
     status: ctx.query.status || 'all',
     q: ctx.query.q || '',
     contractorId: ctx.query.contractorId || '',
+    contractId: ctx.query.contractId || '',
     workOrderId: ctx.query.workOrderId || '',
     site: ctx.query.site || '',
     from: ctx.query.from || '',
@@ -237,6 +258,11 @@ export async function render(el, ctx) {
             ${sites.map((s) => `<option value="${s.id}" ${s.id === F.site ? 'selected' : ''}>${esc(s.nameAr)}</option>`).join('')}
           </select>
         </div>
+        <div class="field"><label>العقد</label>
+          <select id="vf-contract"><option value="">كل العقود</option>
+            ${(lookups.contracts || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(F.contractId) ? 'selected' : ''}>${esc(c.number)} — ${esc(c.title)}</option>`).join('')}
+          </select>
+        </div>
         <div class="field"><label>من تاريخ</label><input type="date" id="vf-from" value="${esc(F.from)}"></div>
         <div class="field"><label>إلى تاريخ</label><input type="date" id="vf-to" value="${esc(F.to)}"></div>
         <button type="button" class="btn btn-sm" id="v-reset">${icon('refresh')} إعادة ضبط</button>
@@ -249,8 +275,8 @@ export async function render(el, ctx) {
     <section class="panel">
       <div class="table-wrap" id="v-table">
         <table class="data">
-          <thead><tr><th>التاريخ</th><th>المقاول</th><th>أمر العمل</th><th>الأعمال المنفذة</th><th>الموقع</th><th>الحالة</th><th>المرفقات</th><th></th></tr></thead>
-          <tbody>${skeletonRows(8, 8)}</tbody>
+          <thead><tr><th>التاريخ</th><th>المقاول</th><th>العقد</th><th>أمر العمل</th><th>الأعمال المنفذة</th><th>الموقع</th><th>الحالة</th><th>المرفقات</th><th></th></tr></thead>
+          <tbody>${skeletonRows(8, 9)}</tbody>
         </table>
       </div>
       <div id="v-pager"></div>
@@ -270,6 +296,7 @@ export async function render(el, ctx) {
     if (F.status !== 'all') p.status = F.status;
     if (F.q) p.q = F.q;
     if (F.contractorId) p.contractorId = F.contractorId;
+    if (F.contractId) p.contractId = F.contractId;
     if (F.workOrderId) p.workOrderId = F.workOrderId;
     if (F.site) p.site = F.site;
     if (F.from) p.from = F.from;
@@ -282,9 +309,7 @@ export async function render(el, ctx) {
   function renderTabs(counts = {}) {
     const tabs = [
       { key: 'all', label: 'الكل', n: counts.all },
-      { key: 'pending', label: 'مجدولة', n: counts.pending },
-      { key: 'completed', label: 'منجزة', n: counts.completed },
-      { key: 'cancelled', label: 'ملغاة', n: counts.cancelled },
+      ...(state.meta.visitStatuses || []).map((s) => ({ key: s.key, label: s.ar, n: counts[s.key] })),
     ];
     tabsEl.innerHTML = tabs.map((t) => `<button type="button" class="seg-btn ${F.status === t.key ? 'active' : ''}" data-tab="${t.key}">
       ${esc(t.label)}${t.n !== undefined ? ` <span class="n">${fmtNum(t.n)}</span>` : ''}</button>`).join('');
@@ -297,6 +322,10 @@ export async function render(el, ctx) {
     const chips = [];
     const c = (lookups.contractors || []).find((x) => String(x.id) === String(F.contractorId));
     if (c) chips.push({ label: `المقاول: ${c.name}`, clear: () => { F.contractorId = ''; el.querySelector('#vf-contractor').value = ''; } });
+    if (F.contractId) {
+      const k = (lookups.contracts || []).find((x) => String(x.id) === String(F.contractId));
+      chips.push({ label: `العقد: ${k ? k.number : F.contractId}`, clear: () => { F.contractId = ''; el.querySelector('#vf-contract').value = ''; } });
+    }
     if (F.workOrderId) chips.push({ label: `أمر عمل #${F.workOrderId}`, clear: () => { F.workOrderId = ''; } });
     if (F.site) chips.push({ label: `الموقع: ${siteName(F.site)}`, clear: () => { F.site = ''; el.querySelector('#vf-site').value = ''; } });
     if (F.from) chips.push({ label: `من: ${fmtDayKey(F.from)}`, clear: () => { F.from = ''; el.querySelector('#vf-from').value = ''; } });
@@ -311,8 +340,8 @@ export async function render(el, ctx) {
     }));
     const all = chipsEl.querySelector('#v-chips-clear');
     if (all) all.addEventListener('click', () => {
-      F.contractorId = ''; F.workOrderId = ''; F.site = ''; F.from = ''; F.to = ''; F.page = 1;
-      el.querySelector('#vf-contractor').value = ''; el.querySelector('#vf-site').value = '';
+      F.contractorId = ''; F.contractId = ''; F.workOrderId = ''; F.site = ''; F.from = ''; F.to = ''; F.page = 1;
+      el.querySelector('#vf-contractor').value = ''; el.querySelector('#vf-contract').value = ''; el.querySelector('#vf-site').value = '';
       el.querySelector('#vf-from').value = ''; el.querySelector('#vf-to').value = '';
       load();
     });
@@ -325,12 +354,13 @@ export async function render(el, ctx) {
       return;
     }
     tableEl.innerHTML = `<table class="data">
-      <thead><tr><th>التاريخ</th><th>المقاول</th><th>أمر العمل</th><th>الأعمال المنفذة</th><th>الموقع</th><th>الحالة</th><th>المرفقات</th><th></th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>المقاول</th><th>العقد</th><th>أمر العمل</th><th>الأعمال المنفذة</th><th>الموقع</th><th>الحالة</th><th>المرفقات</th><th></th></tr></thead>
       <tbody>${res.items.map((v) => `<tr class="clickable" data-id="${v.id}">
         <td class="cell-nowrap"><div class="cell-main" style="font-size:12.5px">${esc(fmtDayKey(v.visit_date))}</div>
           ${v.visit_time ? `<div class="cell-sub">${esc(fmtTime(v.visit_time))}</div>` : ''}</td>
         <td><div class="cell-main" style="font-size:12.5px">${esc(v.contractor_name)}</div>
           <div class="cell-sub">${esc(v.contractor_company || '')}</div></td>
+        <td class="cell-nowrap">${v.contract_number ? `<span class="badge badge-soft mono" title="العقد المرتبط">${esc(v.contract_number)}</span>` : '<span class="text-muted fs-11">—</span>'}</td>
         <td>${v.wo_number ? `<span class="badge badge-soft mono">#${esc(v.wo_number)}</span>` : '<span class="text-muted fs-11">زيارة عامة</span>'}</td>
         <td><div class="cell-desc">${esc(v.work_done || '—')}</div>
           ${v.representatives ? `<div class="cell-sub">${esc(v.representatives)}</div>` : ''}</td>
@@ -376,7 +406,7 @@ export async function render(el, ctx) {
     loadingEl.classList.remove('hidden');
     try {
       const res = await api.get(`/api/visits${qstring({
-        status: F.status, q: F.q, contractorId: F.contractorId, workOrderId: F.workOrderId,
+        status: F.status, q: F.q, contractorId: F.contractorId, contractId: F.contractId, workOrderId: F.workOrderId,
         site: F.site, from: F.from, to: F.to, page: F.page, size: F.size,
       })}`);
       renderTabs(res.counts);
@@ -397,9 +427,10 @@ export async function render(el, ctx) {
   }
 
   function resetFilters() {
-    F.status = 'all'; F.q = ''; F.contractorId = ''; F.workOrderId = ''; F.site = ''; F.from = ''; F.to = ''; F.page = 1;
+    F.status = 'all'; F.q = ''; F.contractorId = ''; F.contractId = ''; F.workOrderId = ''; F.site = ''; F.from = ''; F.to = ''; F.page = 1;
     searchEl.value = ''; clearBtn.classList.add('hidden');
     el.querySelector('#vf-contractor').value = '';
+    el.querySelector('#vf-contract').value = '';
     el.querySelector('#vf-site').value = '';
     el.querySelector('#vf-from').value = '';
     el.querySelector('#vf-to').value = '';
@@ -418,6 +449,7 @@ export async function render(el, ctx) {
 
   el.querySelector('#v-toggle-filters').addEventListener('click', () => filtersEl.classList.toggle('hidden'));
   el.querySelector('#vf-contractor').addEventListener('change', (e) => { F.contractorId = e.target.value; F.page = 1; load(); });
+  el.querySelector('#vf-contract').addEventListener('change', (e) => { F.contractId = e.target.value; F.page = 1; load(); });
   el.querySelector('#vf-site').addEventListener('change', (e) => { F.site = e.target.value; F.page = 1; load(); });
   el.querySelector('#vf-from').addEventListener('change', (e) => { F.from = e.target.value; F.page = 1; load(); });
   el.querySelector('#vf-to').addEventListener('change', (e) => { F.to = e.target.value; F.page = 1; load(); });
@@ -476,6 +508,7 @@ export async function render(el, ctx) {
               <div class="cell-sub">${esc(v.contractor_company || '')}</div></div>
             <div class="info-item"><div class="k">التاريخ والوقت</div><div class="v">${esc(fmtDayKey(v.visit_date))}${v.visit_time ? ' — ' + esc(fmtTime(v.visit_time)) : ''}</div></div>
             <div class="info-item"><div class="k">الموقع</div><div class="v">${esc(visitSitesName(v))}</div></div>
+            <div class="info-item"><div class="k">العقد المرتبط</div><div class="v">${v.contract_number ? `<a class="mono" href="#/contracts/${v.contract_id}" data-nav style="font-weight:700">${esc(v.contract_number)}</a>` : '—'}</div></div>
             <div class="info-item"><div class="k">أمر العمل المرتبط</div><div class="v">${d.order ? '#' + esc(d.order.wo_number) : '—'}</div></div>
             <div class="info-item"><div class="k">المنفّذون</div><div class="v" style="font-weight:500">${esc(v.representatives || '—')}</div></div>
             <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v" style="font-weight:500">${esc(v.location || '—')}</div></div>

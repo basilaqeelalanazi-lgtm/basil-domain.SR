@@ -3,6 +3,7 @@
 const { db, tx } = require('../../db');
 const util = require('../util');
 const constants = require('../constants');
+const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { invalidateData } = require('../cache');
 
@@ -22,15 +23,27 @@ async function validatePayload(body, existing) {
     ? util.oneOf(body.status, constants.CONTRACTOR_STATUS_KEYS, 'حالة المقاول')
     : (existing ? existing.status : 'active');
 
+  let serviceSites = existing ? existing.service_sites : null;
+  if (body.serviceSites !== undefined) {
+    const raw = Array.isArray(body.serviceSites) ? body.serviceSites : String(body.serviceSites || '').split(',');
+    const list = [...new Set(raw.map((s) => util.cleanStr(s, 20)).filter(Boolean))];
+    const known = await sitesSvc.ids();
+    if (list.some((s) => !known.includes(s))) throw util.badRequest('الموقع المحدد غير صحيح.');
+    serviceSites = list.length ? `,${list.join(',')},` : null;
+  }
+
   return {
     name,
     company: body.company !== undefined ? util.optStr(body.company, 200) : (existing ? existing.company : null),
+    contact_person: body.contactPerson !== undefined ? util.optStr(body.contactPerson, 200) : (existing ? existing.contact_person : null),
     phone: body.phone !== undefined ? util.optStr(body.phone, 50) : (existing ? existing.phone : null),
     email: body.email !== undefined ? util.optStr(body.email, 150) : (existing ? existing.email : null),
     specialty: body.specialty !== undefined ? util.optStr(body.specialty, 150) : (existing ? existing.specialty : null),
     status,
     address: body.address !== undefined ? util.optStr(body.address, 300) : (existing ? existing.address : null),
+    cr_number: body.crNumber !== undefined ? util.optStr(body.crNumber, 50) : (existing ? existing.cr_number : null),
     tax_number: body.taxNumber !== undefined ? util.optStr(body.taxNumber, 50) : (existing ? existing.tax_number : null),
+    service_sites: serviceSites,
     notes: body.notes !== undefined ? util.optStr(body.notes, 3000) : (existing ? existing.notes : null),
   };
 }
@@ -52,9 +65,10 @@ module.exports = (route) => {
     const text = util.cleanStr(q.q, 100);
     if (text) {
       const like = util.safeLike(text);
-      where.push(`(c.name LIKE ? ESCAPE '\\' OR c.company LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\'
-                  OR c.email LIKE ? ESCAPE '\\' OR c.specialty LIKE ? ESCAPE '\\')`);
-      params.push(like, like, like, like, like);
+      where.push(`(c.name LIKE ? ESCAPE '\\' OR c.company LIKE ? ESCAPE '\\' OR c.contact_person LIKE ? ESCAPE '\\'
+                  OR c.phone LIKE ? ESCAPE '\\' OR c.email LIKE ? ESCAPE '\\' OR c.specialty LIKE ? ESCAPE '\\'
+                  OR c.cr_number LIKE ? ESCAPE '\\')`);
+      params.push(like, like, like, like, like, like, like);
     }
     const whereSql = where.length ? where.join(' AND ') : '1=1';
 
@@ -77,7 +91,22 @@ module.exports = (route) => {
       statusCounts.all += r.c;
     }
 
-    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts: statusCounts };
+    const today = util.todayKey();
+    const cc = await db.prepare(`
+      SELECT COUNT(*) AS all_count,
+        COALESCE(SUM(CASE WHEN status = 'active' AND (end_date IS NULL OR end_date >= ?) THEN 1 ELSE 0 END), 0) AS active_count,
+        COALESCE(SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END), 0) AS archived_count,
+        COALESCE(SUM(CASE WHEN end_date IS NOT NULL AND end_date < ? THEN 1 ELSE 0 END), 0) AS expired_count
+      FROM contracts
+    `).get(today, today);
+    const contractCounts = {
+      all: Number(cc.all_count) || 0,
+      active: Number(cc.active_count) || 0,
+      archived: Number(cc.archived_count) || 0,
+      expired: Number(cc.expired_count) || 0,
+    };
+
+    return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts: statusCounts, contractCounts };
   });
 
   route('GET', '/api/contractors/:id', {}, async (ctx) => {
@@ -102,7 +131,10 @@ module.exports = (route) => {
     })));
 
     const visits = (await db.prepare(`
-      SELECT v.*, w.wo_number FROM visits v LEFT JOIN work_orders w ON w.id = v.work_order_id
+      SELECT v.*, w.wo_number, ct.number AS contract_number
+      FROM visits v
+      LEFT JOIN work_orders w ON w.id = v.work_order_id
+      LEFT JOIN contracts ct ON ct.id = v.contract_id
       WHERE v.contractor_id = ? ORDER BY v.visit_date DESC, v.id DESC LIMIT 20
     `).all(contractor.id));
 
@@ -119,15 +151,31 @@ module.exports = (route) => {
     return { contractor, stats, contracts, visits, workOrders, attachments };
   });
 
+  route('GET', '/api/contractors/:id/activity', { action: 'activity.view' }, async (ctx) => {
+    const contractor = await getContractor(ctx.params.id);
+    const size = util.clamp(util.toInt(ctx.query.size, 50), 1, 200);
+    const items = await db.prepare(`
+      SELECT * FROM audit_log
+      WHERE (entity_type = 'contractor' AND entity_id = ?)
+         OR (entity_type = 'contract' AND entity_id IN (SELECT CAST(id AS TEXT) FROM contracts WHERE contractor_id = ?))
+         OR (entity_type = 'visit' AND entity_id IN (SELECT CAST(id AS TEXT) FROM visits WHERE contractor_id = ?))
+         OR (entity_type = 'visit_plan' AND entity_id IN (SELECT CAST(id AS TEXT) FROM visit_plans WHERE contractor_id = ?))
+      ORDER BY at DESC, id DESC LIMIT ?
+    `).all(String(contractor.id), contractor.id, contractor.id, contractor.id, size);
+    return { items };
+  });
+
   route('POST', '/api/contractors', { action: 'contractor.manage' }, async (ctx) => {
     const body = await ctx.json();
     const data = await validatePayload(body);
     const now = Date.now();
     const info = (await db.prepare(`
-      INSERT INTO contractors (name, company, phone, email, specialty, status, address, tax_number, notes, created_at, updated_at, created_by, updated_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(data.name, data.company, data.phone, data.email, data.specialty, data.status,
-      data.address, data.tax_number, data.notes, now, now, ctx.user.username, ctx.user.username));
+      INSERT INTO contractors (name, company, contact_person, phone, email, specialty, status, address,
+        cr_number, tax_number, service_sites, notes, created_at, updated_at, created_by, updated_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(data.name, data.company, data.contact_person, data.phone, data.email, data.specialty, data.status,
+      data.address, data.cr_number, data.tax_number, data.service_sites, data.notes, now, now,
+      ctx.user.username, ctx.user.username));
 
     const id = Number(info.lastInsertRowid);
     await audit(ctx.user, 'إضافة مقاول', 'contractor', id, data.name, ctx.ip);
@@ -140,10 +188,12 @@ module.exports = (route) => {
     const body = await ctx.json();
     const data = await validatePayload(body, existing);
     (await db.prepare(`
-      UPDATE contractors SET name = ?, company = ?, phone = ?, email = ?, specialty = ?, status = ?,
-        address = ?, tax_number = ?, notes = ?, updated_at = ?, updated_by = ? WHERE id = ?
-    `).run(data.name, data.company, data.phone, data.email, data.specialty, data.status,
-      data.address, data.tax_number, data.notes, Date.now(), ctx.user.username, existing.id));
+      UPDATE contractors SET name = ?, company = ?, contact_person = ?, phone = ?, email = ?, specialty = ?,
+        status = ?, address = ?, cr_number = ?, tax_number = ?, service_sites = ?, notes = ?,
+        updated_at = ?, updated_by = ? WHERE id = ?
+    `).run(data.name, data.company, data.contact_person, data.phone, data.email, data.specialty, data.status,
+      data.address, data.cr_number, data.tax_number, data.service_sites, data.notes,
+      Date.now(), ctx.user.username, existing.id));
 
     await audit(ctx.user, 'تعديل مقاول', 'contractor', existing.id, data.name, ctx.ip);
     invalidateData();

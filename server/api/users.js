@@ -4,7 +4,7 @@ const { db } = require('../../db');
 const util = require('../util');
 const auth = require('../auth');
 const perms = require('../permissions');
-const constants = require('../constants');
+const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { invalidateData } = require('../cache');
 
@@ -14,11 +14,12 @@ async function countActiveAdmins() {
   return ((await db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1`).get()).c);
 }
 
-function validateSites(value, role) {
+async function validateSites(value, role) {
   if (role === perms.ROLES.EYE_FOLLOW_UP) return 'Eye';
   if (role === perms.ROLES.DHAHRAN_FOLLOW_UP) return 'Dhahran';
   const list = Array.isArray(value) ? value : String(value || '').split(',');
-  const clean = list.map((s) => String(s).trim()).filter((s) => constants.SITES.some((x) => x.id === s));
+  const known = await sitesSvc.ids();
+  const clean = list.map((s) => String(s).trim()).filter((s) => known.includes(s));
   if (!clean.length) throw util.badRequest('يجب اختيار موقع واحد على الأقل للمستخدم.');
   return [...new Set(clean)].join(',');
 }
@@ -52,7 +53,7 @@ module.exports = (route) => {
         must_change_password, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
-      role, body.active === false ? 0 : 1, validateSites(body.allowedSites, role),
+      role, body.active === false ? 0 : 1, await validateSites(body.allowedSites, role),
       util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now));
 
     await audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
@@ -70,7 +71,7 @@ module.exports = (route) => {
     const active = body.active !== undefined ? (body.active ? 1 : 0) : existing.active;
     const name = body.name !== undefined ? util.requireStr(body.name, 'الاسم', 120) : existing.name;
     const allowedSites = body.allowedSites !== undefined || body.role !== undefined
-      ? validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites, role)
+      ? await validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites, role)
       : existing.allowed_sites;
 
     if (id === ctx.user.id && !active) throw util.badRequest('لا يمكنك تعطيل حسابك الحالي.');

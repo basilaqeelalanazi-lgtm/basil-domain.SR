@@ -4,6 +4,7 @@ const { db, tx } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
 const constants = require('../constants');
+const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { invalidateData } = require('../cache');
 
@@ -30,10 +31,12 @@ function rowSiteIds(row) {
 const SELECT_VISIT = `
   SELECT v.*, c.name AS contractor_name, c.company AS contractor_company,
          w.wo_number, w.status AS wo_status, w.site_id AS wo_site_id,
+         ct.number AS contract_number,
          (SELECT COUNT(*) FROM attachments a WHERE a.entity_type = 'visit' AND a.entity_id = v.id) AS attachments_count
   FROM visits v
   JOIN contractors c ON c.id = v.contractor_id
   LEFT JOIN work_orders w ON w.id = v.work_order_id
+  LEFT JOIN contracts ct ON ct.id = v.contract_id
 `;
 
 function pad2(n) {
@@ -139,6 +142,20 @@ async function readPayload(body, user, existing) {
     if (!perms.canSite(user, wo.site_id)) throw util.forbidden('لا يمكنك ربط زيارة بأمر عمل خارج نطاقك.');
   }
 
+  let contractId = existing ? existing.contract_id : null;
+  if (body.contractId !== undefined) {
+    contractId = body.contractId === null || body.contractId === '' ? null : util.toInt(body.contractId);
+  }
+  if (contractId) {
+    const contract = await db.prepare('SELECT id, contractor_id FROM contracts WHERE id = ?').get(contractId);
+    if (!contract) throw util.badRequest('العقد المحدد غير موجود.');
+    if (Number(contract.contractor_id) !== Number(contractor.id)) {
+      throw util.badRequest('العقد المحدد لا يتبع لهذا المقاول.');
+    }
+  } else {
+    contractId = null;
+  }
+
   let siteIds = [];
   if (body.siteIds !== undefined) {
     const raw = Array.isArray(body.siteIds) ? body.siteIds : [body.siteIds];
@@ -152,7 +169,7 @@ async function readPayload(body, user, existing) {
   if (wo) siteIds = [wo.site_id, ...siteIds.filter((s) => s !== wo.site_id)];
   if (!siteIds.length) siteIds = [(user.allowedSites && user.allowedSites[0]) || 'Eye'];
   for (const sid of siteIds) {
-    if (!constants.SITES.some((s) => s.id === sid)) throw util.badRequest('الموقع غير صحيح.');
+    if (!(await sitesSvc.has(sid))) throw util.badRequest('الموقع غير صحيح.');
     if (!perms.canSite(user, sid)) throw util.forbidden('ليست لديك صلاحية على هذا الموقع.');
   }
 
@@ -161,6 +178,7 @@ async function readPayload(body, user, existing) {
   return {
     contractor_id: contractor.id,
     work_order_id: wo ? wo.id : null,
+    contract_id: contractId,
     site_id: siteIds[0],
     site_ids: `,${siteIds.join(',')},`,
     visit_date: visitDate,
@@ -220,6 +238,11 @@ module.exports = (route) => {
     if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
     if (q.contractorId) { where.push('v.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
     if (q.workOrderId) { where.push('v.work_order_id = ?'); params.push(util.toInt(q.workOrderId)); }
+    if (q.contractId) { where.push('v.contract_id = ?'); params.push(util.toInt(q.contractId)); }
+    if (q.contract) {
+      where.push(`ct.number LIKE ? ESCAPE '\\'`);
+      params.push(util.safeLike(q.contract));
+    }
     if (q.site) { where.push('(v.site_id = ? OR v.site_ids LIKE ?)'); params.push(q.site, `%,${q.site},%`); }
     if (q.status && q.status !== 'all') {
       const list = String(q.status).split(',').filter((s) => constants.VISIT_STATUS_KEYS.includes(s));
@@ -232,14 +255,16 @@ module.exports = (route) => {
     if (text) {
       const like = util.safeLike(text);
       where.push(`(c.name LIKE ? ESCAPE '\\' OR v.work_done LIKE ? ESCAPE '\\' OR v.representatives LIKE ? ESCAPE '\\'
-                  OR v.location LIKE ? ESCAPE '\\' OR w.wo_number LIKE ? ESCAPE '\\' OR v.notes LIKE ? ESCAPE '\\')`);
-      params.push(like, like, like, like, like, like);
+                  OR v.location LIKE ? ESCAPE '\\' OR w.wo_number LIKE ? ESCAPE '\\' OR v.notes LIKE ? ESCAPE '\\'
+                  OR ct.number LIKE ? ESCAPE '\\')`);
+      params.push(like, like, like, like, like, like, like);
     }
 
     const whereSql = where.length ? where.join(' AND ') : '1=1';
     const total = ((await db.prepare(`
       SELECT COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
-      LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql}
+      LEFT JOIN work_orders w ON w.id = v.work_order_id
+      LEFT JOIN contracts ct ON ct.id = v.contract_id WHERE ${whereSql}
     `).get(...params)).c);
 
     const items = (await db.prepare(`
@@ -249,9 +274,11 @@ module.exports = (route) => {
 
     const countsRows = (await db.prepare(`
       SELECT v.status, COUNT(*) AS c FROM visits v JOIN contractors c ON c.id = v.contractor_id
-      LEFT JOIN work_orders w ON w.id = v.work_order_id WHERE ${whereSql} GROUP BY v.status
+      LEFT JOIN work_orders w ON w.id = v.work_order_id
+      LEFT JOIN contracts ct ON ct.id = v.contract_id WHERE ${whereSql} GROUP BY v.status
     `).all(...params));
-    const counts = { all: 0, pending: 0, completed: 0, cancelled: 0 };
+    const counts = { all: 0 };
+    for (const k of constants.VISIT_STATUS_KEYS) counts[k] = 0;
     for (const r of countsRows) { counts[r.status] = r.c; counts.all += r.c; }
 
     return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)), counts };
@@ -504,10 +531,10 @@ module.exports = (route) => {
 
     const id = await tx(async () => {
       const info = (await db.prepare(`
-        INSERT INTO visits (contractor_id, work_order_id, site_id, site_ids, visit_date, visit_time, representatives,
+        INSERT INTO visits (contractor_id, work_order_id, contract_id, site_id, site_ids, visit_date, visit_time, representatives,
           location, work_done, notes, status, created_at, updated_at, created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(data.contractor_id, data.work_order_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(data.contractor_id, data.work_order_id, data.contract_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
         data.representatives, data.location, data.work_done, data.notes, data.status,
         now, now, ctx.user.username, ctx.user.username));
       return Number(info.lastInsertRowid);
@@ -525,10 +552,10 @@ module.exports = (route) => {
     const data = await readPayload(body, ctx.user, existing);
 
     (await db.prepare(`
-      UPDATE visits SET contractor_id = ?, work_order_id = ?, site_id = ?, site_ids = ?, visit_date = ?, visit_time = ?,
+      UPDATE visits SET contractor_id = ?, work_order_id = ?, contract_id = ?, site_id = ?, site_ids = ?, visit_date = ?, visit_time = ?,
         representatives = ?, location = ?, work_done = ?, notes = ?, status = ?, updated_at = ?, updated_by = ?
       WHERE id = ?
-    `).run(data.contractor_id, data.work_order_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
+    `).run(data.contractor_id, data.work_order_id, data.contract_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
       data.representatives, data.location, data.work_done, data.notes, data.status,
       Date.now(), ctx.user.username, existing.id));
 

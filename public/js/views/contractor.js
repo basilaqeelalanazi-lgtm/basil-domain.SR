@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { state, siteShort, metaLabel } from '../state.js';
+import { state, siteShort, visitSitesShort, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, todayKey, initials } from '../utils.js';
 import {
   contractorStatusBadge, contractStatusBadge, expiryBadge, statusBadge, visitStatusBadge,
@@ -12,14 +12,19 @@ export async function render(el, ctx) {
   const id = Number(ctx.params.id);
   let data = null;
   let plans = [];
+  let activity = [];
   let activeTab = 'contracts';
 
   async function load() {
-    const [detail, planData] = await Promise.all([
+    const [detail, planData, actData] = await Promise.all([
       api.get(`/api/contractors/${id}`),
       api.get('/api/visits/plans').catch(() => ({ plans: [] })),
+      state.perms.canViewActivity
+        ? api.get(`/api/contractors/${id}/activity?size=50`).catch(() => ({ items: [] }))
+        : Promise.resolve({ items: [] }),
     ]);
     data = detail;
+    activity = actData.items || [];
     plans = (planData.plans || [])
       .filter((p) => String(p.contractor_id) === String(id))
       .sort((a, b) => {
@@ -98,13 +103,27 @@ export async function render(el, ctx) {
   function visitsHtml() {
     if (!data.visits.length) return emptyState({ iconName: 'visits', title: 'لا توجد زيارات مسجلة' });
     return `<div class="table-wrap"><table class="data">
-      <thead><tr><th>التاريخ</th><th>أمر العمل</th><th>الأعمال المنفذة</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>أمر العمل</th><th>العقد</th><th>الموقع</th><th>الأعمال المنفذة</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${data.visits.map((v) => `<tr class="clickable" data-visit="${v.id}">
         <td class="cell-nowrap">${esc(fmtDayKey(v.visit_date))}</td>
         <td>${v.wo_number ? `<span class="badge badge-soft mono">#${esc(v.wo_number)}</span>` : '<span class="text-muted fs-11">عامة</span>'}</td>
+        <td class="cell-nowrap">${v.contract_number ? `<span class="badge badge-soft mono">${esc(v.contract_number)}</span>` : '—'}</td>
+        <td class="cell-nowrap fs-11">${esc(visitSitesShort(v))}</td>
         <td><div class="cell-desc">${esc(v.work_done || '—')}</div></td>
         <td>${visitStatusBadge(v.status)}</td>
         <td class="cell-actions"><a class="row-icon-btn" href="#/visits?open=${v.id}" title="عرض">${icon('chevron-left')}</a></td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function activityHtml() {
+    if (!activity.length) return emptyState({ iconName: 'activity', title: 'لا يوجد نشاط مسجل بعد' });
+    return `<div class="table-wrap"><table class="data">
+      <thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead>
+      <tbody>${activity.map((a) => `<tr>
+        <td class="cell-nowrap fs-11">${esc(fmtDateTime(a.at))}</td>
+        <td class="cell-nowrap">${esc(a.name || a.username || '—')}</td>
+        <td><span class="badge badge-soft">${esc(a.action)}</span></td>
+        <td class="cell-desc">${esc(a.details || '—')}</td>
       </tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -129,6 +148,7 @@ export async function render(el, ctx) {
     const canManage = state.perms.canManageContractors;
     const canManageContracts = state.perms.canManageContracts;
     const activeContract = data.contracts.find((k) => k.status === 'active' && (!k.end_date || k.end_date >= todayKey()));
+    const serviceSiteIds = String(c.service_sites || '').split(',').map((s) => s.trim()).filter(Boolean);
 
     el.innerHTML = `
       <div class="flex-center gap-2 mb-3" style="flex-wrap:wrap">
@@ -200,11 +220,13 @@ export async function render(el, ctx) {
               <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'orders' ? 'active' : ''}" data-tab="orders">${icon('orders')} أوامر العمل <span class="n">${fmtNum(data.workOrders.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} الملفات <span class="n">${fmtNum(data.attachments.length)}</span></button>
+              ${state.perms.canViewActivity ? `<button type="button" class="tab ${activeTab === 'activity' ? 'active' : ''}" data-tab="activity">${icon('activity')} السجل <span class="n">${fmtNum(activity.length)}</span></button>` : ''}
             </div>
             <div class="tab-panel ${activeTab === 'contracts' ? '' : 'hidden'}" data-panel="contracts" style="padding:0">${contractsHtml()}</div>
             <div class="tab-panel ${activeTab === 'visits' ? '' : 'hidden'}" data-panel="visits" style="padding:0">${visitsHtml()}</div>
             <div class="tab-panel ${activeTab === 'orders' ? '' : 'hidden'}" data-panel="orders" style="padding:0">${ordersHtml()}</div>
             <div class="tab-panel ${activeTab === 'files' ? '' : 'hidden'}" data-panel="files"><div id="cp-att"></div></div>
+            ${state.perms.canViewActivity ? `<div class="tab-panel ${activeTab === 'activity' ? '' : 'hidden'}" data-panel="activity" style="padding:0">${activityHtml()}</div>` : ''}
           </section>
         </div>
 
@@ -212,10 +234,17 @@ export async function render(el, ctx) {
           <div class="mini-card">
             <div class="mc-head">${icon('user')} بيانات التواصل</div>
             <div style="display:grid;gap:7px;font-size:12.5px">
+              <div><span class="text-muted fs-11">الشخص المسؤول</span><div>${esc(c.contact_person || c.name)}</div></div>
               <div><span class="text-muted fs-11">الجوال</span><div>${esc(c.phone || '—')}</div></div>
               <div><span class="text-muted fs-11">البريد</span><div dir="ltr" style="text-align:right">${esc(c.email || '—')}</div></div>
               <div><span class="text-muted fs-11">العنوان</span><div>${esc(c.address || '—')}</div></div>
-              <div><span class="text-muted fs-11">الرقم الضريبي / السجل</span><div>${esc(c.tax_number || '—')}</div></div>
+              <div><span class="text-muted fs-11">السجل التجاري</span><div class="mono">${esc(c.cr_number || '—')}</div></div>
+              <div><span class="text-muted fs-11">الرقم الضريبي</span><div class="mono">${esc(c.tax_number || '—')}</div></div>
+              <div><span class="text-muted fs-11">مواقع الخدمة</span>
+                <div class="flex-center gap-1" style="flex-wrap:wrap">${serviceSiteIds.length
+                  ? serviceSiteIds.map((sid) => `<span class="badge badge-soft">${esc(siteShort(sid))}</span>`).join('')
+                  : '<span>جميع المواقع</span>'}</div>
+              </div>
             </div>
           </div>
           <div class="mini-card">

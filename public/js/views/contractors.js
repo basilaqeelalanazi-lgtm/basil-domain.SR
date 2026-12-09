@@ -16,24 +16,29 @@ const STATUS_TABS = [
 
 export async function openContractorForm(contractor, onDone) {
   const isEdit = !!contractor;
+  const serviceSites = String(contractor?.service_sites || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const sites = state.meta.sites || [];
   const m = modal({
     title: isEdit ? 'تعديل بيانات المقاول' : 'إضافة مقاول باطن',
     size: 'wide',
     body: `<form id="c-form"><div id="c-form-error" class="alert alert-error hidden mb-3"></div>
       <div class="form-grid">
-        <div class="field"><label>اسم المقاول <span class="req">*</span></label>
-          <input type="text" name="name" maxlength="200" required value="${esc(contractor?.name || '')}" placeholder="الاسم أو اسم المسؤول">
+        <div class="field"><label>اسم الشركة / المقاول <span class="req">*</span></label>
+          <input type="text" name="name" maxlength="200" required value="${esc(contractor?.name || '')}" placeholder="الاسم المسجل">
         </div>
-        <div class="field"><label>الشركة / المؤسسة</label>
+        <div class="field"><label>الشخص المسؤول</label>
+          <input type="text" name="contactPerson" maxlength="200" value="${esc(contractor?.contact_person || '')}" placeholder="اسم مسؤول التواصل">
+        </div>
+        <div class="field"><label>الاسم التجاري (إن اختلف)</label>
           <input type="text" name="company" maxlength="200" value="${esc(contractor?.company || '')}" placeholder="الاسم التجاري">
         </div>
-        <div class="field"><label>الجوال</label>
+        <div class="field"><label>رقم التواصل</label>
           <input type="tel" name="phone" maxlength="50" value="${esc(contractor?.phone || '')}" placeholder="05xxxxxxxx">
         </div>
         <div class="field"><label>البريد الإلكتروني</label>
           <input type="email" name="email" maxlength="150" value="${esc(contractor?.email || '')}" placeholder="name@company.com">
         </div>
-        <div class="field"><label>التخصص</label>
+        <div class="field"><label>التخصص / نوع الأعمال</label>
           <input type="text" name="specialty" maxlength="150" value="${esc(contractor?.specialty || '')}" placeholder="تكييف، كهرباء، سباكة…">
         </div>
         <div class="field"><label>الحالة</label>
@@ -41,11 +46,20 @@ export async function openContractorForm(contractor, onDone) {
             ${(state.meta.contractorStatuses || []).map((s) => `<option value="${s.key}" ${s.key === (contractor?.status || 'active') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
           </select>
         </div>
+        <div class="field"><label>السجل التجاري</label>
+          <input type="text" name="crNumber" maxlength="50" value="${esc(contractor?.cr_number || '')}" placeholder="رقم السجل التجاري">
+        </div>
+        <div class="field"><label>الرقم الضريبي</label>
+          <input type="text" name="taxNumber" maxlength="50" value="${esc(contractor?.tax_number || '')}" placeholder="الرقم الضريبي (إن وجد)">
+        </div>
+        <div class="field span-2"><label>المواقع التي يقدم فيها خدماته</label>
+          <div class="flex" style="gap:16px;flex-wrap:wrap;padding-top:4px">
+            ${sites.map((s) => `<label class="checkbox"><input type="checkbox" name="serviceSites" value="${s.id}" ${serviceSites.includes(s.id) ? 'checked' : ''}> ${esc(s.nameAr)}</label>`).join('')}
+          </div>
+          <div class="hint">اتركها فارغة إن كان المقاول يخدم جميع المواقع.</div>
+        </div>
         <div class="field span-2"><label>العنوان</label>
           <input type="text" name="address" maxlength="300" value="${esc(contractor?.address || '')}">
-        </div>
-        <div class="field"><label>الرقم الضريبي / السجل التجاري</label>
-          <input type="text" name="taxNumber" maxlength="50" value="${esc(contractor?.tax_number || '')}">
         </div>
         <div class="field span-2"><label>ملاحظات</label>
           <textarea name="notes" rows="3" maxlength="3000">${esc(contractor?.notes || '')}</textarea>
@@ -64,6 +78,7 @@ export async function openContractorForm(contractor, onDone) {
     const btn = m.foot.querySelector('#c-submit');
     const fd = new FormData(form);
     const body = Object.fromEntries(fd.entries());
+    body.serviceSites = fd.getAll('serviceSites');
     setLoading(btn, true);
     try {
       const res = isEdit
@@ -99,6 +114,7 @@ export async function render(el, ctx) {
       sub: 'ملفات كاملة لكل مقاول: العقود، الزيارات، أوامر العمل والمستندات.',
       actions: canManage ? `<button type="button" class="btn btn-primary" id="contractor-new">${icon('plus')} إضافة مقاول</button>` : '',
     })}
+    <div class="kpi-grid mb-3" id="c-kpis"></div>
     <div class="toolbar">
       <div class="search-field">${icon('search')}
         <input type="search" id="c-search" placeholder="الاسم، الشركة، الجوال، التخصص…" value="${esc(F.q)}" autocomplete="off">
@@ -123,6 +139,28 @@ export async function render(el, ctx) {
   const loadingEl = el.querySelector('#c-loading');
   const searchEl = el.querySelector('#c-search');
   const clearBtn = el.querySelector('#c-clear');
+  const kpisEl = el.querySelector('#c-kpis');
+
+  function renderKpis(res) {
+    const k = res.counts || {};
+    const cc = res.contractCounts || {};
+    const tiles = [
+      { label: 'إجمالي المقاولين', value: k.all, iconName: 'contractors', tone: 'gold',
+        foot: `نشط: <b class="mono">${fmtNum(k.active)}</b> · موقوف: <b class="mono">${fmtNum(k.suspended)}</b>` },
+      { label: 'المقاولون المؤرشفون', value: k.archived, iconName: 'archive', tone: 'slate', foot: 'ملفات محفوظة دون حذف' },
+      { label: 'إجمالي العقود', value: cc.all, iconName: 'contracts', tone: 'emerald',
+        foot: `سارية: <b class="mono">${fmtNum(cc.active)}</b>` },
+      { label: 'عقود منتهية أو مؤرشفة', value: (Number(cc.expired) || 0) + (Number(cc.archived) || 0),
+        iconName: 'calendar', tone: 'orange',
+        foot: `منتهية: <b class="mono">${fmtNum(cc.expired)}</b> · مؤرشفة: <b class="mono">${fmtNum(cc.archived)}</b>` },
+    ];
+    kpisEl.innerHTML = tiles.map((t) => `<div class="kpi" style="cursor:default">
+      <div class="kpi-icon tone-${t.tone}">${icon(t.iconName)}</div>
+      <div class="kpi-label">${esc(t.label)}</div>
+      <div class="kpi-value mono">${fmtNum(t.value)}</div>
+      <div class="kpi-foot">${t.foot}</div>
+    </div>`).join('');
+  }
 
   function renderTabs(counts = {}) {
     tabsEl.innerHTML = STATUS_TABS.map((t) => `<button type="button" class="seg-btn ${F.status === t.key ? 'active' : ''}" data-tab="${t.key}">
@@ -194,6 +232,7 @@ export async function render(el, ctx) {
     loadingEl.classList.remove('hidden');
     try {
       const res = await api.get(`/api/contractors${qstring({ status: F.status, q: F.q, page: F.page, size: F.size })}`);
+      renderKpis(res);
       renderTabs(res.counts);
       renderRows(res);
       pagerEl.innerHTML = pagerHtml(res);

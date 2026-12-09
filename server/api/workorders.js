@@ -7,6 +7,7 @@ const { db, tx } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
 const constants = require('../constants');
+const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { cache, invalidateData } = require('../cache');
 
@@ -368,7 +369,7 @@ module.exports = (route) => {
     const body = await ctx.json();
     const user = ctx.user;
 
-    const site = util.oneOf(body.siteId || body.site_id, constants.SITES.map((s) => s.id), 'الموقع');
+    const site = util.oneOf(body.siteId || body.site_id, await sitesSvc.ids(), 'الموقع');
     if (!perms.canSite(user, site)) throw util.forbidden('لا يمكنك إضافة أمر في هذا الموقع.');
 
     const number = util.requireStr(body.woNumber || body.wo_number, 'رقم أمر العمل', 100);
@@ -434,7 +435,7 @@ module.exports = (route) => {
       if (number !== wo.wo_number) set('wo_number', number);
     }
     if (body.siteId !== undefined) {
-      const site = util.oneOf(body.siteId, constants.SITES.map((s) => s.id), 'الموقع');
+      const site = util.oneOf(body.siteId, await sitesSvc.ids(), 'الموقع');
       if (!perms.canSite(user, site)) throw util.forbidden('لا يمكنك نقل الأمر إلى موقع غير مسموح.');
       if (site !== wo.site_id) set('site_id', site);
     }

@@ -6,6 +6,7 @@ const auth = require('../auth');
 const perms = require('../permissions');
 const util = require('../util');
 const constants = require('../constants');
+const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { cache } = require('../cache');
 
@@ -44,13 +45,14 @@ function cookieValue(req, token, maxAgeSeconds) {
   return parts.join('; ');
 }
 
-function metaPayload() {
+async function metaPayload() {
+  const sites = await sitesSvc.all();
   return cache.wrap('meta:v1', 3600 * 1000, () => ({
     appName: 'نظام إدارة الصيانة وأوامر العمل',
     version: config.APP_VERSION,
     today: util.todayKey(),
     roles: perms.ROLE_LABELS,
-    sites: constants.SITES,
+    sites,
     statuses: constants.STATUSES,
     priorities: constants.PRIORITIES,
     visitStatuses: constants.VISIT_STATUSES,
@@ -62,12 +64,12 @@ function metaPayload() {
   }));
 }
 
-function sessionPayload(user) {
+async function sessionPayload(user) {
   return {
     user,
     permissions: perms.permissionsPayload(user),
     roleLabel: perms.ROLE_LABELS[user.role] || user.role,
-    meta: metaPayload(),
+    meta: await metaPayload(),
   };
 }
 
