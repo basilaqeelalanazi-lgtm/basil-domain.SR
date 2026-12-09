@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring } from '../api.js';
-import { state, siteShort } from '../state.js';
+import { state, siteShort, visitSitesShort } from '../state.js';
 import {
   esc, icon, fmtNum, fmtDayKey, fmtWeekday, fmtTime, todayKey, addDaysKey,
 } from '../utils.js';
@@ -95,8 +95,9 @@ export async function render(el, ctx) {
     </section>
     <section class="panel mt-3" id="plans-panel" style="overflow:hidden">
       <div class="panel-head">
-        <div><h3>جدولة الزيارات الدورية</h3>
-          <div class="sub">مواعيد متكررة لكل المقاولين مع الموعد القادم ووقته.</div></div>
+        <div><h3>جداول المقاولين</h3>
+          <div class="sub">كل المقاولين ومواعيد زياراتهم الدورية؛ المتأخر عن موعده يظهر بالأحمر مع تاريخ الاستحقاق.
+            <span id="plans-overdue-note" class="badge badge-rose hidden" style="margin-inline-start:6px"></span></div></div>
         ${canCreate ? `<button type="button" class="btn btn-sm btn-primary" id="plan-new">${icon('plus')} زيارة دورية</button>` : ''}
       </div>
       <div class="table-wrap" id="plans-wrap">
@@ -108,6 +109,7 @@ export async function render(el, ctx) {
   const kpisEl = el.querySelector('#sched-kpis');
   const tableEl = el.querySelector('#sched-table');
   const plansWrap = el.querySelector('#plans-wrap');
+  const plansNote = el.querySelector('#plans-overdue-note');
   let plans = null;
 
   function renderPeriods() {
@@ -142,7 +144,7 @@ export async function render(el, ctx) {
     return `<tr class="clickable" data-id="${v.id}">
       <td class="cell-nowrap">${when}</td>
       <td><div class="cell-main">${esc(v.contractor_name)}</div><div class="cell-sub">${esc(v.contractor_company || '')}</div></td>
-      <td class="cell-nowrap">${esc(siteShort(v.site_id))}<div class="cell-sub">${esc(v.location || '')}</div></td>
+      <td class="cell-nowrap">${esc(visitSitesShort(v))}<div class="cell-sub">${esc(v.location || '')}</div></td>
       <td>${v.wo_number ? `<span class="badge badge-soft mono">#${esc(v.wo_number)}</span>` : '<span class="text-muted fs-11">عامة</span>'}</td>
       <td><div class="cell-desc">${esc(desc || '—')}</div></td>
       <td>${isLate ? '<span class="badge badge-rose">متأخرة</span>' : visitStatusBadge(v.status)}</td>
@@ -253,12 +255,16 @@ export async function render(el, ctx) {
     const visible = (plans.plans || [])
       .filter((p) => !F.contractorId || String(p.contractor_id) === String(F.contractorId))
       .sort((a, b) => {
+        if (!!a.overdue !== !!b.overdue) return a.overdue ? -1 : 1;
         if (a.active !== b.active) return b.active - a.active;
         if (a.next && b.next) return a.next < b.next ? -1 : (a.next > b.next ? 1 : 0);
         if (a.next) return -1;
         if (b.next) return 1;
         return String(a.contractor_name).localeCompare(String(b.contractor_name), 'ar');
       });
+    const overdueCount = visible.filter((p) => p.overdue).length;
+    plansNote.classList.toggle('hidden', !overdueCount);
+    plansNote.textContent = `${fmtNum(overdueCount)} متأخر`;
     const span = canEdit ? 6 : 5;
     const head = `<thead><tr><th>المقاول</th><th>التكرار</th><th>تبدأ من</th><th>الموعد القادم</th><th>الحالة</th>${canEdit ? '<th></th>' : ''}</tr></thead>`;
 
@@ -275,16 +281,26 @@ export async function render(el, ctx) {
     }
 
     const rows = visible.map((p) => {
+      const time = p.next_time ? `${fmtTime(p.next_time)} · ` : '';
       let when = '<span class="text-muted">—</span>';
       if (p.next) {
         const due = p.days_left !== null && p.days_left <= 7;
-        const time = p.next_time ? `${fmtTime(p.next_time)} · ` : '';
         const left = p.days_left === 0 ? 'اليوم' : `خلال ${fmtNum(p.days_left)} يوم`;
         const mark = p.next_overridden
           ? ` <span class="badge badge-amber" style="font-size:10px;padding:1px 6px" title="الموعد الأصلي: ${esc(fmtDayKey(p.next_due))}">معدّل</span>`
           : '';
         when = `<div class="cell-main">${esc(fmtDayKey(p.next))}${mark}</div>
           <div class="cell-sub">${esc(time)}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
+      }
+      if (p.overdue) {
+        when = `<div class="cell-main text-danger">${esc(fmtDayKey(p.overdue.date))}</div>
+          <div class="cell-sub"><span class="badge badge-rose" style="font-size:10px;padding:1px 6px">متأخر ${fmtNum(p.overdue.days)} يوم</span>
+          ${p.overdue.count > 1 ? `<span class="text-muted"> · ${fmtNum(p.overdue.count)} مواعيد فائتة</span>` : ''}</div>
+          ${p.next ? `<div class="cell-sub">القادم: ${esc(fmtDayKey(p.next))}${p.next_time ? ' · ' + esc(fmtTime(p.next_time)) : ''}</div>` : ''}`;
+      }
+      const schedDate = p.overdue ? p.overdue.date : p.next;
+      if (canCreate && schedDate) {
+        when += `<div style="margin-top:4px"><button type="button" class="btn btn-sm btn-ghost" data-plan-sched="${p.id}" title="جدولة زيارة لهذا الموعد وربطها بأمر عمل">${icon('plus')} جدولة زيارة</button></div>`;
       }
       return `<tr class="${p.active ? '' : 'plan-off'}">
         <td><div class="cell-main">${esc(p.contractor_name)}</div><div class="cell-sub">${esc(p.contractor_company || '')}${p.title ? ` · ${esc(p.title)}` : ''}</div></td>
@@ -293,6 +309,7 @@ export async function render(el, ctx) {
         <td class="cell-nowrap">${when}</td>
         <td>${p.active ? '<span class="badge badge-emerald">نشط</span>' : '<span class="badge badge-slate">موقوف</span>'}</td>
         ${canEdit ? `<td class="cell-actions">
+          <button type="button" class="row-icon-btn" data-plan-view="${p.id}" title="عرض جدول زيارات المقاول">${icon('eye')}</button>
           ${p.next ? `<button type="button" class="row-icon-btn" data-plan-adjust="${p.id}" title="تعديل موعد الزيارة القادمة">${icon('calendar')}</button>` : ''}
           <button type="button" class="row-icon-btn" data-plan-edit="${p.id}" title="تعديل">${icon('edit')}</button>
           <button type="button" class="row-icon-btn danger" data-plan-del="${p.id}" title="حذف">${icon('trash')}</button>
@@ -301,6 +318,18 @@ export async function render(el, ctx) {
     }).join('');
 
     plansWrap.innerHTML = `<table class="data">${head}<tbody>${rows}</tbody></table>`;
+
+    plansWrap.querySelectorAll('[data-plan-sched]').forEach((b) => b.addEventListener('click', () => {
+      const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planSched);
+      if (!p) return;
+      const date = p.overdue ? p.overdue.date : p.next;
+      scheduleFromPlan(p, date, p.overdue ? (p.visit_time || '') : (p.next_time || ''));
+    }));
+
+    plansWrap.querySelectorAll('[data-plan-view]').forEach((b) => b.addEventListener('click', () => {
+      const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planView);
+      if (p) openPlanSchedule(p);
+    }));
 
     plansWrap.querySelectorAll('[data-plan-adjust]').forEach((b) => b.addEventListener('click', () => {
       const p = (plans.plans || []).find((x) => String(x.id) === b.dataset.planAdjust);
@@ -326,6 +355,56 @@ export async function render(el, ctx) {
         toast('تم حذف الزيارة الدورية.', 'success');
         await loadPlans();
       } catch (err) { errorToast(err); }
+    }));
+  }
+
+  function scheduleFromPlan(plan, date, time) {
+    if (!canCreate) { toast('ليست لديك صلاحية جدولة الزيارات.', 'error'); return; }
+    if (!date) { toast('لا يوجد موعد لهذه الزيارة الدورية.', 'error'); return; }
+    openVisitForm(null, {
+      scheduled: true,
+      contractorId: plan.contractor_id,
+      visitDate: date,
+      visitTime: time || '',
+    }, {
+      lookups, sites,
+      onSaved: async () => { await load(); await loadPlans(); },
+    });
+  }
+
+  function openPlanSchedule(plan) {
+    const rows = (plan.occurrences || []).map((d) => `<tr>
+      <td class="cell-nowrap">${esc(fmtDayKey(d))}</td>
+      <td class="cell-nowrap">${esc(dayLabel(d))}</td>
+      <td class="cell-nowrap">${plan.visit_time ? esc(fmtTime(plan.visit_time)) : '—'}</td>
+      <td class="cell-actions">${canCreate ? `<button type="button" class="btn btn-sm" data-sched-date="${esc(d)}">${icon('plus')} جدولة</button>` : ''}</td>
+    </tr>`).join('');
+
+    const overdueHtml = plan.overdue
+      ? `<div class="alert alert-error mb-3" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span>متأخر عن موعد ${esc(fmtDayKey(plan.overdue.date))} بـ ${fmtNum(plan.overdue.days)} يوم${plan.overdue.count > 1 ? ` (${fmtNum(plan.overdue.count)} مواعيد فائتة)` : ''}.</span>
+          <span class="spacer" style="flex:1"></span>
+          ${canCreate ? `<button type="button" class="btn btn-sm" data-sched-date="${esc(plan.overdue.date)}">جدولة الزيارة المتأخرة</button>` : ''}
+        </div>`
+      : '';
+
+    const body = overdueHtml + (rows
+      ? `<div class="table-wrap"><table class="data">
+          <thead><tr><th>التاريخ</th><th>اليوم</th><th>الوقت</th><th></th></tr></thead>
+          <tbody>${rows}</tbody></table></div>`
+      : emptyState({ iconName: 'calendar', title: 'لا توجد مواعيد قادمة', sub: 'عدّل تاريخ البداية أو التكرار لإعادة بناء الجدول.' }));
+
+    const m = modal({
+      title: `جدول زيارات ${plan.contractor_name}`,
+      sub: `${intervalLabel(plan.interval_months)}${plan.title ? ` · ${plan.title}` : ''} — المواعيد القادمة خلال 12 شهراً.`,
+      size: 'wide',
+      body,
+      footer: '<button class="btn" data-close>إغلاق</button>',
+    });
+    m.foot.querySelector('[data-close]').addEventListener('click', m.close);
+    m.body.querySelectorAll('[data-sched-date]').forEach((b) => b.addEventListener('click', () => {
+      m.close();
+      scheduleFromPlan(plan, b.dataset.schedDate, plan.visit_time || '');
     }));
   }
 

@@ -215,6 +215,40 @@ test('creates a linked visit and serves its detail', async () => {
   assert.ok(schedule.data.items.some((v) => v.id === upcoming.data.visit.id));
   assert.ok(schedule.data.counts.total >= 1);
 
+  // زيارة واحدة تشمل الموقعين
+  const multi = await req('/api/visits', {
+    method: 'POST',
+    body: {
+      contractorId,
+      siteIds: ['Eye', 'Dhahran'],
+      visitDate: '2026-12-11',
+      workDone: 'زيارة للموقعين',
+      status: 'pending',
+    },
+  });
+  assert.equal(multi.status, 200);
+  assert.equal(multi.data.visit.site_ids, ',Eye,Dhahran,');
+  const multiId = multi.data.visit.id;
+
+  for (const site of ['Eye', 'Dhahran']) {
+    const filtered = await req(`/api/visits?site=${site}`);
+    assert.ok(filtered.data.items.some((v) => v.id === multiId), `زيارة الموقعين تظهر في فلتر ${site}`);
+  }
+
+  const narrowed = await req(`/api/visits/${multiId}`, { method: 'PATCH', body: { siteIds: ['Dhahran'] } });
+  assert.equal(narrowed.status, 200);
+  assert.equal(narrowed.data.visit.site_ids, ',Dhahran,');
+  const eyeOnly = await req('/api/visits?site=Eye');
+  assert.ok(!eyeOnly.data.items.some((v) => v.id === multiId));
+  const dhahranOnly = await req('/api/visits?site=Dhahran');
+  assert.ok(dhahranOnly.data.items.some((v) => v.id === multiId));
+
+  const badSite = await req('/api/visits', {
+    method: 'POST',
+    body: { contractorId, siteIds: ['Mars'], visitDate: '2026-12-12', status: 'pending' },
+  });
+  assert.equal(badSite.status, 400);
+
   globalThis.__testIds.visitId = visitId;
 });
 

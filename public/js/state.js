@@ -56,6 +56,24 @@ export function siteShort(id) {
   return id === 'Eye' ? 'العيون' : id === 'Dhahran' ? 'الظهران' : s.nameAr;
 }
 
+/** مواقع الزيارة (قد تشمل أكثر من موقع) */
+export function visitSites(v) {
+  if (!v) return [];
+  if (v.site_ids) {
+    const list = String(v.site_ids).split(',').map((s) => s.trim()).filter(Boolean);
+    if (list.length) return [...new Set(list)];
+  }
+  return v.site_id ? [v.site_id] : [];
+}
+
+export function visitSitesShort(v) {
+  return visitSites(v).map(siteShort).join(' + ') || '—';
+}
+
+export function visitSitesName(v) {
+  return visitSites(v).map(siteName).join(' + ') || '—';
+}
+
 export function metaLabel(list, key, field = 'ar') {
   const item = (list || []).find((x) => x.key === key);
   return item ? item[field] : (key || '—');

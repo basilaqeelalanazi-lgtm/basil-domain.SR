@@ -62,6 +62,11 @@ export async function render(el, ctx) {
           when = `<div class="cell-main">${esc(fmtDayKey(p.next))}${mark}</div>
             <div class="cell-sub">${p.next_time ? `${esc(fmtTime(p.next_time))} · ` : ''}<span class="${due ? 'text-danger' : ''}">${esc(left)}</span></div>`;
         }
+        if (p.overdue) {
+          when = `<div class="cell-main text-danger">${esc(fmtDayKey(p.overdue.date))}</div>
+            <div class="cell-sub"><span class="badge badge-rose" style="font-size:10px;padding:1px 6px">متأخر ${fmtNum(p.overdue.days)} يوم</span></div>
+            ${p.next ? `<div class="cell-sub">القادم: ${esc(fmtDayKey(p.next))}</div>` : ''}`;
+        }
         return `<tr class="${p.active ? '' : 'plan-off'}">
           <td class="cell-nowrap"><span class="badge badge-soft">${esc(intervalLabel(p.interval_months))}</span></td>
           <td class="cell-nowrap fs-11">${esc(fmtDayKey(p.start_date))}</td>

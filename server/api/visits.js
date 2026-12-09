@@ -11,7 +11,20 @@ function siteClause(user, alias = 'v') {
   const sites = perms.allowedSites(user);
   if (sites === null) return { sql: '', params: [] };
   if (!sites.length) return { sql: ' AND 0', params: [] };
-  return { sql: ` AND ${alias}.site_id IN (${sites.map(() => '?').join(',')})`, params: sites };
+  const likes = sites.map(() => `${alias}.site_ids LIKE ?`);
+  return {
+    sql: ` AND (${alias}.site_id IN (${sites.map(() => '?').join(',')}) OR ${likes.join(' OR ')})`,
+    params: [...sites, ...sites.map((s) => `%,${s},%`)],
+  };
+}
+
+function rowSiteIds(row) {
+  if (!row) return [];
+  if (row.site_ids) {
+    const list = String(row.site_ids).split(',').map((s) => s.trim()).filter(Boolean);
+    if (list.length) return [...new Set(list)];
+  }
+  return row.site_id ? [row.site_id] : [];
 }
 
 const SELECT_VISIT = `
@@ -92,7 +105,8 @@ function daysBetween(from, to) {
 async function getVisit(id, user) {
   const row = (await db.prepare('SELECT * FROM visits WHERE id = ?').get(util.toInt(id)));
   if (!row) throw util.notFound('الزيارة غير موجودة.');
-  if (row.site_id && !perms.canSite(user, row.site_id)) throw util.forbidden('ليست لديك صلاحية الوصول لهذه الزيارة.');
+  const ids = rowSiteIds(row);
+  if (ids.length && !ids.some((s) => perms.canSite(user, s))) throw util.forbidden('ليست لديك صلاحية الوصول لهذه الزيارة.');
   return row;
 }
 
@@ -125,18 +139,30 @@ async function readPayload(body, user, existing) {
     if (!perms.canSite(user, wo.site_id)) throw util.forbidden('لا يمكنك ربط زيارة بأمر عمل خارج نطاقك.');
   }
 
-  let siteId = body.siteId !== undefined ? util.cleanStr(body.siteId, 20) : (existing ? existing.site_id : '');
-  if (wo) siteId = wo.site_id;
-  if (!siteId) siteId = (user.allowedSites && user.allowedSites[0]) || 'Eye';
-  if (!constants.SITES.some((s) => s.id === siteId)) throw util.badRequest('الموقع غير صحيح.');
-  if (!perms.canSite(user, siteId)) throw util.forbidden('ليست لديك صلاحية على هذا الموقع.');
+  let siteIds = [];
+  if (body.siteIds !== undefined) {
+    const raw = Array.isArray(body.siteIds) ? body.siteIds : [body.siteIds];
+    siteIds = raw.map((s) => util.cleanStr(s, 20)).filter(Boolean);
+  } else if (body.siteId !== undefined) {
+    siteIds = [util.cleanStr(body.siteId, 20)].filter(Boolean);
+  } else if (existing) {
+    siteIds = rowSiteIds(existing);
+  }
+  siteIds = [...new Set(siteIds)];
+  if (wo) siteIds = [wo.site_id, ...siteIds.filter((s) => s !== wo.site_id)];
+  if (!siteIds.length) siteIds = [(user.allowedSites && user.allowedSites[0]) || 'Eye'];
+  for (const sid of siteIds) {
+    if (!constants.SITES.some((s) => s.id === sid)) throw util.badRequest('الموقع غير صحيح.');
+    if (!perms.canSite(user, sid)) throw util.forbidden('ليست لديك صلاحية على هذا الموقع.');
+  }
 
   const status = util.oneOf(body.status, constants.VISIT_STATUS_KEYS, 'حالة الزيارة', existing ? existing.status : 'pending');
 
   return {
     contractor_id: contractor.id,
     work_order_id: wo ? wo.id : null,
-    site_id: siteId,
+    site_id: siteIds[0],
+    site_ids: `,${siteIds.join(',')},`,
     visit_date: visitDate,
     visit_time: visitTime,
     representatives: util.optStr(body.representatives, 500),
@@ -194,7 +220,7 @@ module.exports = (route) => {
     if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
     if (q.contractorId) { where.push('v.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
     if (q.workOrderId) { where.push('v.work_order_id = ?'); params.push(util.toInt(q.workOrderId)); }
-    if (q.site) { where.push('v.site_id = ?'); params.push(q.site); }
+    if (q.site) { where.push('(v.site_id = ? OR v.site_ids LIKE ?)'); params.push(q.site, `%,${q.site},%`); }
     if (q.status && q.status !== 'all') {
       const list = String(q.status).split(',').filter((s) => constants.VISIT_STATUS_KEYS.includes(s));
       if (list.length) { where.push(`v.status IN (${list.map(() => '?').join(',')})`); params.push(...list); }
@@ -243,7 +269,7 @@ module.exports = (route) => {
     const site = siteClause(user);
     if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
     if (q.contractorId) { where.push('v.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
-    if (q.site) { where.push('v.site_id = ?'); params.push(q.site); }
+    if (q.site) { where.push('(v.site_id = ? OR v.site_ids LIKE ?)'); params.push(q.site, `%,${q.site},%`); }
     const baseSql = where.join(' AND ');
 
     const dateWhere = ['v.visit_date >= ?'];
@@ -295,6 +321,18 @@ module.exports = (route) => {
       'SELECT plan_id, due_date, visit_date, visit_time FROM visit_plan_overrides'
     ).all());
 
+    // الزيارات المجدولة أو المنجزة خلال آخر 13 شهراً تُستخدم لمعرفة المواعيد الدورية التي تمت تغطيتها
+    const coveredVisits = await db.prepare(`
+      SELECT contractor_id, visit_date FROM visits
+      WHERE status <> 'cancelled' AND visit_date >= ? AND visit_date <= ?
+    `).all(addMonths(today, -13), today);
+    const servedByContractor = new Map();
+    for (const v of coveredVisits) {
+      const key = Number(v.contractor_id);
+      if (!servedByContractor.has(key)) servedByContractor.set(key, []);
+      servedByContractor.get(key).push(String(v.visit_date).slice(0, 10));
+    }
+
     const plans = rows.map((p) => {
       const config = { interval_months: p.interval_months, start_date: p.start_date, visit_time: p.visit_time };
       const ovMap = ovByPlan.get(p.id) || new Map();
@@ -304,6 +342,31 @@ module.exports = (route) => {
         const e = effectiveOccurrence(config, ovMap, due);
         if (e.date >= today && e.date <= to) occurrences.push(e.date);
       }
+
+      // المتأخر: آخر موعد دوري فات دون وجود زيارة مجدولة أو منجزة قريبة منه
+      let overdue = null;
+      if (Number(p.active)) {
+        const createdKey = new Date(Number(p.created_at) + 3 * 3600 * 1000).toISOString().slice(0, 10);
+        const lookback = addMonths(today, -12);
+        const start = createdKey > lookback ? createdKey : lookback;
+        const served = servedByContractor.get(Number(p.contractor_id)) || [];
+        const isCovered = (e) => served.some((d) => Math.abs(daysBetween(e.date, d)) <= 7);
+        const past = [];
+        for (const due of planOccurrences(config, start, today)) {
+          const e = effectiveOccurrence(config, ovMap, due);
+          if (e.date < today) past.push(e);
+        }
+        const last = past[past.length - 1];
+        if (last && !isCovered(last)) {
+          let count = 0;
+          for (let i = past.length - 1; i >= 0; i--) {
+            if (isCovered(past[i])) break;
+            count++;
+          }
+          overdue = { due: last.due, date: last.date, days: daysBetween(last.date, today), count };
+        }
+      }
+
       return {
         ...p,
         active: Number(p.active) ? 1 : 0,
@@ -314,6 +377,7 @@ module.exports = (route) => {
         next_time: next ? next.time : null,
         next_overridden: next ? next.overridden : false,
         days_left: next ? daysBetween(today, next.date) : null,
+        overdue,
       };
     });
 
@@ -440,10 +504,10 @@ module.exports = (route) => {
 
     const id = await tx(async () => {
       const info = (await db.prepare(`
-        INSERT INTO visits (contractor_id, work_order_id, site_id, visit_date, visit_time, representatives,
+        INSERT INTO visits (contractor_id, work_order_id, site_id, site_ids, visit_date, visit_time, representatives,
           location, work_done, notes, status, created_at, updated_at, created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(data.contractor_id, data.work_order_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
         data.representatives, data.location, data.work_done, data.notes, data.status,
         now, now, ctx.user.username, ctx.user.username));
       return Number(info.lastInsertRowid);
@@ -461,10 +525,10 @@ module.exports = (route) => {
     const data = await readPayload(body, ctx.user, existing);
 
     (await db.prepare(`
-      UPDATE visits SET contractor_id = ?, work_order_id = ?, site_id = ?, visit_date = ?, visit_time = ?,
+      UPDATE visits SET contractor_id = ?, work_order_id = ?, site_id = ?, site_ids = ?, visit_date = ?, visit_time = ?,
         representatives = ?, location = ?, work_done = ?, notes = ?, status = ?, updated_at = ?, updated_by = ?
       WHERE id = ?
-    `).run(data.contractor_id, data.work_order_id, data.site_id, data.visit_date, data.visit_time,
+    `).run(data.contractor_id, data.work_order_id, data.site_id, data.site_ids, data.visit_date, data.visit_time,
       data.representatives, data.location, data.work_done, data.notes, data.status,
       Date.now(), ctx.user.username, existing.id));
 

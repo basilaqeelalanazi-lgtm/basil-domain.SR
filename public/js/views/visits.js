@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring, uploadAttachments } from '../api.js';
-import { state, siteName, siteShort, metaLabel } from '../state.js';
+import { state, siteName, siteShort, visitSites, visitSitesShort, visitSitesName, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtTime, todayKey, debounce, initials } from '../utils.js';
 import {
   viewHeader, visitStatusBadge, statusBadge, emptyState, skeletonRows, pagerHtml, bindPager,
@@ -41,10 +41,17 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
             ${(lookups.contractors || []).map((c) => `<option value="${c.id}" ${String(c.id) === String(visit?.contractor_id || prefill.contractorId || '') ? 'selected' : ''}>${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label>الموقع</label>
-          <select name="siteId" id="v-site">
-            ${sites.map((s) => `<option value="${s.id}" ${s.id === (visit?.site_id || woInfo?.site_id || sites[0]?.id) ? 'selected' : ''}>${esc(s.nameAr)}</option>`).join('')}
-          </select>
+        <div class="field"><label>المواقع <span class="req">*</span></label>
+          <div class="flex" style="gap:16px;flex-wrap:wrap;padding-top:4px">
+            ${sites.map((s) => {
+              const initial = visit ? visitSites(visit) : [];
+              const checked = initial.length
+                ? initial.includes(s.id)
+                : (woInfo ? s.id === woInfo.site_id : s.id === sites[0]?.id);
+              return `<label class="checkbox"><input type="checkbox" name="siteIds" value="${s.id}" ${checked ? 'checked' : ''}> ${esc(s.nameAr)}</label>`;
+            }).join('')}
+          </div>
+          <div class="hint">يمكن اختيار الموقعين معاً إذا شملت الزيارة العيون والظهران.</div>
         </div>
         <div class="field span-2"><label>أمر العمل المرتبط</label>
           <div class="wo-picker">
@@ -95,7 +102,7 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
   const woChip = m.body.querySelector('#v-wo-chip');
   const woSearch = m.body.querySelector('#v-wo-search');
   const woResults = m.body.querySelector('#v-wo-results');
-  const siteSel = m.body.querySelector('#v-site');
+  const siteChecks = [...m.body.querySelectorAll('input[name="siteIds"]')];
 
   function setWo(wo) {
     woHidden.value = wo ? String(wo.id) : '';
@@ -103,7 +110,10 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
       ? `<span class="picked-chip">${icon('orders', 'icon-sm')} #${esc(wo.wo_number)} — ${esc((wo.description || '').slice(0, 50))}
            <button type="button" id="v-wo-clear" title="إزالة">${icon('x')}</button></span>`
       : '';
-    if (wo) siteSel.value = wo.site_id;
+    if (wo) {
+      const box = siteChecks.find((c) => c.value === wo.site_id);
+      if (box) box.checked = true;
+    }
     const clear = woChip.querySelector('#v-wo-clear');
     if (clear) clear.addEventListener('click', () => { setWo(null); woSearch.value = ''; });
     woResults.classList.add('hidden');
@@ -139,9 +149,11 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
     const btn = m.foot.querySelector('#v-submit');
     const fd = new FormData(form);
     if (!fd.get('contractorId')) { errBox.textContent = 'يجب اختيار المقاول.'; errBox.classList.remove('hidden'); return; }
+    const siteIds = siteChecks.filter((c) => c.checked).map((c) => c.value);
+    if (!siteIds.length) { errBox.textContent = 'يجب اختيار موقع واحد على الأقل.'; errBox.classList.remove('hidden'); return; }
     const body = {
       contractorId: Number(fd.get('contractorId')),
-      siteId: fd.get('siteId'),
+      siteIds,
       workOrderId: woHidden.value ? Number(woHidden.value) : null,
       visitDate: fd.get('visitDate'),
       visitTime: fd.get('visitTime') || null,
@@ -322,7 +334,7 @@ export async function render(el, ctx) {
         <td>${v.wo_number ? `<span class="badge badge-soft mono">#${esc(v.wo_number)}</span>` : '<span class="text-muted fs-11">زيارة عامة</span>'}</td>
         <td><div class="cell-desc">${esc(v.work_done || '—')}</div>
           ${v.representatives ? `<div class="cell-sub">${esc(v.representatives)}</div>` : ''}</td>
-        <td class="cell-nowrap">${esc(siteShort(v.site_id))}</td>
+        <td class="cell-nowrap">${esc(visitSitesShort(v))}</td>
         <td>${visitStatusBadge(v.status)}</td>
         <td><button type="button" class="att-quick" data-att="${v.id}" title="مرفقات الزيارة — عرض أو رفع">${icon('paperclip')}<span>${fmtNum(v.attachments_count)}</span></button></td>
         <td class="cell-actions">
@@ -463,7 +475,7 @@ export async function render(el, ctx) {
             <div class="info-item"><div class="k">المقاول</div><div class="v">${esc(v.contractor_name)}</div>
               <div class="cell-sub">${esc(v.contractor_company || '')}</div></div>
             <div class="info-item"><div class="k">التاريخ والوقت</div><div class="v">${esc(fmtDayKey(v.visit_date))}${v.visit_time ? ' — ' + esc(fmtTime(v.visit_time)) : ''}</div></div>
-            <div class="info-item"><div class="k">الموقع</div><div class="v">${esc(siteName(v.site_id))}</div></div>
+            <div class="info-item"><div class="k">الموقع</div><div class="v">${esc(visitSitesName(v))}</div></div>
             <div class="info-item"><div class="k">أمر العمل المرتبط</div><div class="v">${d.order ? '#' + esc(d.order.wo_number) : '—'}</div></div>
             <div class="info-item"><div class="k">المنفّذون</div><div class="v" style="font-weight:500">${esc(v.representatives || '—')}</div></div>
             <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v" style="font-weight:500">${esc(v.location || '—')}</div></div>

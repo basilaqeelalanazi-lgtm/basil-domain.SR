@@ -32,11 +32,23 @@ function siteClause(user, alias = 'w') {
   return { sql: ` AND ${alias}.site_id IN (${sites.map(() => '?').join(',')})`, params: sites };
 }
 
+function visitSiteClause(user) {
+  const sites = perms.allowedSites(user);
+  if (sites === null) return { sql: '', params: [] };
+  if (!sites.length) return { sql: ' AND 0', params: [] };
+  const likes = sites.map(() => 'v.site_ids LIKE ?');
+  return {
+    sql: ` AND (v.site_id IN (${sites.map(() => '?').join(',')}) OR ${likes.join(' OR ')})`,
+    params: [...sites, ...sites.map((s) => `%,${s},%`)],
+  };
+}
+
 module.exports = (route) => {
   route('GET', '/api/dashboard', {}, async (ctx) => {
     const user = ctx.user;
     const period = parsePeriod(ctx.query);
     const site = siteClause(user, 'w');
+    const vSite = visitSiteClause(user);
     const key = `dash:${user.role}:${(user.allowedSites || []).join(',')}:${period.from}:${period.to}`;
 
     return cache.wrap(key, 10 * 1000, async () => {
@@ -78,8 +90,8 @@ module.exports = (route) => {
       const visitsCount = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM visits v
         WHERE v.visit_date BETWEEN ? AND ?
-        ${site.sql.replace('w.', 'v.')}
-      `).get(period.from, period.to, ...site.params)).c);
+        ${vSite.sql}
+      `).get(period.from, period.to, ...vSite.params)).c);
 
       const contractorsActive = ((await db.prepare(`
         SELECT COUNT(*) AS c FROM contractors WHERE status = 'active'
@@ -141,8 +153,8 @@ module.exports = (route) => {
         const eKey = e.toISOString().slice(0, 10);
         const c = ((await db.prepare(`
           SELECT COUNT(*) AS c FROM visits v
-          WHERE v.visit_date BETWEEN ? AND ?${site.sql.replace('w.', 'v.')}
-        `).get(sKey, eKey, ...site.params)).c);
+          WHERE v.visit_date BETWEEN ? AND ?${vSite.sql}
+        `).get(sKey, eKey, ...vSite.params)).c);
         visitsTrend.push({ weekStart: sKey, weekEnd: eKey, count: c });
       }
 
@@ -159,9 +171,9 @@ module.exports = (route) => {
                c.name AS contractor_name, w.wo_number, w.id AS wo_id
         FROM visits v JOIN contractors c ON c.id = v.contractor_id
         LEFT JOIN work_orders w ON w.id = v.work_order_id
-        WHERE 1=1${site.sql.replace('w.', 'v.')}
+        WHERE 1=1${vSite.sql}
         ORDER BY v.visit_date DESC, v.id DESC LIMIT 5
-      `).all(...site.params));
+      `).all(...vSite.params));
 
       const recentActivity = (await db.prepare(`
         SELECT h.id, h.action, h.details, h.username, h.name, h.created_at,
