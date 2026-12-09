@@ -291,6 +291,82 @@ export function openImageViewer(a) {
   overlay.querySelector('[data-viewer-close]').focus();
 }
 
+const IMAGE_MAX_EDGE = 2048;
+const IMAGE_SKIP_BELOW = 300 * 1024;
+
+function decodeImage(file) {
+  if (typeof createImageBitmap === 'function') {
+    return createImageBitmap(file).catch(() => decodeViaTag(file));
+  }
+  return decodeViaTag(file);
+}
+
+function decodeViaTag(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode_failed')); };
+    img.src = url;
+  });
+}
+
+/**
+ * يضغط صور الكاميرا/الجوال قبل الرفع: تصغير لأطول ضلع 2048 وتحويل JPEG بجودة عالية،
+ * مع الحفاظ على PNG إن كان صغيراً وبدون شفافية مهدورة.
+ */
+export async function compressImage(file) {
+  const type = file.type || '';
+  if (!type.startsWith('image/') || type === 'image/gif' || type === 'image/svg+xml') return file;
+  if (file.size < IMAGE_SKIP_BELOW) return file;
+
+  let bmp;
+  try { bmp = await decodeImage(file); } catch (_) { return file; }
+  const w0 = bmp.width || bmp.naturalWidth;
+  const h0 = bmp.height || bmp.naturalHeight;
+  if (!w0 || !h0) return file;
+
+  const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale));
+  const h = Math.max(1, Math.round(h0 * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+
+  const draw = (whiteBg) => {
+    ctx.clearRect(0, 0, w, h);
+    if (whiteBg) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+    ctx.drawImage(bmp, 0, 0, w, h);
+  };
+  const encode = (mime, q) => new Promise((resolve) => canvas.toBlob(resolve, mime, q));
+
+  draw(false);
+  let blob = null;
+  let mime = 'image/jpeg';
+  if (type === 'image/png') {
+    const png = await encode('image/png');
+    if (png && png.size <= 1.5 * 1024 * 1024) { blob = png; mime = 'image/png'; }
+  }
+  if (!blob) {
+    draw(true);
+    blob = await encode('image/jpeg', 0.9);
+    if (blob && blob.size > 1.2 * 1024 * 1024) {
+      const smaller = await encode('image/jpeg', 0.8);
+      if (smaller && smaller.size < blob.size) blob = smaller;
+    }
+    mime = 'image/jpeg';
+  }
+  if (bmp.close) bmp.close();
+  if (!blob || blob.size >= file.size) return file;
+
+  const ext = mime === 'image/png' ? '.png' : '.jpg';
+  const base = file.name.replace(/\.[^.]+$/, '') || 'photo';
+  return new File([blob], base + ext, { type: mime, lastModified: Date.now() });
+}
+
 /**
  * يرسم قائمة المرفقات + منطقة الرفع داخل الحاوية ويربط أحداثها.
  * opts: { entityType, entityId, items, reload }
@@ -302,15 +378,18 @@ export function attachmentsSection(container, opts) {
   container.innerHTML = `
     <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
       <div class="fs-12 text-muted">${fmtNum(items.length)} ملف مرفق</div>
-      ${canUpload ? `<button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} رفع ملفات</button>` : ''}
+      ${canUpload ? `<div class="flex-center" style="gap:6px">
+        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} التقاط صورة</button>
+        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} رفع ملفات</button>
+      </div>` : ''}
     </div>
     ${canUpload ? `<div class="dropzone" data-drop>${icon('paperclip')}
         <div style="font-weight:600;font-size:12.5px">اسحب الملفات هنا أو اضغط للاختيار</div>
-        <div class="fs-11">صور، PDF، Word، Excel، نصوص أو ZIP — بحد أقصى 20 ميجابايت للملف</div>
+        <div class="fs-11">صور، PDF، Word، Excel، نصوص أو ZIP — بحد أقصى 20 ميجابايت للملف، وتُضغط الصور تلقائياً قبل الرفع</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
     ${attachmentList(items, entityType)}
-    ${canUpload ? '<input type="file" multiple hidden data-att-input>' : ''}`;
+    ${canUpload ? '<input type="file" multiple hidden data-att-input><input type="file" accept="image/*" capture="environment" hidden data-att-cam-input>' : ''}`;
 
   const byId = new Map(items.map((a) => [String(a.id), a]));
   container.querySelectorAll('[data-view-img]').forEach((node) => {
@@ -328,16 +407,22 @@ export function attachmentsSection(container, opts) {
   if (!canUpload) return;
 
   const input = container.querySelector('[data-att-input]');
+  const camInput = container.querySelector('[data-att-cam-input]');
   const statusEl = container.querySelector('[data-att-status]');
   const drop = container.querySelector('[data-drop]');
   const pick = container.querySelector('[data-att-pick]');
+  const cam = container.querySelector('[data-att-cam]');
 
   async function doUpload(fileList) {
-    const files = Array.from(fileList || []);
+    let files = Array.from(fileList || []);
     if (!files.length) return;
     statusEl.classList.remove('hidden');
-    statusEl.textContent = `جارٍ رفع ${files.length} ملف…`;
     if (drop) drop.classList.add('drag');
+    if (files.some((f) => (f.type || '').startsWith('image/'))) {
+      statusEl.textContent = 'جارٍ ضغط الصور…';
+      files = await Promise.all(files.map((f) => compressImage(f)));
+    }
+    statusEl.textContent = `جارٍ رفع ${files.length} ملف…`;
     try {
       const res = await uploadAttachments(entityType, entityId, files);
       toast(res.message || 'تم رفع الملفات.', 'success');
@@ -351,8 +436,10 @@ export function attachmentsSection(container, opts) {
   }
 
   if (pick) pick.addEventListener('click', () => input.click());
+  if (cam) cam.addEventListener('click', () => camInput.click());
   if (drop) drop.addEventListener('click', () => input.click());
   input.addEventListener('change', () => { doUpload(input.files); input.value = ''; });
+  camInput.addEventListener('change', () => { doUpload(camInput.files); camInput.value = ''; });
   if (drop) {
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
