@@ -7,6 +7,7 @@
  */
 
 const crypto = require('node:crypto');
+const glossary = require('./translate-glossary');
 
 const TARGETS = new Set(['en', 'ar', 'ur', 'hi', 'tl', 'ml', 'bn', 'ne', 'id', 'fr', 'tr', 'es', 'fa']);
 const SOURCES = new Set(['auto', 'ar', 'en']);
@@ -93,11 +94,17 @@ async function translate(text, { from = 'auto', to = 'en' } = {}) {
   if (!SOURCES.has(from)) from = 'auto';
   if (!TARGETS.has(to)) to = 'en';
 
+  if (to === 'en') {
+    const fixed = glossary.lookup(source);
+    if (fixed) return { text: fixed, provider: 'glossary', cached: false };
+  }
+
   const key = cacheKey(source, from, to);
   const memoHit = memoGet(key);
   if (memoHit) return { text: memoHit.text, provider: memoHit.provider, cached: true };
 
   const result = await fetchTranslation(source, from, to);
+  if (to === 'en') result.text = glossary.postprocess(result.text);
   memoSet(key, result);
   return { text: result.text, provider: result.provider, cached: false };
 }

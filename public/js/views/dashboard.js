@@ -19,7 +19,7 @@ function orderRow(r) {
     <div class="avatar sm mono" style="border-radius:9px">#${esc(r.wo_number)}</div>
     <div class="lr-main">
       <div class="lr-title">${esc((isEn() && r.description_en) || r.description || 'بدون وصف')}</div>
-      <div class="lr-sub">${esc(siteShort(r.site_id))} · ${esc(r.department || '')}${r.contractor_name ? ' · ' + esc(r.contractor_name) : ''}</div>
+      <div class="lr-sub">${esc(siteShort(r.site_id))} · ${esc((isEn() && r.department_en) || r.department || '')}${r.contractor_name ? ' · ' + esc(r.contractor_name) : ''}</div>
     </div>
     <div class="lr-end">
       ${statusBadge(r.status)}

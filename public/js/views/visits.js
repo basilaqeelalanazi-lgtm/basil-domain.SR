@@ -1,4 +1,5 @@
 import { api, loadLookups, qstring, uploadAttachments } from '../api.js';
+import { isEn } from '../i18n.js';
 import { state, siteName, siteShort, visitSites, visitSitesShort, visitSitesName, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtTime, todayKey, debounce, initials } from '../utils.js';
 import {
@@ -126,7 +127,7 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
   function setWo(wo) {
     woHidden.value = wo ? String(wo.id) : '';
     woChip.innerHTML = wo
-      ? `<span class="picked-chip">${icon('orders', 'icon-sm')} #${esc(wo.wo_number)} — ${esc((wo.description || '').slice(0, 50))}
+      ? `<span class="picked-chip">${icon('orders', 'icon-sm')} #${esc(wo.wo_number)} — ${esc(((isEn() && wo.description_en) || wo.description || '').slice(0, 50))}
            <button type="button" id="v-wo-clear" title="إزالة">${icon('x')}</button></span>`
       : '';
     if (wo) {
@@ -149,8 +150,8 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
         woResults.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px">لا توجد أوامر مطابقة.</div>';
       } else {
         woResults.innerHTML = res.items.map((w) => `<button type="button" data-pick="${w.id}">
-          <span class="mono" style="font-weight:700">#${esc(w.wo_number)}</span> — ${esc((w.description || '').slice(0, 80))}
-          <div class="fs-11 text-muted">${esc(w.department || '')} · ${esc(siteShort(w.site_id))}</div>
+          <span class="mono" style="font-weight:700">#${esc(w.wo_number)}</span> — ${esc(((isEn() && w.description_en) || w.description || '').slice(0, 80))}
+          <div class="fs-11 text-muted">${esc((isEn() && w.department_en) || w.department || '')} · ${esc(siteShort(w.site_id))}</div>
         </button>`).join('');
         woResults.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
           const wo = res.items.find((x) => String(x.id) === b.dataset.pick);

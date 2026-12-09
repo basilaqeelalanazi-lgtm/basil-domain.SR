@@ -34,7 +34,7 @@ export async function render(el, ctx) {
       <tbody>${rows.map((r) => `<tr class="clickable" data-order="${r.id}">
         <td class="mono cell-main">#${esc(r.wo_number)}</td>
         <td class="cell-nowrap">${esc(siteShort(r.site_id))}</td>
-        <td class="cell-nowrap">${esc(r.department || '—')}</td>
+        <td class="cell-nowrap">${esc((isEn() && r.department_en) || r.department || '—')}</td>
         <td><div class="cell-desc">${esc((isEn() && r.description_en) || r.description || '')}</div></td>
         <td class="cell-nowrap">${esc(r.contractor_name || '—')}</td>
         <td>${statusBadge(r.status)}</td>
@@ -134,7 +134,7 @@ export async function render(el, ctx) {
         </tr></thead>
         <tbody>${rows.map((r) => `<tr>
           ${[
-            `#${esc(r.wo_number)}`, esc(r.site_name || siteShort(r.site_id)), esc(r.department || '—'),
+            `#${esc(r.wo_number)}`, esc(r.site_name || siteShort(r.site_id)), esc((isEn() && r.department_en) || r.department || '—'),
             esc((isEn() && r.description_en) || r.description || ''), esc(r.contractor_name || '—'),
             esc((state.meta.statuses.find((x) => x.key === r.status) || {}).ar || r.status),
             r.created_at ? esc(fmtDate(r.created_at)) : '—',

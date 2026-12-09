@@ -38,7 +38,7 @@ async function buildReport(user, date, requestedSite) {
   `).get(start, end, start, end, start, end, start, end, ...site.params);
 
   const selectCols = `
-    w.id, w.wo_number, w.site_id, s.name_ar AS site_name, w.department, w.location, w.description, w.description_en,
+    w.id, w.wo_number, w.site_id, s.name_ar AS site_name, w.department, w.department_en, w.location, w.location_en, w.description, w.description_en,
     w.status, w.priority, w.created_at, w.delivered_at, w.delivered_to, w.closed_at,
     c.name AS contractor_name
   `;

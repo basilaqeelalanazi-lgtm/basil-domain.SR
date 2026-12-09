@@ -319,7 +319,7 @@ export async function renderDetail(el, ctx) {
     el.innerHTML = `
       <div class="flex-center gap-2 mb-3" style="flex-wrap:wrap">
         <a class="btn btn-sm btn-ghost" href="#/work-orders">${icon('arrow')} أوامر العمل</a>
-        <span class="fs-11 text-muted">${esc(siteName(o.site_id))} · ${esc(o.department || '')}</span>
+        <span class="fs-11 text-muted">${esc(siteName(o.site_id))} · ${esc((isEn() && o.department_en) || o.department || '')}</span>
       </div>
 
       <section class="panel">
@@ -350,9 +350,9 @@ export async function renderDetail(el, ctx) {
         <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
           <section class="info-grid">
             <div class="info-item"><div class="k">الموقع</div><div class="v">${esc(o.site_name || siteName(o.site_id))}</div></div>
-            <div class="info-item"><div class="k">القسم</div><div class="v">${esc(o.department || '—')}</div></div>
-            <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v">${esc(o.location || '—')}</div></div>
-            <div class="info-item"><div class="k">المكتب / الوحدة</div><div class="v">${esc(o.office || '—')}</div></div>
+            <div class="info-item"><div class="k">القسم</div><div class="v" id="wo-dept">${esc((isEn() && o.department_en) || o.department || '—')}</div></div>
+            <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v" id="wo-loc">${esc((isEn() && o.location_en) || o.location || '—')}</div></div>
+            <div class="info-item"><div class="k">المكتب / الوحدة</div><div class="v" id="wo-office">${esc((isEn() && o.office_en) || o.office || '—')}</div></div>
             <div class="info-item"><div class="k">تاريخ الإنشاء</div><div class="v">${esc(fmtDateTime(o.created_at))}</div></div>
             <div class="info-item"><div class="k">تاريخ الاستحقاق</div><div class="v">${o.due_date ? esc(fmtDayKey(o.due_date)) : '—'}</div></div>
             <div class="info-item"><div class="k">تاريخ التسليم</div><div class="v">${o.delivered_at ? `${esc(fmtDateTime(o.delivered_at))}` : '—'}</div>
@@ -406,12 +406,21 @@ export async function renderDetail(el, ctx) {
 
     el.querySelectorAll('[data-goto]').forEach((c) => c.addEventListener('click', () => { location.hash = c.dataset.goto; }));
 
-    const descEl = el.querySelector('#wo-desc');
-    const desc = data.order.description || '';
-    if (descEl && isEn() && !data.order.description_en && /[\u0600-\u06FF]/.test(desc)) {
-      api.post('/api/translate', { text: desc, to: 'en' })
-        .then((res) => { if (res && res.translated) descEl.textContent = res.translated; })
-        .catch(() => {});
+    if (isEn()) {
+      const o = data.order;
+      const fields = [
+        ['#wo-desc', 'description_en', o.description],
+        ['#wo-dept', 'department_en', o.department],
+        ['#wo-loc', 'location_en', o.location],
+        ['#wo-office', 'office_en', o.office],
+      ];
+      for (const [selector, enKey, text] of fields) {
+        const node = el.querySelector(selector);
+        if (!node || o[enKey] || !/[\u0600-\u06FF]/.test(text || '')) continue;
+        api.post('/api/translate', { text, to: 'en' })
+          .then((res) => { if (res && res.translated) node.textContent = res.translated; })
+          .catch(() => {});
+      }
     }
 
     attachmentsSection(el.querySelector('#att-holder'), {
@@ -562,11 +571,11 @@ function printDoc(data) {
     </div>
     <div class="p-grid">
       ${rows('الموقع', o.site_name || siteName(o.site_id))}
-      ${rows('القسم', o.department)}
+      ${rows('القسم', (isEn() && o.department_en) || o.department)}
       ${rows('الحالة', metaLabel(state.meta.statuses, o.status))}
       ${rows('الأولوية', metaLabel(state.meta.priorities, o.priority))}
-      ${rows('الموقع / التحويلة', o.location)}
-      ${rows('المكتب / الوحدة', o.office)}
+      ${rows('الموقع / التحويلة', (isEn() && o.location_en) || o.location)}
+      ${rows('المكتب / الوحدة', (isEn() && o.office_en) || o.office)}
       ${rows('تاريخ الإنشاء', fmtDateTime(o.created_at))}
       ${rows('تاريخ الاستحقاق', o.due_date ? fmtDayKey(o.due_date) : '—')}
       ${rows('المقاول', data.contractor?.name)}

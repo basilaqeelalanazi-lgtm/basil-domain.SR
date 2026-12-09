@@ -213,7 +213,7 @@ export async function render(el, ctx) {
             </td>
             <td>
               <div class="cell-desc" title="${esc((isEn() && r.description_en) || r.description)}">${esc((isEn() && r.description_en) || r.description)}</div>
-              <div class="cell-sub">${esc(r.department || '')}${r.location ? ' · ' + esc(r.location) : ''}</div>
+              <div class="cell-sub">${esc((isEn() && r.department_en) || r.department || '')}${(() => { const loc = (isEn() && r.location_en) || r.location; return loc ? ' · ' + esc(loc) : ''; })()}</div>
             </td>
             <td>
               ${statusBadge(r.status)}

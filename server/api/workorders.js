@@ -14,13 +14,14 @@ const translation = require('../translate');
 
 const ARABIC_TEXT = /[\u0600-\u06FF]/;
 
-// تعبئة الوصف الإنجليزي تلقائياً في الخلفية حتى يظهر الواجهة الإنجليزية كاملة.
-async function fillEnglishDescription(id, description, existingEn) {
-  if (existingEn || !ARABIC_TEXT.test(String(description || ''))) return;
+// تعبئة الترجمة الإنجليزية تلقائياً في الخلفية حتى يظهر الواجهة الإنجليزية كاملة.
+async function fillEnglishText(column, id, text, existingEn) {
+  if (process.env.NODE_ENV === 'test') return;
+  if (existingEn || !ARABIC_TEXT.test(String(text || ''))) return;
   try {
-    const result = await translation.translate(description, { from: 'ar', to: 'en' });
+    const result = await translation.translate(text, { from: 'ar', to: 'en' });
     if (!result || !result.text) return;
-    (await db.prepare('UPDATE work_orders SET description_en = ? WHERE id = ?').run(result.text, id));
+    (await db.prepare(`UPDATE work_orders SET ${column} = ? WHERE id = ?`).run(result.text, id));
     invalidateData();
   } catch {
     // الترجمة اختيارية: الواجهة الإنجليزية تترجم عند العرض إن غاب الحقل.
@@ -406,6 +407,8 @@ module.exports = (route) => {
     const dueDate = body.dueDate ? (util.isDateStr(body.dueDate) ? body.dueDate : null) : null;
     const now = Date.now();
     const closedAt = status === 'closed' ? now : null;
+    const location = util.optStr(body.location, 300);
+    const office = util.optStr(body.office, 300);
 
     const id = await tx(async () => {
       const exists = (await db.prepare('SELECT id FROM work_orders WHERE wo_number = ? AND site_id = ?').get(number, site));
@@ -416,7 +419,7 @@ module.exports = (route) => {
           status, priority, contractor_id, contract_id, due_date, created_at, updated_at, closed_at, created_by, updated_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
-        number, site, department, util.optStr(body.location, 300), util.optStr(body.office, 300),
+        number, site, department, location, office,
         description, util.optStr(body.descriptionEn, 5000), status, priority,
         contractor ? contractor.id : null, contract ? contract.id : null, dueDate, now, now, closedAt,
         user.username, user.username,
@@ -428,7 +431,10 @@ module.exports = (route) => {
     });
 
     invalidateData();
-    fillEnglishDescription(id, description, util.optStr(body.descriptionEn, 5000));
+    fillEnglishText('description_en', id, description, util.optStr(body.descriptionEn, 5000));
+    fillEnglishText('location_en', id, location, null);
+    fillEnglishText('office_en', id, office, null);
+    fillEnglishText('department_en', id, department, null);
     const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(id)));
     return { order: row, message: `تم إضافة أمر العمل رقم ${number} بنجاح.` };
   });
@@ -441,6 +447,7 @@ module.exports = (route) => {
 
     const updates = {};
     const changes = [];
+    const translateJobs = [];
 
     function set(field, value) {
       if (value === undefined) return;
@@ -456,16 +463,36 @@ module.exports = (route) => {
       if (!perms.canSite(user, site)) throw util.forbidden('لا يمكنك نقل الأمر إلى موقع غير مسموح.');
       if (site !== wo.site_id) set('site_id', site);
     }
-    if (body.department !== undefined) set('department', util.requireStr(body.department, 'القسم', 200));
-    if (body.location !== undefined) set('location', util.optStr(body.location, 300));
-    if (body.office !== undefined) set('office', util.optStr(body.office, 300));
-    let translateAfter = null;
+    if (body.department !== undefined) {
+      const department = util.requireStr(body.department, 'القسم', 200);
+      set('department', department);
+      if (department !== wo.department) {
+        set('department_en', null);
+        translateJobs.push({ column: 'department_en', text: department });
+      }
+    }
+    if (body.location !== undefined) {
+      const location = util.optStr(body.location, 300);
+      set('location', location);
+      if (location !== wo.location) {
+        set('location_en', null);
+        translateJobs.push({ column: 'location_en', text: location });
+      }
+    }
+    if (body.office !== undefined) {
+      const office = util.optStr(body.office, 300);
+      set('office', office);
+      if (office !== wo.office) {
+        set('office_en', null);
+        translateJobs.push({ column: 'office_en', text: office });
+      }
+    }
     if (body.description !== undefined) {
       const description = util.requireStr(body.description, 'وصف المشكلة', 5000);
       set('description', description);
       if (body.descriptionEn === undefined && description !== wo.description) {
         set('description_en', null);
-        translateAfter = description;
+        translateJobs.push({ column: 'description_en', text: description });
       }
     }
     if (body.descriptionEn !== undefined) set('description_en', util.optStr(body.descriptionEn, 5000));
@@ -525,7 +552,7 @@ module.exports = (route) => {
       invalidateData();
     }
 
-    if (translateAfter !== null) fillEnglishDescription(wo.id, translateAfter, null);
+    for (const job of translateJobs) fillEnglishText(job.column, wo.id, job.text, null);
 
     const row = decorate((await db.prepare(`${SELECT_ROW} WHERE w.id = ?`).get(wo.id)));
     return { order: row, message: 'تم حفظ التعديلات.' };

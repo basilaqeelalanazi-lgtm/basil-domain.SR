@@ -134,7 +134,7 @@ export async function render(el, ctx) {
       <thead><tr><th>رقم الأمر</th><th>القسم</th><th>الوصف</th><th>الموقع</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
       <tbody>${data.workOrders.map((w) => `<tr class="clickable" data-order="${w.id}">
         <td class="mono cell-main">#${esc(w.wo_number)}</td>
-        <td>${esc(w.department || '—')}</td>
+        <td>${esc((isEn() && w.department_en) || w.department || '—')}</td>
         <td><div class="cell-desc">${esc((isEn() && w.description_en) || w.description || '')}</div></td>
         <td class="cell-nowrap">${esc(siteShort(w.site_id))}</td>
         <td>${statusBadge(w.status)}</td>

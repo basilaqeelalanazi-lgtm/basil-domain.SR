@@ -139,7 +139,7 @@ module.exports = (route) => {
     `).all(contractor.id));
 
     const workOrders = (await db.prepare(`
-      SELECT id, wo_number, site_id, department, description, description_en, status, priority, created_at, due_date
+      SELECT id, wo_number, site_id, department, department_en, description, description_en, status, priority, created_at, due_date
       FROM work_orders WHERE contractor_id = ? AND archived = 0 ORDER BY created_at DESC LIMIT 20
     `).all(contractor.id));
 
