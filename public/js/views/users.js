@@ -24,7 +24,7 @@ export async function render(el, ctx) {
   el.innerHTML = `
     ${viewHeader({
       title: 'إدارة المستخدمين',
-      sub: 'الصلاحيات تُطبَّق من الخادم على كل عملية — لا تعتمد على الواجهة فقط',
+      sub: 'إدارة حسابات المستخدمين وأدوارهم ومواقعهم.',
       actions: `<button type="button" class="btn btn-primary" id="us-add">${icon('plus')} مستخدم جديد</button>`,
     })}
     <div class="toolbar">
@@ -45,7 +45,7 @@ export async function render(el, ctx) {
       <div class="panel-head">
         <div>
           <h3>${icon('map-pin', 'icon-sm')} مواقع المنشآت</h3>
-          <div class="sub">المواقع المتاحة في أوامر العمل والزيارات — أضف موقعاً جديداً ليظهر في جميع النماذج والفلاتر.</div>
+          <div class="sub">المواقع المتاحة في أوامر العمل والزيارات والفلاتر.</div>
         </div>
         <button type="button" class="btn btn-sm btn-primary" id="site-add">${icon('plus')} إضافة موقع</button>
       </div>

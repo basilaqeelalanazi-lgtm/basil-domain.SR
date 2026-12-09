@@ -59,7 +59,7 @@ export async function render(el, ctx) {
   ].join('');
 
   el.innerHTML = `
-    ${viewHeader({ title: 'أوامر العمل', sub: 'بحث فوري مع تحميل تدريجي — الأوامر المغلقة تُحمّل عند طلبها فقط.', actions })}
+    ${viewHeader({ title: 'أوامر العمل', sub: 'متابعة جميع أوامر العمل وتصفيتها حسب الحالة والموقع والمقاول.', actions })}
     <div class="toolbar">
       <div class="search-field">
         ${icon('search')}

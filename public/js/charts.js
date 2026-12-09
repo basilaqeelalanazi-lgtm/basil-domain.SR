@@ -1,4 +1,5 @@
 import { esc, fmtNum, fmtDayKey } from './utils.js';
+import { t, isEn } from './i18n.js';
 
 function palette() {
   const dark = document.documentElement.dataset.theme === 'dark';
@@ -44,7 +45,7 @@ export function trendChart(container, data) {
   )).join('');
 
   container.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" width="100%" style="height:auto;display:block" role="img" aria-label="اتجاه الإنشاء والإغلاق">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" style="height:auto;display:block" role="img" aria-label="${t('اتجاه الإنشاء والإغلاق')}">
       ${grid}
       <path d="${area('created')}" fill="${p.fillA}"/>
       <path d="${area('closed')}" fill="${p.fillB}"/>
@@ -73,11 +74,11 @@ export function donutChart(container, items, total) {
 
   container.innerHTML = `
     <div class="flex-center" style="gap:18px;flex-wrap:wrap;justify-content:center">
-      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="توزيع الحالات">
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${t('توزيع الحالات')}">
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="17"/>
         ${segs}
         <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="24" font-weight="800" fill="var(--text)">${fmtNum(total ?? sum)}</text>
-        <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="var(--muted)">أمر عمل</text>
+        <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="var(--muted)">${t('أمر عمل')}</text>
       </svg>
       <div style="display:grid;gap:6px;min-width:150px">
         ${items.map((i) => `<div class="flex-center" style="gap:7px;font-size:11.5px;color:var(--text-2)">
@@ -104,13 +105,13 @@ export function visitsChart(container, data) {
     const bx = padSide + i * slot + (slot - bw) / 2;
     const by = padTop + innerH - h;
     return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 1.5).toFixed(1)}" rx="4"
-      fill="${p.a}" opacity="${0.42 + 0.58 * ((d.count || 0) / max)}"><title>${esc(fmtDayKey(d.weekStart))}: ${fmtNum(d.count)} زيارة</title></rect>
+      fill="${p.a}" opacity="${0.42 + 0.58 * ((d.count || 0) / max)}"><title>${esc(fmtDayKey(d.weekStart))}: ${fmtNum(d.count)} ${isEn() ? 'visits' : 'زيارة'}</title></rect>
       <text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" font-size="9.5" fill="${p.text}" text-anchor="middle">${d.count || ''}</text>
       <text x="${(bx + bw / 2).toFixed(1)}" y="${H - 10}" font-size="9" fill="${p.text}" text-anchor="middle">${esc(fmtDayKey(d.weekStart).replace(/ \d{4}$/, ''))}</text>`;
   }).join('');
 
   container.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" width="100%" style="height:auto;display:block" role="img" aria-label="زيارات آخر 8 أسابيع">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" style="height:auto;display:block" role="img" aria-label="${t('زيارات آخر 8 أسابيع')}">
       <line x1="${padSide}" y1="${padTop + innerH}" x2="${W - padSide}" y2="${padTop + innerH}" stroke="${p.grid}" stroke-width="1"/>
       ${bars}
     </svg>`;

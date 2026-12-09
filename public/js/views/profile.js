@@ -31,7 +31,7 @@ export async function render(el, ctx) {
           </div>
           <div class="alert alert-info" style="margin-top:14px">
             ${icon('shield')}
-            <div>الصلاحيات تُطبَّق على الخادم. لتغيير دورك أو مواقعك تواصل مع مدير النظام.</div>
+            <div>لتغيير دورك أو مواقعك تواصل مع مدير النظام.</div>
           </div>
         </section>
 
@@ -67,7 +67,7 @@ export async function render(el, ctx) {
         </div>
         <div class="mini-card">
           <div class="mc-head">${icon('clock')} الجلسة</div>
-          <div class="fs-12 text-muted">جلسة آمنة عبر ملف تعريف HttpOnly. تنتهي تلقائياً عند عدم الاستخدام وفق سياسة النظام.</div>
+          <div class="fs-12 text-muted">جلسة آمنة تنتهي تلقائياً عند عدم الاستخدام وفق سياسة النظام.</div>
         </div>
       </aside>
     </div>`;

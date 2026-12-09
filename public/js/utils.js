@@ -1,9 +1,23 @@
-const AR_DIGITS = new Intl.NumberFormat('ar-EG-u-nu-latn');
-const DATE_FMT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: '2-digit', month: 'short', year: 'numeric' });
-const DATETIME_FMT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
-  day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-});
-const WEEKDAY_FMT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long' });
+import { isEn } from './i18n.js';
+
+let cachedLang = '';
+let NUM_FMT = null;
+let DATE_FMT = null;
+let DATETIME_FMT = null;
+let WEEKDAY_FMT = null;
+
+function syncFormatters() {
+  const lang = isEn() ? 'en' : 'ar';
+  if (lang === cachedLang && NUM_FMT) return;
+  cachedLang = lang;
+  const loc = lang === 'en' ? 'en-GB' : 'ar-EG-u-nu-latn';
+  NUM_FMT = new Intl.NumberFormat(loc);
+  DATE_FMT = new Intl.DateTimeFormat(loc, { day: '2-digit', month: 'short', year: 'numeric' });
+  DATETIME_FMT = new Intl.DateTimeFormat(loc, {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  WEEKDAY_FMT = new Intl.DateTimeFormat(loc, { weekday: 'long' });
+}
 
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => (
@@ -17,16 +31,19 @@ export function icon(name, cls = '') {
 
 export function fmtDate(ms) {
   if (!ms) return '—';
+  syncFormatters();
   return DATE_FMT.format(new Date(ms));
 }
 
 export function fmtDateTime(ms) {
   if (!ms) return '—';
+  syncFormatters();
   return DATETIME_FMT.format(new Date(ms));
 }
 
 export function fmtDayKey(key) {
   if (!key) return '—';
+  syncFormatters();
   const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
   if (!y || !m || !d) return String(key);
   return DATE_FMT.format(new Date(y, m - 1, d));
@@ -34,6 +51,7 @@ export function fmtDayKey(key) {
 
 export function fmtWeekday(key) {
   if (!key) return '';
+  syncFormatters();
   const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
   return WEEKDAY_FMT.format(new Date(y, m - 1, d));
 }
@@ -42,47 +60,54 @@ export function fmtTime(hm) {
   if (!hm) return '';
   const [h, m] = String(hm).split(':').map(Number);
   if (Number.isNaN(h)) return hm;
-  const suffix = h < 12 ? 'ص' : 'م';
   const hh = h % 12 || 12;
-  return `${hh}:${String(m || 0).padStart(2, '0')} ${suffix}`;
+  const mm = String(m || 0).padStart(2, '0');
+  if (isEn()) return `${hh}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${hh}:${mm} ${h < 12 ? 'ص' : 'م'}`;
 }
 
 export function timeAgo(ms) {
   if (!ms) return '—';
+  syncFormatters();
+  const en = isEn();
   const diff = Date.now() - ms;
   const mins = Math.round(diff / 60000);
-  if (mins < 1) return 'الآن';
-  if (mins < 60) return `قبل ${AR_DIGITS.format(mins)} دقيقة`;
+  if (mins < 1) return en ? 'Just now' : 'الآن';
+  if (mins < 60) return en ? `${NUM_FMT.format(mins)} min ago` : `قبل ${NUM_FMT.format(mins)} دقيقة`;
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `قبل ${AR_DIGITS.format(hours)} ساعة`;
+  if (hours < 24) return en ? `${NUM_FMT.format(hours)} hr ago` : `قبل ${NUM_FMT.format(hours)} ساعة`;
   const days = Math.round(hours / 24);
-  if (days === 1) return 'أمس';
-  if (days < 30) return `قبل ${AR_DIGITS.format(days)} يوم`;
+  if (days === 1) return en ? 'Yesterday' : 'أمس';
+  if (days < 30) return en ? `${NUM_FMT.format(days)} days ago` : `قبل ${NUM_FMT.format(days)} يوم`;
   const months = Math.round(days / 30);
-  if (months < 12) return `قبل ${AR_DIGITS.format(months)} شهر`;
+  if (months < 12) return en ? `${NUM_FMT.format(months)} ${months === 1 ? 'month' : 'months'} ago` : `قبل ${NUM_FMT.format(months)} شهر`;
   return fmtDate(ms);
 }
 
 export function fmtNum(n) {
+  syncFormatters();
   if (n === null || n === undefined || n === '') return '0';
-  return AR_DIGITS.format(Number(n));
+  return NUM_FMT.format(Number(n));
 }
 
 export function fmtMoney(n) {
   if (n === null || n === undefined || n === '') return '—';
-  return `${AR_DIGITS.format(Number(n))} ر.س`;
+  syncFormatters();
+  return isEn() ? `SAR ${NUM_FMT.format(Number(n))}` : `${NUM_FMT.format(Number(n))} ر.س`;
 }
 
 export function fmtBytes(n) {
   if (!n && n !== 0) return '';
-  if (n < 1024) return `${n} بايت`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} كيلوبايت`;
-  return `${(n / 1024 / 1024).toFixed(1)} ميجابايت`;
+  syncFormatters();
+  const en = isEn();
+  if (n < 1024) return en ? `${NUM_FMT.format(n)} B` : `${NUM_FMT.format(n)} بايت`;
+  if (n < 1024 * 1024) return en ? `${NUM_FMT.format(Math.round(n / 1024))} KB` : `${(n / 1024).toFixed(0)} كيلوبايت`;
+  return en ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 / 1024).toFixed(1)} ميجابايت`;
 }
 
 export function initials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '؟';
+  if (!parts.length) return isEn() ? '?' : '؟';
   return (parts[0][0] || '') + (parts[1]?.[0] || '');
 }
 

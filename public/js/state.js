@@ -1,3 +1,5 @@
+import { isEn } from './i18n.js';
+
 export const state = {
   user: null,
   perms: {},
@@ -47,12 +49,14 @@ export function resetSession() {
 
 export function siteName(id) {
   const s = (state.meta.sites || []).find((x) => x.id === id);
-  return s ? s.nameAr : (id || '—');
+  if (!s) return id || '—';
+  return isEn() && s.nameEn ? s.nameEn : s.nameAr;
 }
 
 export function siteShort(id) {
   const s = (state.meta.sites || []).find((x) => x.id === id);
   if (!s) return id || '—';
+  if (isEn()) return id === 'Eye' ? 'Eye' : id === 'Dhahran' ? 'Dhahran' : (s.nameEn || s.nameAr);
   return id === 'Eye' ? 'العيون' : id === 'Dhahran' ? 'الظهران' : s.nameAr;
 }
 

@@ -1,3 +1,5 @@
+import { translateText, isEn } from './i18n.js';
+
 export class ApiError extends Error {
   constructor(message, status, code, data) {
     super(message);
@@ -30,17 +32,18 @@ async function request(path, { method = 'GET', body } = {}) {
   try {
     res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
   } catch (_) {
-    throw new ApiError('تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.', 0, 'network');
+    throw new ApiError(translateText('تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.'), 0, 'network');
   }
 
   const data = await parseBody(res);
 
   if (res.status === 401) {
     if (unauthorizedHandler) unauthorizedHandler();
-    throw new ApiError(data?.error?.message || 'انتهت الجلسة. يرجى تسجيل الدخول.', 401, 'unauthorized');
+    throw new ApiError(translateText(data?.error?.message || 'انتهت الجلسة. يرجى تسجيل الدخول.'), 401, 'unauthorized');
   }
   if (!res.ok) {
-    throw new ApiError(data?.error?.message || `تعذر إتمام العملية (${res.status}).`, res.status, data?.error?.code || 'error', data);
+    const fallback = isEn() ? `The operation could not be completed (${res.status}).` : `تعذر إتمام العملية (${res.status}).`;
+    throw new ApiError(translateText(data?.error?.message || fallback), res.status, data?.error?.code || 'error', data);
   }
   return data;
 }
@@ -62,15 +65,15 @@ async function multipartRequest(pathname, fd, fallbackMessage) {
       credentials: 'same-origin',
     });
   } catch (_) {
-    throw new ApiError('تعذر الاتصال بالخادم أثناء رفع الملف.', 0, 'network');
+    throw new ApiError(translateText('تعذر الاتصال بالخادم أثناء رفع الملف.'), 0, 'network');
   }
   const data = await parseBody(res);
   if (res.status === 401) {
     if (unauthorizedHandler) unauthorizedHandler();
-    throw new ApiError('انتهت الجلسة. يرجى تسجيل الدخول.', 401, 'unauthorized');
+    throw new ApiError(translateText('انتهت الجلسة. يرجى تسجيل الدخول.'), 401, 'unauthorized');
   }
   if (!res.ok) {
-    throw new ApiError(data?.error?.message || fallbackMessage, res.status, data?.error?.code || 'error', data);
+    throw new ApiError(translateText(data?.error?.message || fallbackMessage), res.status, data?.error?.code || 'error', data);
   }
   return data;
 }

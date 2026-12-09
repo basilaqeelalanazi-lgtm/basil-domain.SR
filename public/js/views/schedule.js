@@ -96,7 +96,7 @@ export async function render(el, ctx) {
     <section class="panel mt-3" id="plans-panel" style="overflow:hidden">
       <div class="panel-head">
         <div><h3>جداول المقاولين</h3>
-          <div class="sub">كل المقاولين ومواعيد زياراتهم الدورية؛ المتأخر عن موعده يظهر بالأحمر مع تاريخ الاستحقاق.
+          <div class="sub">كل المقاولين ومواعيد زياراتهم الدورية، مع إبراز المتأخر منها.
             <span id="plans-overdue-note" class="badge badge-rose hidden" style="margin-inline-start:6px"></span></div></div>
         ${canCreate ? `<button type="button" class="btn btn-sm btn-primary" id="plan-new">${icon('plus')} زيارة دورية</button>` : ''}
       </div>
@@ -492,7 +492,7 @@ export async function render(el, ctx) {
 
     const m = modal({
       title: isEdit ? 'تعديل زيارة دورية' : 'زيارة دورية جديدة',
-      sub: 'حدد المقاول والتكرار وتاريخ الانطلاق؛ سيُبنى الجدول تلقائياً.',
+      sub: 'حدد المقاول والتكرار وتاريخ البداية للزيارات الدورية.',
       body: `<form id="plan-form"><div id="plan-err" class="alert alert-error hidden mb-3"></div>
         <div class="form-grid">
           <div class="field"><label>المقاول <span class="req">*</span></label>

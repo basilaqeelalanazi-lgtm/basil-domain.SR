@@ -58,7 +58,7 @@ export async function openContractorForm(contractor, onDone) {
           </div>
           <div class="hint">اتركها فارغة إن كان المقاول يخدم جميع المواقع.</div>
         </div>
-        <div class="field span-2"><label>العنوان</label>
+        <div class="field span-2"><label>عنوان التواصل</label>
           <input type="text" name="address" maxlength="300" value="${esc(contractor?.address || '')}">
         </div>
         <div class="field span-2"><label>ملاحظات</label>

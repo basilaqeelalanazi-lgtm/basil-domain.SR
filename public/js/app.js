@@ -2,6 +2,7 @@ import { api, loadLookups, onUnauthorized } from './api.js';
 import { state, applySession, resetSession, setRerender, refresh } from './state.js';
 import { icon, initials } from './utils.js';
 import { skeletonPage, toast, errorToast } from './ui.js';
+import { initI18n, translateText, translateDom } from './i18n.js';
 
 import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
@@ -77,7 +78,7 @@ function showLogin(message) {
   loginScreen.classList.remove('hidden');
   const errEl = $('#login-error');
   if (message) {
-    errEl.textContent = message;
+    errEl.textContent = translateText(message);
     errEl.classList.remove('hidden');
   } else {
     errEl.classList.add('hidden');
@@ -106,7 +107,7 @@ function fillUserUI() {
   $('#top-name').textContent = u.name;
   $('#top-role').textContent = state.roleLabel;
   $('#menu-name').textContent = u.name;
-  $('#menu-role').textContent = `${state.roleLabel} · ${u.username}`;
+  $('#menu-role').textContent = `${translateText(state.roleLabel)} · ${u.username}`;
 
   document.querySelectorAll('.admin-only').forEach((el) => {
     const perm = el.dataset.perm;
@@ -204,9 +205,10 @@ function highlightNav(navKey) {
 }
 
 function setPageTitle(title, crumbs) {
-  $('#page-title').textContent = title;
-  $('#page-crumbs').textContent = crumbs || '';
-  document.title = `${title} | SRACO`;
+  const tTitle = translateText(title);
+  $('#page-title').textContent = tTitle;
+  $('#page-crumbs').textContent = translateText(crumbs || '');
+  document.title = `${tTitle} | SRACO`;
 }
 
 function closeSidebar() {
@@ -218,7 +220,7 @@ function errorPanel(message) {
   return `<div class="panel" style="padding:52px 22px;text-align:center">
     <div style="color:var(--danger)">${icon('alert', 'icon-lg')}</div>
     <h3 style="margin:10px 0 4px">تعذر تحميل الصفحة</h3>
-    <div class="text-muted fs-12">${message || 'حدث خطأ غير متوقع.'}</div>
+    <div class="text-muted fs-12">${translateText(message || 'حدث خطأ غير متوقع.')}</div>
     <button class="btn btn-primary mt-3" onclick="location.reload()">${icon('refresh')} إعادة المحاولة</button>
   </div>`;
 }
@@ -239,6 +241,7 @@ async function renderRoute() {
       <p class="text-muted fs-12">تأكد من الرابط أو عد إلى القائمة.</p>
       <a class="btn btn-primary mt-3" href="${home}">${icon(state.perms.woOnly ? 'orders' : 'dashboard')} ${state.perms.woOnly ? 'أوامر العمل' : 'لوحة التحكم'}</a>
     </div>`;
+    translateDom(viewEl);
     return;
   }
 
@@ -267,11 +270,13 @@ async function renderRoute() {
   try {
     await found.view(viewEl, { params: found.params || {}, query });
     if (seq !== renderSeq) return;
+    translateDom(viewEl);
   } catch (err) {
     if (seq !== renderSeq) return;
     if (err?.status === 401) return;
     console.error(err);
     viewEl.innerHTML = errorPanel(err?.message);
+    translateDom(viewEl);
     errorToast(err);
   }
 }
@@ -349,6 +354,7 @@ function bindEvents() {
 
 /* ---------------- Boot ---------------- */
 async function boot() {
+  initI18n();
   initTheme();
   bindEvents();
   setRerender(renderRoute);

@@ -89,7 +89,7 @@ export async function renderForm(el, ctx) {
           <div class="field">
             <label>رقم أمر العمل <span class="req">*</span></label>
             <input type="text" name="woNumber" id="ff-number" value="${esc(order?.wo_number || nextNumber)}" maxlength="100" required>
-            <div class="hint">أرقام مقترحة تلقائياً حسب الموقع.</div>
+            <div class="hint">أرقام مقترحة حسب الموقع.</div>
           </div>
           <div class="field">
             <label>القسم <span class="req">*</span></label>

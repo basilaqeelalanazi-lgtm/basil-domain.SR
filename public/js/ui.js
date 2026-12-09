@@ -1,6 +1,7 @@
 import { state, can } from './state.js';
 import { esc, icon, fmtBytes, fmtDateTime, fmtNum, fmtDayKey } from './utils.js';
 import { api, uploadAttachments, ApiError } from './api.js';
+import { translateText, translateDom, isEn } from './i18n.js';
 
 /* ---------------- Toasts ---------------- */
 export function toast(message, type = 'info') {
@@ -9,7 +10,7 @@ export function toast(message, type = 'info') {
   const t = document.createElement('div');
   t.className = `toast ${type}`;
   const ic = type === 'success' ? 'check-circle' : type === 'error' ? 'alert' : 'sparkles';
-  t.innerHTML = `${icon(ic)}<div>${esc(message)}</div>`;
+  t.innerHTML = `${icon(ic)}<div>${esc(translateText(message))}</div>`;
   root.appendChild(t);
   setTimeout(() => {
     t.style.transition = 'opacity 180ms ease, transform 180ms ease';
@@ -47,6 +48,7 @@ export function modal({ title, sub = '', body = '', footer = '', size = '' }) {
     else footEl.innerHTML = footer;
   }
   root.appendChild(overlay);
+  translateDom(overlay);
 
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   function close() {
@@ -130,14 +132,15 @@ export function contractStatusBadge(key) {
 
 export function expiryBadge(row) {
   const days = row.days_left;
-  if (row.status === 'archived') return '<span class="badge badge-slate">مؤرشف</span>';
-  if (row.status === 'draft') return '<span class="badge badge-slate">مسودة</span>';
-  if (days === null || days === undefined) return '<span class="badge badge-slate">بدون تاريخ انتهاء</span>';
-  if (days < 0) return '<span class="badge badge-rose">منتهي منذ ' + fmtNum(Math.abs(days)) + ' يوم</span>';
+  const en = isEn();
+  if (row.status === 'archived') return `<span class="badge badge-slate">${en ? 'Archived' : 'مؤرشف'}</span>`;
+  if (row.status === 'draft') return `<span class="badge badge-slate">${en ? 'Draft' : 'مسودة'}</span>`;
+  if (days === null || days === undefined) return `<span class="badge badge-slate">${en ? 'No end date' : 'بدون تاريخ انتهاء'}</span>`;
+  if (days < 0) return `<span class="badge badge-rose">${en ? 'Expired ' + fmtNum(Math.abs(days)) + ' day(s) ago' : 'منتهي منذ ' + fmtNum(Math.abs(days)) + ' يوم'}</span>`;
   if (days <= (state.meta.contractWarnDays || 30)) {
-    return `<span class="badge badge-amber">${days === 0 ? 'ينتهي اليوم' : 'ينتهي خلال ' + fmtNum(days) + ' يوم'}</span>`;
+    return `<span class="badge badge-amber">${days === 0 ? (en ? 'Expires today' : 'ينتهي اليوم') : (en ? 'Expires in ' + fmtNum(days) + ' day(s)' : 'ينتهي خلال ' + fmtNum(days) + ' يوم')}</span>`;
   }
-  return `<span class="badge badge-emerald">متبقي ${fmtNum(days)} يوم</span>`;
+  return `<span class="badge badge-emerald">${en ? fmtNum(days) + ' day(s) left' : 'متبقي ' + fmtNum(days) + ' يوم'}</span>`;
 }
 
 /* ---------------- Empty / skeleton ---------------- */
@@ -273,7 +276,7 @@ export function openImageViewer(a) {
   const hint = overlay.querySelector('.image-viewer-hint');
   img.addEventListener('load', () => { img.hidden = false; hint.remove(); });
   img.addEventListener('error', () => {
-    hint.textContent = 'تعذر عرض الصورة. جرّب تنزيلها.';
+    hint.textContent = translateText('تعذر عرض الصورة. جرّب تنزيلها.');
     hint.classList.add('is-error');
   });
 
@@ -290,6 +293,7 @@ export function openImageViewer(a) {
   });
   window.addEventListener('keydown', onKey, true);
   (document.getElementById('modal-root') || document.body).appendChild(overlay);
+  translateDom(overlay);
   overlay.querySelector('[data-viewer-close]').focus();
 }
 
@@ -379,15 +383,15 @@ export function attachmentsSection(container, opts) {
 
   container.innerHTML = `
     <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
-      <div class="fs-12 text-muted">${fmtNum(items.length)} ملف مرفق</div>
+      <div class="fs-12 text-muted">${fmtNum(items.length)} ${isEn() ? 'attachment(s)' : 'ملف مرفق'}</div>
       ${canUpload ? `<div class="flex-center" style="gap:6px">
-        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} التقاط صورة</button>
-        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} رفع ملفات</button>
+        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${isEn() ? 'Take photo' : 'التقاط صورة'}</button>
+        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${isEn() ? 'Upload files' : 'رفع ملفات'}</button>
       </div>` : ''}
     </div>
     ${canUpload ? `<div class="dropzone" data-drop>${icon('paperclip')}
-        <div style="font-weight:600;font-size:12.5px">اسحب الملفات هنا أو اضغط للاختيار</div>
-        <div class="fs-11">صور، PDF، Word، Excel، نصوص أو ZIP — بحد أقصى 20 ميجابايت للملف، وتُضغط الصور تلقائياً قبل الرفع</div>
+        <div style="font-weight:600;font-size:12.5px">${isEn() ? 'Drag files here or click to choose' : 'اسحب الملفات هنا أو اضغط للاختيار'}</div>
+        <div class="fs-11">${isEn() ? 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.' : 'صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.'}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
     ${attachmentList(items, entityType)}
@@ -421,10 +425,10 @@ export function attachmentsSection(container, opts) {
     statusEl.classList.remove('hidden');
     if (drop) drop.classList.add('drag');
     if (files.some((f) => (f.type || '').startsWith('image/'))) {
-      statusEl.textContent = 'جارٍ ضغط الصور…';
+      statusEl.textContent = translateText('جارٍ ضغط الصور…');
       files = await Promise.all(files.map((f) => compressImage(f)));
     }
-    statusEl.textContent = `جارٍ رفع ${files.length} ملف…`;
+    statusEl.textContent = isEn() ? `Uploading ${files.length} file(s)…` : `جارٍ رفع ${files.length} ملف…`;
     try {
       const res = await uploadAttachments(entityType, entityId, files);
       toast(res.message || 'تم رفع الملفات.', 'success');
