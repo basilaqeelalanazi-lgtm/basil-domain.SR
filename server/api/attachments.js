@@ -7,6 +7,7 @@ const config = require('../config');
 const { db } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
+const drive = require('../drive');
 const { audit } = require('../audit');
 
 const ALLOWED = new Set([
@@ -86,6 +87,9 @@ module.exports = (route) => {
 
     const created = [];
     const now = Date.now();
+    const useDrive = drive.hasCredentials();
+    const pending = [];
+
     for (const file of files.slice(0, 8)) {
       if (file.data.length === 0) continue;
       if (file.data.length > config.MAX_UPLOAD) {
@@ -94,30 +98,71 @@ module.exports = (route) => {
       if (!ALLOWED.has(file.mime)) {
         throw util.badRequest(`نوع الملف «${file.filename}» غير مسموح. المسموح: صور، PDF، Word، Excel، نصوص، ZIP.`);
       }
-      const ext = EXT_BY_MIME[file.mime] || path.extname(file.filename).toLowerCase().slice(0, 10);
-      const storedName = crypto.randomBytes(18).toString('hex') + ext;
+      pending.push({
+        file,
+        original: path.basename(file.filename).slice(0, 255) || 'ملف',
+        ext: EXT_BY_MIME[file.mime] || path.extname(file.filename).toLowerCase().slice(0, 10),
+      });
+    }
+    if (!pending.length) throw util.badRequest('الملفات المرفوعة فارغة.');
 
-      const original = path.basename(file.filename).slice(0, 255) || 'ملف';
+    if (useDrive) {
+      const uploadedIds = [];
+      try {
+        for (const item of pending) {
+          const up = await drive.uploadFile({
+            buffer: item.file.data,
+            name: item.original,
+            mime: item.file.mime,
+            appProperties: {
+              entityType: type,
+              entityId: String(entityId),
+              uploadedBy: String(ctx.user.username).slice(0, 100),
+            },
+          });
+          if (!up || !up.id) throw new Error('لم يُرجع Drive معرّف الملف.');
+          uploadedIds.push(up.id);
+          item.storedName = `gdrive:${up.id}`;
+        }
+      } catch (err) {
+        for (const id of uploadedIds) {
+          try { await drive.deleteFile(id); } catch (_) { /* best effort */ }
+        }
+        throw new util.HttpError(502, `تعذر رفع الملفات إلى Google Drive: ${err.message}`, 'drive_upload_failed');
+      }
+    } else {
+      for (const item of pending) {
+        item.storedName = crypto.randomBytes(18).toString('hex') + item.ext;
+      }
+    }
+
+    for (const item of pending) {
       const info = (await db.prepare(`
         INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(type, entityId, original, storedName, file.mime, file.data.length, ctx.user.username, now, file.data));
+      `).run(type, entityId, item.original, item.storedName, item.file.mime, item.file.data.length, ctx.user.username, now, useDrive ? null : item.file.data));
 
       created.push({
         id: Number(info.lastInsertRowid),
         entity_type: type,
         entity_id: entityId,
-        original_name: original,
-        mime: file.mime,
-        size: file.data.length,
+        original_name: item.original,
+        mime: item.file.mime,
+        size: item.file.data.length,
         uploaded_by: ctx.user.username,
         created_at: now,
+        storage: useDrive ? 'drive' : 'database',
       });
     }
 
-    if (!created.length) throw util.badRequest('الملفات المرفوعة فارغة.');
     await audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، '), ctx.ip);
-    return { attachments: created, message: `تم رفع ${created.length} ملف بنجاح.` };
+    return {
+      attachments: created,
+      storage: useDrive ? 'drive' : 'database',
+      message: useDrive
+        ? `تم رفع ${created.length} ملف إلى Google Drive.`
+        : `تم رفع ${created.length} ملف بنجاح.`,
+    };
   });
 
   route('GET', '/api/attachments/:id', {}, async (ctx) => {
@@ -125,8 +170,14 @@ module.exports = (route) => {
     if (!row) throw util.notFound('الملف غير موجود.');
     await loadEntity(row.entity_type, row.entity_id, ctx.user);
 
-    // الملفات الجديدة مخزّنة في قاعدة البيانات؛ القديمة على القرص المحلي.
-    let buf = row.data ? Buffer.from(row.data) : null;
+    // ملفات Drive الجديدة، ثم ملفات قاعدة البيانات، ثم الملفات القديمة على القرص.
+    let buf = null;
+    if (row.stored_name && row.stored_name.startsWith('gdrive:')) {
+      const result = await drive.download(row.stored_name.slice(7));
+      buf = result.buf;
+    } else if (row.data) {
+      buf = Buffer.from(row.data);
+    }
     if (!buf) {
       const filePath = path.join(config.UPLOADS_DIR, row.stored_name);
       if (!fs.existsSync(filePath)) throw util.notFound('الملف غير موجود على الخادم.');
@@ -157,7 +208,13 @@ module.exports = (route) => {
     }
 
     (await db.prepare('DELETE FROM attachments WHERE id = ?').run(row.id));
-    try { fs.unlinkSync(path.join(config.UPLOADS_DIR, row.stored_name)); } catch (_) { /* ignore */ }
+    if (row.stored_name && row.stored_name.startsWith('gdrive:')) {
+      try { await drive.deleteFile(row.stored_name.slice(7)); } catch (err) {
+        console.error('[attachments] تعذر حذف الملف من Drive:', err.message);
+      }
+    } else {
+      try { fs.unlinkSync(path.join(config.UPLOADS_DIR, row.stored_name)); } catch (_) { /* ignore */ }
+    }
     await audit(ctx.user, 'حذف مرفق', row.entity_type, row.entity_id, row.original_name, ctx.ip);
     return { success: true, message: 'تم حذف الملف.' };
   });

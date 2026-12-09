@@ -1,20 +1,24 @@
 'use strict';
 
 /**
- * تكامل Google Drive (قراءة فقط) عبر Service Account:
+ * تكامل Google Drive عبر Service Account:
  * - GOOGLE_SA_JSON : محتوى مفتاح الحساب (JSON) كمتغير بيئة
  * - GOOGLE_SA_FILE : أو مسار ملف المفتاح
  * - GOOGLE_DRIVE_FOLDER_ID : معرّف المجلد الجذر المشترك مع الحساب
+ * - GOOGLE_DRIVE_ATTACHMENTS_FOLDER_ID : مجلد رفع المرفقات (اختياري)
  * مجلد جذري يحتوي مجلداً لكل مقاول باطن، وملفات بداخل المجلدات.
+ * المرفقات الجديدة تُرفع إلى Drive وتُحذف منه، وليس إلى قاعدة البيانات.
  */
 
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { db } = require('../db');
 
-const SCOPES = 'https://www.googleapis.com/auth/drive.readonly';
+const SCOPES = 'https://www.googleapis.com/auth/drive';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
+const DEFAULT_ATTACHMENTS_FOLDER = '15QjCkOqiuoAx09u-3rm-0ciydGfDWD72';
 
 let saCache;
 let token = null;
@@ -39,9 +43,19 @@ function folderId() {
   return process.env.GOOGLE_DRIVE_FOLDER_ID || '';
 }
 
-function isConfigured() {
+function attachmentsFolderId() {
+  return process.env.GOOGLE_DRIVE_ATTACHMENTS_FOLDER_ID
+    || process.env.GOOGLE_DRIVE_FOLDER_ID
+    || DEFAULT_ATTACHMENTS_FOLDER;
+}
+
+function hasCredentials() {
   const sa = serviceAccount();
-  return !!(sa && sa.client_email && sa.private_key && folderId());
+  return !!(sa && sa.client_email && sa.private_key);
+}
+
+function isConfigured() {
+  return hasCredentials() && !!folderId();
 }
 
 function b64url(input) {
@@ -241,4 +255,72 @@ async function download(fileId) {
   return { buf, headers: res.headers };
 }
 
-module.exports = { isConfigured, sync, download, folderId };
+/** رفع ملف عبر Resumable Upload (يدعم حتى 20 ميجابايت وأكثر). */
+async function uploadFile({ buffer, name, mime, appProperties }) {
+  if (!hasCredentials()) {
+    const err = new Error('Google Drive غير مهيأ. أضف GOOGLE_SA_JSON أولاً.');
+    err.code = 'drive_not_configured';
+    throw err;
+  }
+  const at = await accessToken();
+  const folder = attachmentsFolderId();
+
+  const init = await fetch(`${UPLOAD_API}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,webViewLink`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${at}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': mime || 'application/octet-stream',
+      'X-Upload-Content-Length': String(buffer.length),
+    },
+    body: JSON.stringify({
+      name,
+      parents: [folder],
+      mimeType: mime || 'application/octet-stream',
+      appProperties: appProperties || {},
+    }),
+  });
+  if (!init.ok) {
+    const text = await init.text();
+    throw new Error(`تعذر بدء الرفع إلى Drive (${init.status}): ${text.slice(0, 300)}`);
+  }
+  const location = init.headers.get('location');
+  if (!location) throw new Error('لم يُرجع Drive رابط الرفع.');
+
+  const put = await fetch(location, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': mime || 'application/octet-stream',
+      'Content-Length': String(buffer.length),
+    },
+    body: buffer,
+  });
+  if (!put.ok) {
+    const text = await put.text();
+    throw new Error(`فشل رفع الملف إلى Drive (${put.status}): ${text.slice(0, 300)}`);
+  }
+  return put.json();
+}
+
+async function deleteFile(fileId) {
+  const at = await accessToken();
+  const res = await fetch(`${API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${at}` },
+  });
+  if (!res.ok && res.status !== 404) {
+    const text = await res.text();
+    throw new Error(`فشل حذف الملف من Drive (${res.status}): ${text.slice(0, 300)}`);
+  }
+}
+
+module.exports = {
+  isConfigured,
+  hasCredentials,
+  sync,
+  download,
+  uploadFile,
+  deleteFile,
+  folderId,
+  attachmentsFolderId,
+};
