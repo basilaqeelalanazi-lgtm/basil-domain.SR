@@ -497,6 +497,12 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 }
 .row-icon-btn:hover { background: var(--surface-3); color: var(--text); }
 .row-icon-btn.danger:hover { background: var(--danger-soft); color: var(--danger); }
+.att-quick {
+  display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent;
+  color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 8px;
+  font-size: 12px; font-weight: 600; transition: all var(--transition);
+}
+.att-quick:hover { background: var(--surface-3); color: var(--text); }
 
 /* ---------------- Visit schedule ---------------- */
 .sched-sep td { background: var(--surface-2); padding: 7px 14px; border-bottom: 1px solid var(--border); }

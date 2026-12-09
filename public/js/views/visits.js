@@ -324,7 +324,7 @@ export async function render(el, ctx) {
           ${v.representatives ? `<div class="cell-sub">${esc(v.representatives)}</div>` : ''}</td>
         <td class="cell-nowrap">${esc(siteShort(v.site_id))}</td>
         <td>${visitStatusBadge(v.status)}</td>
-        <td class="num">${fmtNum(v.attachments_count)}</td>
+        <td><button type="button" class="att-quick" data-att="${v.id}" title="مرفقات الزيارة — عرض أو رفع">${icon('paperclip')}<span>${fmtNum(v.attachments_count)}</span></button></td>
         <td class="cell-actions">
           <button type="button" class="row-icon-btn" data-open="${v.id}" title="عرض">${icon('chevron-left')}</button>
           ${canEdit ? `<button type="button" class="row-icon-btn" data-edit="${v.id}" title="تعديل">${icon('edit')}</button>` : ''}
@@ -341,6 +341,9 @@ export async function render(el, ctx) {
     tableEl.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', async (e) => {
       e.stopPropagation();
       try { const d = await api.get(`/api/visits/${b.dataset.edit}`); openForm(d.visit); } catch (err) { errorToast(err); }
+    }));
+    tableEl.querySelectorAll('[data-att]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); openAttachments(Number(b.dataset.att));
     }));
     tableEl.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -410,6 +413,32 @@ export async function render(el, ctx) {
 
   const newBtn = el.querySelector('#visit-new');
   if (newBtn) newBtn.addEventListener('click', () => openForm(null, {}));
+
+  /* ---------- مرفقات الزيارة السريعة ---------- */
+  async function openAttachments(id) {
+    const m = modal({
+      title: 'مرفقات الزيارة', size: 'normal',
+      body: '<div class="skeleton" style="height:160px"></div>',
+      footer: '<button class="btn" data-close>إغلاق</button>',
+    });
+    m.foot.querySelector('[data-close]').addEventListener('click', m.close);
+
+    async function paint() {
+      try {
+        const d = await api.get(`/api/visits/${id}`);
+        m.body.innerHTML = `
+          <div class="fs-12 text-muted mb-3">${esc(fmtDayKey(d.visit.visit_date))} · ${esc(d.visit.contractor_name)}</div>
+          <div id="va-att"></div>`;
+        attachmentsSection(m.body.querySelector('#va-att'), {
+          entityType: 'visit',
+          entityId: id,
+          items: d.attachments,
+          reload: async () => { await paint(); await load(); },
+        });
+      } catch (err) { errorToast(err); m.close(); }
+    }
+    await paint();
+  }
 
   /* ---------- تفاصيل الزيارة ---------- */
   async function openDetail(id) {
