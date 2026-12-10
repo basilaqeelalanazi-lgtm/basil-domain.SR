@@ -1,41 +1,4 @@
 # Render Blueprint — خطة Free (بلا بطاقة ائتمانية)
 # قاعدة البيانات: Supabase PostgreSQL مجاناً. الملفات: Google Drive فقط.
-services:
-  - type: web
-    name: sraco-maintenance
-    runtime: node
-    plan: free
-    region: oregon
-    buildCommand: npm install --omit=dev
-    startCommand: node server/index.js
-    healthCheckPath: /api/health
-    autoDeploy: true
-    envVars:
-      - key: NODE_VERSION
-        value: 24.22.1
-      - key: NODE_ENV
-        value: production
-      - key: HOST
-        value: 0.0.0.0
-      - key: TRUST_PROXY
-        value: "1"
-      # اتصال Supabase (Project Settings → Database → Connection string → URI)
-      - key: DATABASE_URL
-        sync: false
-      # كلمة مرور المدير الأولية (تُستخدم فقط عند إنشاء قاعدة فارغة)
-      - key: ADMIN_PASSWORD
-        sync: false
-      # تكامل Google Drive — OAuth بحساب الشركة (الأساسي حالياً)
-      - key: GOOGLE_OAUTH_CLIENT_ID
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_SECRET
-        sync: false
-      - key: GOOGLE_OAUTH_REFRESH_TOKEN
-        sync: false
-      # تكامل Google Drive — حساب خدمة (بديل)
-      - key: GOOGLE_SA_JSON
-        sync: false
-      - key: GOOGLE_DRIVE_FOLDER_ID
-        sync: false
-      - key: GOOGLE_DRIVE_ATTACHMENTS_FOLDER_ID
-        sync: false
+# خدمة الإنتاج mithaq-plateform مُنشأة يدوياً من لوحة Render (غير مُدارة عبر Blueprint).
+services: []
