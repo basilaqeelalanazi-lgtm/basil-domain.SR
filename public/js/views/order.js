@@ -565,7 +565,7 @@ function printDoc(data) {
 
   const html = `<div class="print-doc">
     <div class="p-head">
-      <div><div class="p-brand">MUDRIK</div><div class="p-sub">نظام إدارة الصيانة وأوامر العمل</div></div>
+      <div><div class="p-brand">MITHAQ</div><div class="p-sub">نظام إدارة الصيانة وأوامر العمل</div></div>
       <div style="text-align:end"><h1>أمر عمل رقم ${esc(o.wo_number)}</h1>
         <div class="p-sub">تاريخ الطباعة: ${esc(fmtDateTime(Date.now()))}</div></div>
     </div>
@@ -595,7 +595,7 @@ function printDoc(data) {
       <div style="flex:1;border-top:1px solid #777;padding-top:6px;font-size:11px;text-align:center">توقيع المستلم</div>
       <div style="flex:1;border-top:1px solid #777;padding-top:6px;font-size:11px;text-align:center">اعتماد الإدارة</div>
     </div>
-    <div class="p-foot"><span>Mudrik Digital Facilities — نسخة إلكترونية</span><span>${esc(fmtDateTime(Date.now()))}</span></div>
+    <div class="p-foot"><span>Mithaq Platform — نسخة إلكترونية</span><span>${esc(fmtDateTime(Date.now()))}</span></div>
   </div>`;
   printHtml(html);
 }
