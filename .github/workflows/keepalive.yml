@@ -15,7 +15,7 @@ jobs:
       - name: Ping health endpoint
         run: |
           for i in 1 2 3; do
-            if curl -fsS -m 60 https://sraco-maintenance.onrender.com/api/health | grep -q '"db":"up"'; then
+            if curl -fsS -m 60 https://mithaq-sraco.onrender.com/api/health | grep -q '"db":"up"'; then
               echo "healthy"; exit 0
             fi
             sleep 20
