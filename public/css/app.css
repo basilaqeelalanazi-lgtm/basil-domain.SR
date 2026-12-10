@@ -191,7 +191,7 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   pointer-events: none;
 }
 .brand-lockup { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; position: relative; z-index: 1; }
-.brand-logo { display: block; height: 56px; width: auto; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35)); background: #fff; border-radius: 14px; padding: 10px 12px; }
+.brand-logo { display: block; height: 120px; width: auto; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35)); background: #fff; border-radius: 18px; padding: 14px 16px; }
 .brand-lockup .brand-sub-lg {
   font-size: 12.5px;
   color: #a9c3cb;
@@ -212,7 +212,7 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   padding: 34px 30px 28px; box-shadow: var(--shadow);
 }
 .login-mobile-brand { display: none; flex-direction: column; align-items: center; text-align: center; gap: 8px; margin-bottom: 22px; }
-.login-mobile-brand .brand-logo { height: 64px; filter: none; padding: 8px 10px; }
+.login-mobile-brand .brand-logo { height: 96px; filter: none; padding: 10px 12px; }
 .login-mobile-brand .brand-sub { color: var(--muted); }
 .login-card .eyebrow { color: var(--primary); font-weight: 700; font-size: 12px; letter-spacing: 0.12em; }
 .login-card h2 { font-size: 26px; margin: 6px 0 6px; }
@@ -251,7 +251,7 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
   border-inline-end: 1px solid rgba(255,255,255,0.04);
 }
 .sidebar-head { padding: 20px 18px 16px; display: flex; align-items: center; gap: 12px; }
-.sidebar-head .sidebar-logo { height: 30px; filter: none; background: #fff; border-radius: 10px; padding: 6px; }
+.sidebar-head .sidebar-logo { height: 44px; filter: none; background: #fff; border-radius: 12px; padding: 7px; }
 .sidebar-head .brand-sub { font-size: 10.5px; margin: 0; }
 .sidebar-nav { padding: 8px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .nav-section { font-size: 10.5px; letter-spacing: 0.09em; color: var(--sidebar-muted); padding: 16px 10px 6px; font-weight: 700; }
