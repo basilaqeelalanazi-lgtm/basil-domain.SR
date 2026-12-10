@@ -385,8 +385,8 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
 .field > label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .field .hint { font-size: 11px; color: var(--muted); }
 .field .req { color: var(--danger); }
-input[type="text"], input[type="password"], input[type="search"], input[type="date"], input[type="time"],
-input[type="email"], input[type="tel"], input[type="number"], select, textarea {
+input[type="text"], input:not([type]), input[type="password"], input[type="search"], input[type="date"], input[type="time"],
+input[type="email"], input[type="tel"], input[type="number"], select, textarea, .input {
   font-family: inherit; font-size: 13px; color: var(--text);
   background: var(--surface); border: 1px solid var(--border); border-radius: 9px;
   padding: 9px 12px; height: 38px; transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
@@ -830,6 +830,7 @@ table.data td.num { font-variant-numeric: tabular-nums; }
   .sidebar { transform: translateX(100%); transition: transform 220ms ease; box-shadow: none; }
   html[dir="ltr"] .sidebar { transform: translateX(-100%); }
   .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); }
+  html[dir="ltr"] .sidebar.open { transform: translateX(0); }
   .sidebar-overlay { position: fixed; inset: 0; background: rgba(6,12,18,0.5); z-index: 45; }
   .app-main { margin-inline-start: 0; }
   .menu-btn { display: grid; }
