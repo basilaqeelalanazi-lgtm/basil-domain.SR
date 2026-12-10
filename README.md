@@ -54,7 +54,7 @@ docker run -p 3000:3000 -v sraco-data:/app/data sraco
 خطوات Render:
 1. [dashboard.render.com](https://dashboard.render.com) ← **New +** ← **Blueprint** ← اختر المستودع.
 2. أدخل `DATABASE_URL` و `ADMIN_PASSWORD` (وأضف متغيري Drive لاحقاً عند الحاجة) ثم **Apply**.
-3. الرابط النهائي: `https://mithaq-sa.onrender.com`.
+3. الرابط النهائي: `https://mithaq-plateform.onrender.com`.
 4. أضف Ping كل 10 دقائق على `/api/health` من [cron-job.org](https://cron-job.org) لمنع
    السكون البطيء (cold start) ولإبقاء مشروع Supabase نشطاً.
 5. عند أول دخول: `admin` + `ADMIN_PASSWORD`، ثم استورد ملفات Google Sheets القديمة من صفحة
