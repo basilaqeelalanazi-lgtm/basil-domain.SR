@@ -3,14 +3,14 @@
 // User-entered content is never translated: it will not match any key.
 export const DICT = {
   // ---------- Shell / login ----------
-  'SRACO | نظام إدارة الصيانة وأوامر العمل': 'SRACO | Maintenance & Work Orders',
+  'Mudrik | نظام إدارة الصيانة وأوامر العمل': 'Mudrik | Maintenance & Work Orders',
   'إدارة الصيانة والمرافق': 'Facility & Maintenance Management',
   'كل أوامر العمل والمقاولين والعقود في منصة واحدة.': 'All work orders, subcontractors and contracts in one platform.',
   'متابعة دقيقة للزيارات، وربط مباشر بين أوامر العمل والعقود، وسجل كامل لكل خطوة.': 'Precise visit tracking, direct links between work orders and contracts, and a complete record of every step.',
   'لوحة تحكم لحظية بجميع الحالات والتنبيهات': 'Live dashboard covering all statuses and alerts',
   'أرشيف إلكتروني متكامل لمقاولي الباطن والعقود': 'Integrated digital archive for subcontractors and contracts',
   'صلاحيات دقيقة وسجل عمليات لكل إجراء': 'Granular permissions and an activity log for every action',
-  'SRACO — جميع الحقوق محفوظة': 'SRACO — All rights reserved',
+  'Mudrik Digital Facilities — جميع الحقوق محفوظة': 'Mudrik Digital Facilities — All rights reserved',
   'مرحباً بعودتك': 'Welcome back',
   'تسجيل الدخول': 'Sign in',
   'أدخل بيانات حسابك للوصول إلى لوحة التحكم.': 'Enter your account details to access the dashboard.',

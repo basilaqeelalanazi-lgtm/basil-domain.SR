@@ -208,7 +208,7 @@ function setPageTitle(title, crumbs) {
   const tTitle = translateText(title);
   $('#page-title').textContent = tTitle;
   $('#page-crumbs').textContent = translateText(crumbs || '');
-  document.title = `${tTitle} | SRACO`;
+  document.title = `${tTitle} | Mudrik`;
 }
 
 function closeSidebar() {
