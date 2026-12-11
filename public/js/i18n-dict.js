@@ -10,7 +10,7 @@ export const DICT = {
   'لوحة تحكم لحظية بجميع الحالات والتنبيهات': 'Live dashboard covering all statuses and alerts',
   'أرشيف إلكتروني متكامل لمقاولي الباطن والعقود': 'Integrated digital archive for subcontractors and contracts',
   'صلاحيات دقيقة وسجل عمليات لكل إجراء': 'Granular permissions and an activity log for every action',
-  'الرؤية': 'Vision',
+  'الرؤية:': 'Vision:',
   'أن تصبح ميثاق منصة موحدة تربط أصحاب المشاريع بالمقاولين، وتنظم دورة العمل من طلب الخدمة حتى تنفيذها واستلامها.': 'To make Mithaq a unified platform connecting project owners with contractors and organizing the workflow from service request through execution and handover.',
   'Mithaq Platform — جميع الحقوق محفوظة': 'Mithaq Platform — All rights reserved',
   'مرحباً بعودتك': 'Welcome back',
