@@ -200,7 +200,7 @@ a:focus-visible, button:focus-visible, [data-href]:focus-visible, input[type="ch
 .login-points .dot { width: 26px; height: 26px; border-radius: 8px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.25); display: grid; place-items: center; color: #7fe3d7; }
 .login-vision { margin-top: 26px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.12); position: relative; z-index: 1; }
 .login-vision .vision-label { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: #7fe3d7; margin-bottom: 8px; }
-.login-vision p { color: #a9c0c9; font-size: min(13px, calc((52.38vw - 104px) / 49.8)); line-height: 1.9; margin: 0; white-space: nowrap; }
+.login-vision p { color: #fff; background: var(--primary); padding: 4px 10px; border-radius: 4px; display: inline-block; font-size: min(13px, calc((52.38vw - 128px) / 49.8)); line-height: 1.9; margin: 0; white-space: nowrap; }
 .login-foot { color: #73909a; font-size: 12px; position: relative; z-index: 1; }
 
 .login-panel { display: flex; align-items: center; justify-content: center; padding: 32px; }
