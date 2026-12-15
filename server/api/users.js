@@ -28,7 +28,7 @@ module.exports = (route) => {
   route('GET', '/api/users', { action: 'user.manage' }, async () => {
     const items = (await db.prepare(`
       SELECT id, username, name, position, role, active, allowed_sites, phone, email,
-             must_change_password, created_at, last_login_at
+             must_change_password, created_at, last_login_at, avatar_updated_at, avatar_mime
       FROM users ORDER BY active DESC, name COLLATE NOCASE
     `).all());
     return { items };
@@ -108,11 +108,12 @@ module.exports = (route) => {
     const existing = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     if (!existing) throw util.notFound('المستخدم غير موجود.');
     if (existing.role === 'admin' && existing.active && await countActiveAdmins() <= 1) {
-      throw util.badRequest('لا يمكن تعطيل آخر حساب مدير في النظام.');
+      throw util.badRequest('لا يمكن حذف آخر حساب مدير في النظام.');
     }
-    (await db.prepare('UPDATE users SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id));
+    (await db.prepare('DELETE FROM users WHERE id = ?').run(id));
     await auth.invalidateUserSessions(id);
-    await audit(ctx.user, 'تعطيل مستخدم', 'user', id, existing.username, ctx.ip);
-    return { success: true, message: 'تم تعطيل المستخدم.' };
+    await audit(ctx.user, 'حذف مستخدم', 'user', id, existing.username, ctx.ip);
+    invalidateData();
+    return { success: true, message: 'تم حذف المستخدم نهائياً.' };
   });
 };

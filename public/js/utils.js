@@ -127,6 +127,15 @@ export function initials(name) {
   return (parts[0][0] || '') + (parts[1]?.[0] || '');
 }
 
+export function avatarHtml(user, cls = '') {
+  const c = `avatar${cls ? ' ' + cls : ''}`;
+  const u = user || {};
+  if (u.avatarUpdatedAt) {
+    return `<div class="${c} has-img" data-no-translate><img src="/api/avatar/${encodeURIComponent(u.id)}?v=${encodeURIComponent(u.avatarUpdatedAt)}" alt=""></div>`;
+  }
+  return `<div class="${c}" data-no-translate>${esc(initials(u.name))}</div>`;
+}
+
 export function todayKey() {
   return new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
 }

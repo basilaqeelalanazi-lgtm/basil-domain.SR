@@ -103,6 +103,10 @@ export async function uploadLegacyImport(formData) {
   return multipartRequest('/api/legacy/import', formData, 'تعذر استيراد الملف.');
 }
 
+export async function uploadAvatar(formData) {
+  return multipartRequest('/api/auth/avatar', formData, 'تعذر رفع الصورة.');
+}
+
 let lookupsCache = null;
 let lookupsAt = 0;
 const LOOKUPS_TTL = 30 * 1000;

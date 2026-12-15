@@ -182,7 +182,7 @@ export async function render(el, ctx) {
       <thead><tr><th>المقاول</th><th>التواصل</th><th>التخصص</th><th>العقود</th><th>أوامر نشطة</th><th>الزيارات</th><th>آخر زيارة</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${res.items.map((c) => `<tr class="clickable" data-id="${c.id}">
         <td><div class="flex-center gap-2">
-          <div class="avatar sm">${esc(initials(c.name))}</div>
+          <div class="avatar sm" data-no-translate>${esc(initials(c.name))}</div>
           <div style="min-width:0"><div class="cell-main">${esc(c.name)}</div><div class="cell-sub">${esc(c.company || '')}</div></div>
         </div></td>
         <td><div class="cell-sub" style="font-size:11.5px">${c.phone ? esc(c.phone) : '—'}</div>

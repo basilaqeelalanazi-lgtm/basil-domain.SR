@@ -68,7 +68,7 @@ export async function render(el, ctx) {
             </div>
             <div class="text-muted" style="margin-top:4px">${esc(k.title)}</div>
             ${c ? `<a class="fs-12 flex-center gap-2 mt-2" href="#/contractors/${c.id}">
-              <div class="avatar sm">${esc(initials(c.name))}</div> ${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}
+              <div class="avatar sm" data-no-translate>${esc(initials(c.name))}</div> ${esc(c.name)}${c.company ? ' — ' + esc(c.company) : ''}
             </a>` : ''}
           </div>
           <div class="detail-actions">

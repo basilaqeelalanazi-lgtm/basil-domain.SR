@@ -159,7 +159,7 @@ export async function render(el, ctx) {
       <section class="panel">
         <div class="detail-head">
           <div class="flex-center gap-3" style="min-width:0">
-            <div class="avatar lg">${esc(initials(c.name))}</div>
+            <div class="avatar lg" data-no-translate>${esc(initials(c.name))}</div>
             <div style="min-width:0">
               <div class="detail-title"><h2>${esc(c.name)}</h2>${contractorStatusBadge(c.status)}</div>
               <div class="text-muted fs-12" style="margin-top:2px">${esc(c.company || 'بدون شركة')}${c.specialty ? ' · ' + esc(c.specialty) : ''}</div>

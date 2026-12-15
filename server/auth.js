@@ -43,6 +43,7 @@ function publicUser(row) {
     allowedSites: String(row.allowed_sites || '').split(',').map((s) => s.trim()).filter(Boolean),
     mustChangePassword: !!row.must_change_password,
     lastLoginAt: row.last_login_at || null,
+    avatarUpdatedAt: row.avatar_updated_at || null,
   };
 }
 
@@ -110,6 +111,10 @@ async function invalidateUserSessions(userId) {
   sessionCache.clear();
 }
 
+function clearSessionCache() {
+  sessionCache.clear();
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -118,4 +123,5 @@ module.exports = {
   destroySession,
   getSession,
   invalidateUserSessions,
+  clearSessionCache,
 };

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { state, siteShort } from '../state.js';
-import { esc, icon, fmtDateTime, initials } from '../utils.js';
+import { esc, icon, fmtDateTime, avatarHtml } from '../utils.js';
 import {
   viewHeader, modal, toast, errorToast, setLoading, emptyState, skeletonRows,
   confirmDialog, field,
@@ -140,7 +140,7 @@ export async function render(el, ctx) {
     body.innerHTML = list.map((u) => `<tr>
       <td>
         <div class="meta-inline">
-          <div class="avatar sm" style="${u.active ? '' : 'opacity:.45'}">${esc(initials(u.name))}</div>
+          ${avatarHtml({ id: u.id, name: u.name, avatarUpdatedAt: u.avatar_mime ? u.avatar_updated_at : null }, 'sm')}
           <div>
             <div class="cell-main">${esc(u.name)}${u.must_change_password ? ' <span class="badge badge-amber fs-11">تغيير كلمة المرور</span>' : ''}</div>
             <div class="cell-sub mono">${esc(u.username)}${u.position ? ' · ' + esc(u.position) : ''}</div>
@@ -160,6 +160,7 @@ export async function render(el, ctx) {
         ${u.id !== state.user.id ? (u.active
           ? `<button type="button" class="row-icon-btn danger" data-disable="${u.id}" title="تعطيل">${icon('lock')}</button>`
           : `<button type="button" class="row-icon-btn" data-enable="${u.id}" title="تفعيل">${icon('check-circle')}</button>`) : ''}
+        ${u.id !== state.user.id ? `<button type="button" class="row-icon-btn danger" data-del="${u.id}" title="حذف نهائي">${icon('trash')}</button>` : ''}
       </td>
     </tr>`).join('');
 
@@ -176,8 +177,23 @@ export async function render(el, ctx) {
       });
       if (!ok) return;
       try {
-        await api.del(`/api/users/${u.id}`);
+        await api.patch(`/api/users/${u.id}`, { active: false });
         toast('تم تعطيل المستخدم.', 'success');
+        load();
+      } catch (err) { errorToast(err); }
+    }));
+    body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      const u = items.find((x) => x.id === Number(b.dataset.del));
+      if (!u) return;
+      const ok = await confirmDialog({
+        title: 'حذف المستخدم',
+        message: `سيتم حذف المستخدم «${u.name}» نهائياً ولا يمكن التراجع.`,
+        confirmText: 'حذف نهائي', danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api.del(`/api/users/${u.id}`);
+        toast('تم حذف المستخدم نهائياً.', 'success');
         load();
       } catch (err) { errorToast(err); }
     }));

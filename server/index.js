@@ -45,12 +45,14 @@ const WO_VIEWER_GET = [
   /^\/api\/(?:lookups|sites)$/,
   /^\/api\/work-orders(?:\/[^/]+)?$/,
   /^\/api\/attachments\/[^/]+$/,
+  /^\/api\/avatar\/\d+$/,
   /^\/api\/events(?:\/version)?$/,
 ];
 
 function woViewerAllowed(method, pathname) {
   if (method === 'GET') return WO_VIEWER_GET.some((re) => re.test(pathname));
-  if (method === 'POST') return /^\/api\/auth\/(?:logout|password)$/.test(pathname);
+  if (method === 'POST') return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname);
+  if (method === 'DELETE') return pathname === '/api/auth/avatar';
   return false;
 }
 
@@ -245,7 +247,8 @@ async function handleApi(req, res, url) {
       const p = url.pathname;
       if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
         && res.statusCode >= 200 && res.statusCode < 400
-        && !p.startsWith('/api/auth') && !p.startsWith('/api/translate') && !p.startsWith('/api/events')) {
+        && (!p.startsWith('/api/auth') || p === '/api/auth/avatar')
+        && !p.startsWith('/api/translate') && !p.startsWith('/api/events')) {
         invalidateData();
         const rawCid = req.headers['x-client-id'];
         const cid = typeof rawCid === 'string' ? rawCid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || null : null;

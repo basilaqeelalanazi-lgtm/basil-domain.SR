@@ -767,3 +767,87 @@ test('live events stream broadcasts changes with client id', async () => {
     try { await reader.cancel(); } catch (_) { /* ignore */ }
   }
 });
+
+test('deletes a user permanently and invalidates their session', async () => {
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'temp.delete', name: 'مستخدم للحذف', role: 'editor',
+      password: 'TempPass@123', allowedSites: ['Eye'],
+    },
+  });
+  assert.equal(created.status, 200);
+  const id = created.data.id;
+
+  const tempLogin = await login('temp.delete', 'TempPass@123');
+  assert.equal(tempLogin.status, 200);
+
+  const list = await req('/api/users');
+  assert.ok(list.data.items.some((u) => u.id === id && u.avatar_mime !== undefined));
+
+  const forbiddenDel = await req(`/api/users/${id}`, { method: 'DELETE', cookie: tempLogin.cookie });
+  assert.equal(forbiddenDel.status, 403);
+
+  const adminMe = await req('/api/auth/me');
+  const selfDel = await req(`/api/users/${adminMe.data.user.id}`, { method: 'DELETE' });
+  assert.equal(selfDel.status, 400);
+
+  const del = await req(`/api/users/${id}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+  assert.match(del.data.message, /حذف/);
+
+  const after = await req('/api/users');
+  assert.ok(!after.data.items.some((u) => u.id === id), 'deleted user must not remain in the list');
+
+  const meAfter = await req('/api/auth/me', { cookie: tempLogin.cookie });
+  assert.equal(meAfter.status, 401);
+
+  const loginAfter = await login('temp.delete', 'TempPass@123');
+  assert.notEqual(loginAfter.status, 200);
+
+  const again = await req(`/api/users/${id}`, { method: 'DELETE' });
+  assert.equal(again.status, 404);
+});
+
+test('uploads, serves and removes a profile photo', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+  async function sendAvatar(blob, filename = 'avatar.png') {
+    const fd = new FormData();
+    fd.append('file', blob, filename);
+    return fetch(BASE + '/api/auth/avatar', {
+      method: 'POST',
+      headers: { 'x-csrf': '1', Cookie: adminCookie },
+      body: fd,
+    });
+  }
+
+  const bad = await sendAvatar(new Blob([Buffer.from('plain text')], { type: 'text/plain' }), 'x.txt');
+  assert.equal(bad.status, 400);
+
+  const up = await sendAvatar(new Blob([png], { type: 'image/png' }));
+  assert.equal(up.status, 200);
+  const upData = await up.json();
+  assert.equal(typeof upData.user.avatarUpdatedAt, 'number');
+  const adminId = upData.user.id;
+
+  const img = await fetch(`${BASE}/api/avatar/${adminId}`, { headers: { Cookie: adminCookie } });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  const bytes = Buffer.from(await img.arrayBuffer());
+  assert.deepEqual(bytes, png);
+
+  const anon = await fetch(`${BASE}/api/avatar/${adminId}`);
+  assert.equal(anon.status, 401);
+
+  const me = await req('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.ok(me.data.user.avatarUpdatedAt, 'avatar timestamp must be visible in session');
+
+  const rem = await req('/api/auth/avatar', { method: 'DELETE' });
+  assert.equal(rem.status, 200);
+  assert.equal(rem.data.user.avatarUpdatedAt, null);
+
+  const gone = await fetch(`${BASE}/api/avatar/${adminId}`, { headers: { Cookie: adminCookie } });
+  assert.equal(gone.status, 404);
+});

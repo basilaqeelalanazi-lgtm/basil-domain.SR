@@ -1,0 +1,4 @@
+-- صورة الحساب الشخصية لكل مستخدم (تُخزَّن داخل قاعدة البيانات).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at BIGINT;

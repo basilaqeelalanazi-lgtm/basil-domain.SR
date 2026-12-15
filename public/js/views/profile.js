@@ -1,20 +1,50 @@
-import { api } from '../api.js';
-import { state } from '../state.js';
-import { esc, icon, fmtDateTime, initials } from '../utils.js';
-import { viewHeader, toast, setLoading, field } from '../ui.js';
+import { api, uploadAvatar } from '../api.js';
+import { state, siteName, refresh } from '../state.js';
+import { esc, icon, fmtDateTime, avatarHtml } from '../utils.js';
+import { viewHeader, toast, errorToast, setLoading, field, confirmDialog } from '../ui.js';
+
+function resizeAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const sw = Math.min(img.naturalWidth, img.naturalHeight);
+        const sx = Math.floor((img.naturalWidth - sw) / 2);
+        const sy = Math.floor((img.naturalHeight - sw) / 2);
+        const size = 400;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const c = canvas.getContext('2d');
+        c.fillStyle = '#ffffff';
+        c.fillRect(0, 0, size, size);
+        c.drawImage(img, sx, sy, sw, sw, 0, 0, size, size);
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('تعذر معالجة الصورة.'));
+        }, 'image/jpeg', 0.88);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تعذر قراءة الصورة.')); };
+    img.src = url;
+  });
+}
 
 export async function render(el, ctx) {
   const u = state.user;
-  const sites = (u.allowedSites || []).map((id) => (state.meta.sites || []).find((s) => s.id === id)?.nameAr || id);
+  const sites = (u.allowedSites || []).map((id) => (state.meta.sites || []).some((s) => s.id === id) ? siteName(id) : id);
+  const hasAvatar = !!u.avatarUpdatedAt;
 
   el.innerHTML = `
     ${viewHeader({ title: 'ملفي الشخصي', sub: 'بيانات الحساب وكلمة المرور' })}
     <div class="detail-grid">
       <div style="min-width:0;display:flex;flex-direction:column;gap:16px">
         <section class="panel card-pad">
-          <div class="meta-inline" style="align-items:center;gap:14px">
-            <div class="avatar lg">${esc(initials(u.name))}</div>
-            <div style="min-width:0">
+          <div class="meta-inline" style="align-items:center;gap:14px;flex-wrap:wrap">
+            <div id="pf-avatar">${avatarHtml(u, 'lg')}</div>
+            <div style="min-width:0;flex:1">
               <h3 style="margin:0;font-size:18px">${esc(u.name)}</h3>
               <div class="text-muted fs-12 mono">${esc(u.username)}${u.position ? ' · ' + esc(u.position) : ''}</div>
               <div class="flex-center gap-2 mt-2" style="flex-wrap:wrap">
@@ -22,7 +52,13 @@ export async function render(el, ctx) {
                 ${sites.map((s) => `<span class="badge badge-slate">${esc(s)}</span>`).join('')}
               </div>
             </div>
+            <div class="flex-center gap-2" style="flex-wrap:wrap">
+              <input type="file" id="pf-file" accept="image/png,image/jpeg,image/webp" class="hidden">
+              <button type="button" class="btn btn-sm btn-primary" id="pf-upload">${icon('camera')} ${hasAvatar ? 'تغيير الصورة' : 'إضافة صورة'}</button>
+              ${hasAvatar ? `<button type="button" class="btn btn-sm btn-danger" id="pf-remove-avatar">${icon('trash')} إزالة الصورة</button>` : ''}
+            </div>
           </div>
+          <div class="hint" style="margin-top:8px">صورة شخصية بصيغة PNG أو JPG أو WebP (بحد أقصى 4 ميجابايت).</div>
           <div class="info-grid" style="margin-top:18px">
             <div class="info-item"><div class="k">اسم المستخدم</div><div class="v mono">${esc(u.username)}</div></div>
             <div class="info-item"><div class="k">الدور</div><div class="v">${esc(state.roleLabel || u.role)}</div></div>
@@ -76,6 +112,63 @@ export async function render(el, ctx) {
   const err = el.querySelector('#pf-err');
   const ok = el.querySelector('#pf-ok');
   const btn = el.querySelector('#pf-save');
+  const fileInput = el.querySelector('#pf-file');
+  const uploadBtn = el.querySelector('#pf-upload');
+  const removeBtn = el.querySelector('#pf-remove-avatar');
+
+  function applyUser(updated) {
+    state.user = { ...state.user, ...updated };
+    window.dispatchEvent(new CustomEvent('mithaq:user'));
+    refresh();
+  }
+
+  uploadBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      errorToast(new Error('صيغة الصورة غير مدعومة (المسموح: PNG أو JPG أو WebP).'));
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      errorToast(new Error('حجم الصورة كبير جداً.'));
+      return;
+    }
+    setLoading(uploadBtn, true);
+    try {
+      const blob = await resizeAvatar(file);
+      const fd = new FormData();
+      fd.append('file', blob, 'avatar.jpg');
+      const res = await uploadAvatar(fd);
+      toast(res.message || 'تم تحديث الصورة الشخصية.', 'success');
+      applyUser(res.user);
+    } catch (e2) {
+      errorToast(e2);
+      setLoading(uploadBtn, false);
+    }
+  });
+
+  if (removeBtn) {
+    removeBtn.addEventListener('click', async () => {
+      const yes = await confirmDialog({
+        title: 'إزالة الصورة الشخصية',
+        message: 'سيتم إزالة صورتك الشخصية من حسابك.',
+        confirmText: 'إزالة',
+        danger: true,
+      });
+      if (!yes) return;
+      setLoading(removeBtn, true);
+      try {
+        const res = await api.del('/api/auth/avatar');
+        toast(res.message || 'تمت إزالة الصورة الشخصية.', 'success');
+        applyUser(res.user);
+      } catch (e2) {
+        errorToast(e2);
+        setLoading(removeBtn, false);
+      }
+    });
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

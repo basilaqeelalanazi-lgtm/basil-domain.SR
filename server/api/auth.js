@@ -11,6 +11,16 @@ const { audit } = require('../audit');
 const { cache } = require('../cache');
 
 const loginAttempts = new Map(); // ip|username -> { fails, blockedUntil }
+const MAX_AVATAR = 4 * 1024 * 1024;
+
+function detectImageMime(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47
+    && buf[4] === 0x0D && buf[5] === 0x0A && buf[6] === 0x1A && buf[7] === 0x0A) return 'image/png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
 
 function checkRateLimit(key) {
   const now = Date.now();
@@ -142,5 +152,46 @@ module.exports = (route) => {
 
     await audit(ctx.user, 'تغيير كلمة المرور', 'user', row.id, null, ctx.ip);
     return { success: true, message: 'تم تغيير كلمة المرور بنجاح.' };
+  });
+
+  route('POST', '/api/auth/avatar', {}, async (ctx) => {
+    const { files } = await ctx.multipart();
+    const file = files.find((f) => f.field === 'file') || files[0];
+    if (!file || !file.data || !file.data.length) throw util.badRequest('لم يتم اختيار صورة.');
+    if (file.data.length > MAX_AVATAR) throw util.badRequest('حجم الصورة يتجاوز الحد المسموح (4 ميجابايت).');
+    const mime = detectImageMime(file.data);
+    if (!mime) throw util.badRequest('صيغة الصورة غير مدعومة (المسموح: PNG أو JPG أو WebP).');
+
+    const now = Date.now();
+    (await db.prepare('UPDATE users SET avatar_mime = ?, avatar_data = ?, avatar_updated_at = ?, updated_at = ? WHERE id = ?')
+      .run(mime, file.data, now, now, ctx.user.id));
+    auth.clearSessionCache();
+    await audit(ctx.user, 'تحديث الصورة الشخصية', 'user', ctx.user.id, null, ctx.ip);
+    const updated = (await db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id));
+    return { user: auth.publicUser(updated), message: 'تم تحديث الصورة الشخصية.' };
+  });
+
+  route('DELETE', '/api/auth/avatar', {}, async (ctx) => {
+    const now = Date.now();
+    (await db.prepare('UPDATE users SET avatar_mime = NULL, avatar_data = NULL, avatar_updated_at = NULL, updated_at = ? WHERE id = ?')
+      .run(now, ctx.user.id));
+    auth.clearSessionCache();
+    await audit(ctx.user, 'إزالة الصورة الشخصية', 'user', ctx.user.id, null, ctx.ip);
+    const updated = (await db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id));
+    return { user: auth.publicUser(updated), message: 'تمت إزالة الصورة الشخصية.' };
+  });
+
+  route('GET', '/api/avatar/:id', {}, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const row = (await db.prepare('SELECT id, avatar_mime, avatar_data FROM users WHERE id = ?').get(id));
+    if (!row || !row.avatar_data) throw util.notFound('الصورة غير موجودة.');
+    const buf = Buffer.from(row.avatar_data);
+    ctx.res.writeHead(200, {
+      'Content-Type': row.avatar_mime || 'image/jpeg',
+      'Content-Length': buf.length,
+      'Cache-Control': 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    ctx.res.end(buf);
   });
 };

@@ -1,6 +1,6 @@
 import { api, loadLookups, onUnauthorized, clearLookups, CLIENT_ID } from './api.js';
 import { state, applySession, resetSession, setRerender, refresh } from './state.js';
-import { icon, initials } from './utils.js';
+import { icon, avatarHtml } from './utils.js';
 import { skeletonPage, toast, errorToast } from './ui.js';
 import { initI18n, translateText, translateDom } from './i18n.js';
 import { startLive, stopLive } from './live.js';
@@ -102,9 +102,15 @@ function showLogin(message) {
 function fillUserUI() {
   const u = state.user;
   if (!u) return;
-  const av = initials(u.name);
-  $('#sidebar-avatar').textContent = av;
-  $('#top-avatar').textContent = av;
+  for (const id of ['sidebar-avatar', 'top-avatar']) {
+    const old = document.getElementById(id);
+    if (!old) continue;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = avatarHtml(u);
+    const fresh = wrap.firstElementChild;
+    fresh.id = id;
+    old.replaceWith(fresh);
+  }
   $('#sidebar-name').textContent = u.name;
   $('#sidebar-role').textContent = state.roleLabel;
   $('#top-name').textContent = u.name;
@@ -271,7 +277,7 @@ async function runLiveRefresh() {
   }
 
   clearLookups();
-  if (evt.path && (evt.path.startsWith('/api/sites') || evt.path.startsWith('/api/users'))) {
+  if (evt.path && (evt.path.startsWith('/api/sites') || evt.path.startsWith('/api/users') || evt.path === '/api/auth/avatar')) {
     try {
       applySession(await api.get('/api/auth/me'));
       fillUserUI();
@@ -426,6 +432,7 @@ function bindEvents() {
     });
   }
 
+  window.addEventListener('mithaq:user', fillUserUI);
   $('#logout-btn').addEventListener('click', handleLogout);
 
   document.addEventListener('input', (e) => {
