@@ -3,7 +3,7 @@ import { DICT_UR } from './i18n-ur.js';
 import { SERVER_EN, SERVER_UR, SERVER_HI } from './i18n-server.js';
 import { DICT_HI } from './i18n-hi.js';
 
-const LANG_KEY = 'sraco-lang-v2';
+const LANG_KEY = 'sraco-lang';
 export const LANGS = ['ar', 'en', 'ur', 'hi'];
 const AR_RE = /[\u0600-\u06FF]/;
 // Arabic-only letters (Urdu uses ک ی ہ ے etc. instead) — used to spot untranslated Arabic inside Urdu output
