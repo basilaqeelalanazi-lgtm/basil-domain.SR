@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring, download } from '../api.js';
-import { dataText, deptLabel, canonicalDepartment, canonicalDepartmentList } from '../i18n.js';
+import { dataText, deptLabel, canonicalDepartment, buildDepartmentOptions } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../utils.js';
 import {
@@ -30,15 +30,10 @@ export async function render(el, ctx) {
     ? state.meta.sites
     : state.meta.sites.filter((s) => (state.user.allowedSites || []).includes(s.id));
 
-  const departments = [];
-  const seenDepts = new Set();
-  for (const raw of [...(state.meta.departments || []), ...(lookups.departments || [])]) {
-    for (const canon of canonicalDepartmentList(raw)) {
-      if (seenDepts.has(canon)) continue;
-      seenDepts.add(canon);
-      departments.push(canon);
-    }
-  }
+  const departments = buildDepartmentOptions(
+    [...(state.meta.departments || []), ...(lookups.departments || [])],
+    { exclude: ['فني سلامة'] },
+  );
   const F = {
     status: ctx.query.status || 'active',
     archived: ctx.query.archived === '1',

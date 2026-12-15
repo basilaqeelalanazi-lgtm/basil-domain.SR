@@ -1,4 +1,4 @@
-import { DICT, PATTERNS, canonicalDepartment, canonicalDepartmentList, departmentLabel } from './i18n-dict.js';
+import { DICT, PATTERNS, canonicalDepartment, canonicalDepartmentList, departmentLabel, buildDepartmentOptions } from './i18n-dict.js';
 import { DICT_UR } from './i18n-ur.js';
 import { SERVER_EN, SERVER_UR, SERVER_HI } from './i18n-server.js';
 import { DICT_HI } from './i18n-hi.js';
@@ -35,7 +35,7 @@ export function isHi() {
   return getLang() === 'hi';
 }
 
-export { canonicalDepartment, canonicalDepartmentList };
+export { canonicalDepartment, canonicalDepartmentList, buildDepartmentOptions };
 
 /** Department label for the current UI language — plain Arabic name in Arabic mode. */
 export function deptLabel(raw) {

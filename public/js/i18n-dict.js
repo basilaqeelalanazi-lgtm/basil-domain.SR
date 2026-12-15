@@ -879,6 +879,30 @@ export function canonicalDepartmentList(raw) {
   return out;
 }
 
+export const DEPT_ORDER = [
+  'كهرباء', 'ميكانيكا', 'تكييف', 'إلكترونيات', 'سباكة', 'نجار', 'صباغ', 'بناء',
+  'لحام', 'أجهزة منزلية', 'غازات طبية', 'عزل مائي', 'أخرى',
+];
+
+/** Build an ordered, duplicate-free canonical department list from any raw values. */
+export function buildDepartmentOptions(values, { exclude = [] } = {}) {
+  const skip = new Set(exclude.map((v) => deptKey(v)));
+  const map = new Map();
+  for (const raw of values || []) {
+    for (const canon of canonicalDepartmentList(raw)) {
+      const k = deptKey(canon);
+      if (skip.has(k) || map.has(k)) continue;
+      map.set(k, canon);
+    }
+  }
+  const rank = new Map(DEPT_ORDER.map((d, i) => [deptKey(d), i]));
+  return [...map.values()].sort((a, b) => {
+    const ra = rank.has(deptKey(a)) ? rank.get(deptKey(a)) : 999;
+    const rb = rank.has(deptKey(b)) ? rank.get(deptKey(b)) : 999;
+    return ra !== rb ? ra - rb : a.localeCompare(b, 'ar');
+  });
+}
+
 export function canonicalDepartment(raw) {
   return canonicalDepartmentList(raw).join('، ');
 }

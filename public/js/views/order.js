@@ -1,5 +1,5 @@
 import { api, loadLookups } from '../api.js';
-import { dataText, L, deptLabel, canonicalDepartment, canonicalDepartmentList } from '../i18n.js';
+import { dataText, L, deptLabel, canonicalDepartment, buildDepartmentOptions } from '../i18n.js';
 import { state, siteName, siteShort, metaLabel } from '../state.js';
 import {
   esc, icon, fmtDate, fmtDateTime, fmtDayKey, fmtTime, fmtNum, timeAgo,
@@ -50,15 +50,7 @@ export async function renderForm(el, ctx) {
   if (id && !state.perms.canEditWo) { toast('ليست لديك صلاحية تعديل أوامر العمل.', 'error'); location.hash = `#/work-orders/${id}`; return; }
 
   const lookups = await loadLookups().catch(() => ({ contractors: [], contracts: [], departments: [] }));
-  const departments = [];
-  const seenDepts = new Set();
-  for (const raw of [...(state.meta.departments || []), ...(lookups.departments || [])]) {
-    for (const canon of canonicalDepartmentList(raw)) {
-      if (seenDepts.has(canon)) continue;
-      seenDepts.add(canon);
-      departments.push(canon);
-    }
-  }
+  const departments = buildDepartmentOptions([...(state.meta.departments || []), ...(lookups.departments || [])]);
 
   let order = null;
   let nextNumber = '';
@@ -71,7 +63,7 @@ export async function renderForm(el, ctx) {
     nextNumber = (await api.get(`/api/work-orders/next-number?site=${encodeURIComponent(site)}`)).next;
   }
   const selectedDept = canonicalDepartment(order?.department || '');
-  if (selectedDept && !seenDepts.has(selectedDept)) departments.unshift(selectedDept);
+  if (selectedDept && !departments.includes(selectedDept)) departments.unshift(selectedDept);
 
   const sites = allowedSites();
   const currentSite = order?.site_id || (ctx.query?.site && sites.some((s) => s.id === ctx.query.site) ? ctx.query.site : sites[0]?.id || 'Eye');
