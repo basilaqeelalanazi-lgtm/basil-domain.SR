@@ -65,7 +65,8 @@ export async function renderForm(el, ctx) {
   const sites = allowedSites();
   const currentSite = order?.site_id || (ctx.query?.site && sites.some((s) => s.id === ctx.query.site) ? ctx.query.site : sites[0]?.id || 'Eye');
   const canClose = !!state.perms.canCloseWo;
-  const canStatus = state.perms.canStatus && (canClose || order?.status !== 'closed');
+  const canReopen = !!state.perms.canReopenWo;
+  const canStatus = state.perms.canStatus && (order?.status !== 'closed' || canReopen);
 
   el.innerHTML = `
     <div class="view-header">
@@ -109,7 +110,7 @@ export async function renderForm(el, ctx) {
           <div class="field">
             <label>الحالة</label>
             <select name="status" ${canStatus ? '' : 'disabled'}>
-              ${(state.meta.statuses || []).filter((s) => canClose || s.key !== 'closed' || order?.status === 'closed').map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'in_progress') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
+              ${(state.meta.statuses || []).filter((s) => s.key !== 'closed' || canClose || s.key === order?.status).map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'in_progress') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
             </select>
           </div>
           <div class="field">
@@ -336,7 +337,7 @@ export async function renderDetail(el, ctx) {
             </div>
           </div>
           <div class="detail-actions">
-            ${perms.canStatus && (perms.canCloseWo || o.status !== 'closed') ? `<button type="button" class="btn" id="btn-status">${icon('refresh')} تغيير الحالة</button>` : ''}
+            ${perms.canStatus && (o.status !== 'closed' || perms.canReopenWo) ? `<button type="button" class="btn" id="btn-status">${icon('refresh')} تغيير الحالة</button>` : ''}
             ${perms.canDeliver && o.status !== 'closed' ? `<button type="button" class="btn" id="btn-deliver">${icon('send')} تسليم</button>` : ''}
             ${perms.canEditWo ? `<a class="btn" href="#/work-orders/${o.id}/edit">${icon('edit')} تعديل</a>` : ''}
             ${perms.canUploadAttachments ? `<button type="button" class="btn" id="btn-attach">${icon('paperclip')} تقرير الإنجاز</button>` : ''}

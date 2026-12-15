@@ -221,9 +221,11 @@ async function validateRefs(contractorId, contractId) {
 
 async function applyStatus(wo, status, user) {
   if (!constants.STATUS_KEYS.includes(status)) throw util.badRequest('حالة أمر العمل غير صحيحة.');
-  if (user.role === perms.ROLES.STAFF && !perms.canCloseWo(user)
-    && (wo.status === 'closed' || status === 'closed')) {
-    throw util.forbidden('ليست لديك صلاحية إغلاق أو إعادة فتح أوامر العمل.');
+  if (status === 'closed' && !perms.canCloseWo(user)) {
+    throw util.forbidden('ليست لديك صلاحية إغلاق أوامر العمل.');
+  }
+  if (wo.status === 'closed' && status !== 'closed' && !perms.canReopenWo(user)) {
+    throw util.forbidden('ليست لديك صلاحية إعادة فتح أوامر العمل.');
   }
   if (status === wo.status) return false;
 

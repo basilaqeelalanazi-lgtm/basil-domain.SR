@@ -482,7 +482,9 @@ test('enforces role and site permissions on the server', async () => {
   assert.equal(staff.data.permissions.canManageUsers, false);
   assert.equal(staff.data.permissions.canDeleteWo, false);
   assert.equal(staff.data.permissions.canCreateWo, true);
+  assert.equal(staff.data.permissions.canEditWo, true);
   assert.equal(staff.data.permissions.canCloseWo, true);
+  assert.equal(staff.data.permissions.canDeliver, true);
   assert.equal(staff.data.permissions.showDashboard, false);
   assert.equal(staff.data.permissions.showContractors, false);
   assert.equal(staff.data.permissions.showAdmin, false);
@@ -508,6 +510,13 @@ test('enforces role and site permissions on the server', async () => {
   assert.equal(eye.status, 200);
   globalThis.__testIds.staffWoId = eye.data.order.id;
 
+  const editAllowed = await req(`/api/work-orders/${eye.data.order.id}`, {
+    method: 'PATCH',
+    cookie: staff.cookie,
+    body: { description: 'تعديل مسموح للموظف' },
+  });
+  assert.equal(editAllowed.status, 200);
+
   const deleteAttempt = await req(`/api/work-orders/${eye.data.order.id}`, { method: 'DELETE', cookie: staff.cookie });
   assert.equal(deleteAttempt.status, 403);
 });
@@ -523,6 +532,8 @@ test('staff closing/reopening follows canCloseWo and visibility flags update liv
       allowedSites: ['Eye'],
       canCreateWo: true,
       canCloseWo: false,
+      canEditWo: true,
+      canDeliverWo: false,
       showDashboard: true,
       showContractors: false,
       showAdmin: false,
@@ -534,6 +545,8 @@ test('staff closing/reopening follows canCloseWo and visibility flags update liv
   let user = await login('staff.close', 'Close@12345');
   assert.equal(user.status, 200);
   assert.equal(user.data.permissions.canCloseWo, false);
+  assert.equal(user.data.permissions.canReopenWo, true);
+  assert.equal(user.data.permissions.canDeliver, false);
   assert.equal(user.data.permissions.showDashboard, true);
   assert.equal(user.data.permissions.showContractors, false);
 
@@ -553,6 +566,9 @@ test('staff closing/reopening follows canCloseWo and visibility flags update liv
   const closeDenied = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'closed' } });
   assert.equal(closeDenied.status, 403);
 
+  const deliverDenied = await req(`/api/work-orders/${woId}/deliver`, { method: 'POST', cookie: user.cookie, body: { deliveredTo: 'المستلم' } });
+  assert.equal(deliverDenied.status, 403);
+
   const createClosed = await req('/api/work-orders', {
     method: 'POST',
     cookie: user.cookie,
@@ -565,17 +581,20 @@ test('staff closing/reopening follows canCloseWo and visibility flags update liv
     body: { siteId: 'Eye', woNumber: 'SC-1003', department: 'تكييف - AC', description: 'مغلق إدارياً', status: 'closed' },
   });
   assert.equal(adminClosed.status, 200);
-  const reopenDenied = await req(`/api/work-orders/${adminClosed.data.order.id}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
-  assert.equal(reopenDenied.status, 403);
+  // إعادة الفتح مرتبطة بصلاحية التعديل، لا بصلاحية الإغلاق
+  const reopenAllowed = await req(`/api/work-orders/${adminClosed.data.order.id}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
+  assert.equal(reopenAllowed.status, 200);
 
   const patched = await req(`/api/users/${userId}`, {
     method: 'PATCH',
-    body: { canCloseWo: true, showDashboard: false, showContractors: true },
+    body: { canCloseWo: true, canEditWo: false, canDeliverWo: true, showDashboard: false, showContractors: true },
   });
   assert.equal(patched.status, 200);
 
   user = await login('staff.close', 'Close@12345');
   assert.equal(user.data.permissions.canCloseWo, true);
+  assert.equal(user.data.permissions.canReopenWo, false);
+  assert.equal(user.data.permissions.canDeliver, true);
   assert.equal(user.data.permissions.showDashboard, false);
   assert.equal(user.data.permissions.showContractors, true);
 
@@ -587,8 +606,12 @@ test('staff closing/reopening follows canCloseWo and visibility flags update liv
 
   const closeOk = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'closed' } });
   assert.equal(closeOk.status, 200);
-  const reopenOk = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
-  assert.equal(reopenOk.status, 200);
+  const editDenied = await req(`/api/work-orders/${woId}`, { method: 'PATCH', cookie: user.cookie, body: { description: 'تعديل ممنوع' } });
+  assert.equal(editDenied.status, 403);
+  const reopenDenied = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
+  assert.equal(reopenDenied.status, 403);
+  const deliverOk = await req(`/api/work-orders/${adminClosed.data.order.id}/deliver`, { method: 'POST', cookie: user.cookie, body: { deliveredTo: 'المستلم' } });
+  assert.equal(deliverOk.status, 200);
 
   for (const role of ['editor', 'eye_follow_up', 'dhahran_follow_up', 'viewer', 'wo_viewer']) {
     const bad = await req('/api/users', {
@@ -620,6 +643,7 @@ test('work-orders-only technician reaches only the work-order endpoints', async 
   assert.equal(viewer.data.permissions.canEditWo, false);
   assert.equal(viewer.data.permissions.canCreateWo, false);
   assert.equal(viewer.data.permissions.canCloseWo, false);
+  assert.equal(viewer.data.permissions.canDeliver, false);
   assert.equal(viewer.data.permissions.canUploadAttachments, true);
   assert.equal(viewer.data.permissions.attachLimit, 4);
   assert.equal(viewer.data.roleLabel, 'فني');
@@ -800,6 +824,8 @@ test('imports legacy CSV via admin endpoint with dry-run and idempotency', async
   assert.equal(created.must_change_password, 1);
   assert.equal(created.role, 'technician');
   assert.equal(created.can_create_wo, 0);
+  assert.equal(created.can_edit_wo, 0);
+  assert.equal(created.can_deliver_wo, 0);
   assert.equal(created.show_dashboard, 0);
 
   const again = await upload({ type: 'users' });

@@ -29,10 +29,9 @@ function actionSet(user) {
   if (user.role === ROLES.TECHNICIAN) return TECHNICIAN_ACTIONS;
   if (user.role === ROLES.STAFF) {
     const set = new Set(['wo.status', 'wo.note', 'attach.upload', 'attach.delete']);
-    if (user.canCreateWo) {
-      set.add('wo.create');
-      set.add('wo.edit');
-    }
+    if (user.canCreateWo) set.add('wo.create');
+    if (user.canEditWo) set.add('wo.edit');
+    if (user.canDeliverWo) set.add('wo.deliver');
     if (user.showAdmin) set.add('activity.view');
     return set;
   }
@@ -65,6 +64,13 @@ function canCloseWo(user) {
   return false;
 }
 
+function canReopenWo(user) {
+  if (!user) return false;
+  if (user.role === ROLES.ADMIN) return true;
+  if (user.role === ROLES.STAFF) return !!user.canEditWo;
+  return false;
+}
+
 function permissionsPayload(user) {
   return {
     canCreateWo: can(user, 'wo.create'),
@@ -73,6 +79,7 @@ function permissionsPayload(user) {
     canArchiveWo: can(user, 'wo.archive'),
     canStatus: can(user, 'wo.status'),
     canCloseWo: canCloseWo(user),
+    canReopenWo: canReopenWo(user),
     canDeliver: can(user, 'wo.deliver'),
     canNote: can(user, 'wo.note'),
     canVisitCreate: can(user, 'visit.create'),
@@ -127,5 +134,5 @@ function canAccess(user, method, pathname) {
 }
 
 module.exports = {
-  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, can, canSite, allowedSites, canCloseWo, canAccess, permissionsPayload,
+  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, can, canSite, allowedSites, canCloseWo, canReopenWo, canAccess, permissionsPayload,
 };

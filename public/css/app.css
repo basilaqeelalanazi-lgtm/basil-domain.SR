@@ -407,7 +407,24 @@ input[type="date"], input[type="time"] { min-width: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .form-grid .span-2 { grid-column: span 2; }
 .checkbox { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
-.checkbox input { width: 16px; height: 16px; accent-color: var(--primary); }
+.checkbox input {
+  appearance: none; -webkit-appearance: none;
+  width: 17px; height: 17px; flex: 0 0 17px; margin: 0;
+  border: 1.5px solid var(--border-strong); border-radius: 5px;
+  background: var(--surface);
+  display: inline-grid; place-content: center; cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+.checkbox input::before {
+  content: ""; width: 9px; height: 9px; transform: scale(0);
+  transition: transform 120ms ease;
+  box-shadow: inset 1em 1em var(--primary-contrast);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+.checkbox input:checked { background: var(--primary); border-color: var(--primary); }
+.checkbox input:checked::before { transform: scale(1); }
+.checkbox input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.checkbox input:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* segmented control (status tabs) */
 .segmented { display: flex; gap: 4px; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; border-radius: 11px; overflow-x: auto; scrollbar-width: none; }

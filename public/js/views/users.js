@@ -14,12 +14,20 @@ const ROLE_HINTS = {
 };
 
 const STAFF_FLAGS = [
-  ['canCreateWo', 'إضافة أوامر العمل وتعديلها', true],
-  ['canCloseWo', 'إغلاق أوامر العمل وإعادة فتحها', true],
+  ['canCreateWo', 'إضافة أوامر العمل', true],
+  ['canCloseWo', 'إغلاق أوامر العمل', true],
+  ['canEditWo', 'تعديل أمر العمل وإعادة فتحها', true],
+  ['canDeliverWo', 'تسليم أوامر العمل', true],
   ['showDashboard', 'إظهار الرئيسية (لوحة التحكم)', false],
   ['showContractors', 'إظهار المقاولات (المقاولون، العقود، الزيارات)', false],
   ['showAdmin', 'إظهار الإدارة والتحليلات (التقارير وسجل العمليات)', false],
 ];
+
+const FLAG_COLS = {
+  canCreateWo: 'can_create_wo', canCloseWo: 'can_close_wo', canEditWo: 'can_edit_wo',
+  canDeliverWo: 'can_deliver_wo', showDashboard: 'show_dashboard',
+  showContractors: 'show_contractors', showAdmin: 'show_admin',
+};
 
 function sitesText(raw) {
   return String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -267,7 +275,7 @@ export function openForm(user, onDone) {
         <label>صلاحيات وإظهار أقسام الموظف</label>
         <div style="display:grid;gap:8px" id="uf-flags">
           ${STAFF_FLAGS.map(([k, label, dflt]) => {
-            const checked = isNew ? dflt : (k === 'canCreateWo' ? user.can_create_wo : k === 'canCloseWo' ? user.can_close_wo : k === 'showDashboard' ? user.show_dashboard : k === 'showContractors' ? user.show_contractors : user.show_admin);
+            const checked = isNew ? dflt : !!user[FLAG_COLS[k]];
             return `<label class="checkbox"><input type="checkbox" name="${k}" ${checked ? 'checked' : ''}> ${label}</label>`;
           }).join('')}
         </div>

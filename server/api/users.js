@@ -9,9 +9,9 @@ const { audit } = require('../audit');
 const { invalidateData } = require('../cache');
 
 const ROLE_KEYS = Object.values(perms.ROLES);
-const FLAG_KEYS = ['canCreateWo', 'canCloseWo', 'showDashboard', 'showContractors', 'showAdmin'];
+const FLAG_KEYS = ['canCreateWo', 'canEditWo', 'canCloseWo', 'canDeliverWo', 'showDashboard', 'showContractors', 'showAdmin'];
 const FLAG_COLUMNS = {
-  canCreateWo: 'can_create_wo', canCloseWo: 'can_close_wo',
+  canCreateWo: 'can_create_wo', canEditWo: 'can_edit_wo', canCloseWo: 'can_close_wo', canDeliverWo: 'can_deliver_wo',
   showDashboard: 'show_dashboard', showContractors: 'show_contractors', showAdmin: 'show_admin',
 };
 
@@ -31,7 +31,8 @@ function normalizeFlags(role, body, existing) {
   if (role === perms.ROLES.ADMIN || role === perms.ROLES.TECHNICIAN) {
     const v = role === perms.ROLES.ADMIN ? 1 : 0;
     return {
-      can_create_wo: v, can_close_wo: v, show_dashboard: v, show_contractors: v, show_admin: v,
+      can_create_wo: v, can_edit_wo: v, can_close_wo: v, can_deliver_wo: v,
+      show_dashboard: v, show_contractors: v, show_admin: v,
     };
   }
   const sameRole = existing && existing.role === role;
@@ -40,7 +41,7 @@ function normalizeFlags(role, body, existing) {
     const col = FLAG_COLUMNS[k];
     if (body[k] !== undefined) out[col] = body[k] ? 1 : 0;
     else if (sameRole) out[col] = existing[col] ? 1 : 0;
-    else out[col] = (k === 'canCreateWo' || k === 'canCloseWo') ? 1 : 0;
+    else out[col] = (k === 'canCreateWo' || k === 'canEditWo' || k === 'canCloseWo' || k === 'canDeliverWo') ? 1 : 0;
   }
   return out;
 }
@@ -50,7 +51,8 @@ module.exports = (route) => {
     const items = (await db.prepare(`
       SELECT id, username, name, position, role, active, allowed_sites, phone, email,
              must_change_password, created_at, last_login_at, avatar_updated_at, avatar_mime,
-             can_create_wo, can_close_wo, show_dashboard, show_contractors, show_admin
+             can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo,
+             show_dashboard, show_contractors, show_admin
       FROM users ORDER BY active DESC, name COLLATE NOCASE
     `).all());
     return { items };
@@ -74,12 +76,13 @@ module.exports = (route) => {
     const info = (await db.prepare(`
       INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, phone, email,
         must_change_password, created_at, updated_at,
-        can_create_wo, can_close_wo, show_dashboard, show_contractors, show_admin)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+        can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo, show_dashboard, show_contractors, show_admin)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
       role, body.active === false ? 0 : 1, await validateSites(body.allowedSites),
       util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now,
-      flags.can_create_wo, flags.can_close_wo, flags.show_dashboard, flags.show_contractors, flags.show_admin));
+      flags.can_create_wo, flags.can_edit_wo, flags.can_close_wo, flags.can_deliver_wo,
+      flags.show_dashboard, flags.show_contractors, flags.show_admin));
 
     await audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
     invalidateData();
@@ -117,14 +120,16 @@ module.exports = (route) => {
     (await db.prepare(`
       UPDATE users SET name = ?, position = ?, role = ?, active = ?, allowed_sites = ?, phone = ?, email = ?,
         password_hash = ?, must_change_password = ?, updated_at = ?,
-        can_create_wo = ?, can_close_wo = ?, show_dashboard = ?, show_contractors = ?, show_admin = ?
+        can_create_wo = ?, can_edit_wo = ?, can_close_wo = ?, can_deliver_wo = ?,
+        show_dashboard = ?, show_contractors = ?, show_admin = ?
       WHERE id = ?
     `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
       role, active, allowedSites,
       body.phone !== undefined ? util.optStr(body.phone, 50) : existing.phone,
       body.email !== undefined ? util.optStr(body.email, 150) : existing.email,
       passwordHash, mustChange, Date.now(),
-      flags.can_create_wo, flags.can_close_wo, flags.show_dashboard, flags.show_contractors, flags.show_admin,
+      flags.can_create_wo, flags.can_edit_wo, flags.can_close_wo, flags.can_deliver_wo,
+      flags.show_dashboard, flags.show_contractors, flags.show_admin,
       id));
 
     if (!active || body.password !== undefined) await auth.invalidateUserSessions(id);
