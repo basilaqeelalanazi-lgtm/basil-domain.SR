@@ -113,6 +113,7 @@ function persistAuto() {
 
 function autoEligible(raw, lang) {
   if (AR_RE.test(raw)) {
+    if (!/[\u0621-\u064A\u066E-\u06D3]/.test(raw)) return false; // punctuation/digits only
     if (lang === 'en') return true; // Arabic or Urdu → English
     if (lang === 'ar') return URD_RE.test(raw); // Urdu → Arabic (Arabic text stays as typed)
     if (lang === 'ur') return !URD_RE.test(raw); // Arabic → Urdu (Urdu text stays as typed)
@@ -148,7 +149,105 @@ function applyAuto(it, core, translated) {
   node.nodeValue = it.lead + translated + it.trail;
 }
 
-function flushAuto() {
+function commitAuto(lang, entries, list) {
+  const map = autoMap();
+  entries.forEach((e, i) => {
+    const tr = typeof list[i] === 'string' ? list[i].trim() : '';
+    if (tr && tr !== e.core) {
+      map[autoKey(lang, e.core)] = tr;
+      for (const it of e.items) applyAuto(it, e.core, tr);
+    } else {
+      delete map[autoKey(lang, e.core)];
+    }
+  });
+  persistAuto();
+}
+
+function splitDirect(text, size) {
+  const parts = [];
+  let rest = text;
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf(' ', size);
+    if (cut < size * 0.5) cut = size;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+async function directG5(text, lang) {
+  const url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex'
+    + `&sl=auto&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error('g5 ' + res.status);
+  const data = await res.json();
+  const first = Array.isArray(data) ? data[0] : null;
+  if (typeof first === 'string') return first;
+  if (Array.isArray(first) && typeof first[0] === 'string') return first[0];
+  if (Array.isArray(first)) {
+    return first.map((seg) => (Array.isArray(seg) ? seg[0] || '' : '')).join('');
+  }
+  throw new Error('g5 shape');
+}
+
+async function directGtx(text, lang) {
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx'
+    + `&sl=auto&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(text)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error('gtx ' + res.status);
+  const data = await res.json();
+  if (!Array.isArray(data?.[0])) throw new Error('gtx shape');
+  return data[0].map((seg) => seg[0]).join('');
+}
+
+async function translateDirect(text, lang) {
+  const out = [];
+  for (const chunk of splitDirect(text, 1200)) {
+    let piece = null;
+    for (const fn of [directG5, directGtx]) {
+      try {
+        const r = String((await fn(chunk, lang)) || '').trim();
+        if (r) { piece = r; break; }
+      } catch (_) { /* try next provider */ }
+    }
+    if (piece == null) return null;
+    out.push(piece);
+  }
+  return out.join(' ');
+}
+
+async function translateDirectBatch(entries, lang) {
+  const results = new Array(entries.length).fill(null);
+  let idx = 0;
+  async function worker() {
+    while (idx < entries.length) {
+      const i = idx++;
+      results[i] = await translateDirect(entries[i].core, lang);
+    }
+  }
+  const n = Math.min(4, entries.length);
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return results;
+}
+
+async function serverTranslate(texts, lang) {
+  try {
+    const res = await fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-csrf': '1' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ texts, to: lang }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data?.translations) ? data.translations : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function flushAuto() {
   autoTimer = null;
   if (autoInflight || !autoPending.size) return;
   const batch = Array.from(autoPending.values()).slice(0, 40);
@@ -163,38 +262,17 @@ function flushAuto() {
   autoInflight = true;
   const tasks = [];
   for (const [lang, entries] of groups) {
-    const texts = entries.map((e) => e.core);
-    tasks.push(
-      fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf': '1' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ texts, to: lang }),
-      })
-        .then((res) => {
-          if (!res.ok) return { error: res.status };
-          return res.json();
-        })
-        .then((data) => {
-          const map = autoMap();
-          const list = Array.isArray(data?.translations) ? data.translations : null;
-          if (!list) {
-            // 401/403 (e.g. expired session or unauthenticated login screen): don't cache a failure, retry once signed in
-            return;
-          }
-          entries.forEach((e, i) => {
-            const tr = typeof list[i] === 'string' ? list[i].trim() : '';
-            if (tr && tr !== e.core) {
-              map[autoKey(lang, e.core)] = tr;
-              for (const it of e.items) applyAuto(it, e.core, tr);
-            } else {
-              delete map[autoKey(lang, e.core)];
-            }
-          });
-          persistAuto();
-        })
-        .catch(() => { /* network error: will retry when node re-rendered */ })
-    );
+    tasks.push((async () => {
+      const direct = await translateDirectBatch(entries, lang);
+      const missing = [];
+      direct.forEach((tr, i) => {
+        if (tr && tr !== entries[i].core) commitAuto(lang, [entries[i]], [tr]);
+        else missing.push(entries[i]);
+      });
+      if (!missing.length) return;
+      const list = await serverTranslate(missing.map((e) => e.core), lang);
+      if (list) commitAuto(lang, missing, list);
+    })());
   }
   Promise.allSettled(tasks).then(() => {
     autoInflight = false;

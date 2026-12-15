@@ -72,7 +72,8 @@ async function viaGoogleClients5(text, from, to) {
     const first = Array.isArray(data) ? data[0] : null;
     let piece = '';
     if (typeof first === 'string') piece = first;
-    else if (Array.isArray(first)) piece = first.map((seg) => (typeof seg === 'string' ? seg : Array.isArray(seg) ? seg[0] || '' : '')).join('');
+    else if (Array.isArray(first) && typeof first[0] === 'string') piece = first[0];
+    else if (Array.isArray(first)) piece = first.map((seg) => (Array.isArray(seg) ? seg[0] || '' : '')).join('');
     if (!piece) throw new Error('g5 shape');
     out.push(piece);
   }

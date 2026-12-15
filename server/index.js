@@ -94,7 +94,7 @@ function securityHeaders(extra) {
       "style-src 'self' 'unsafe-inline'",
       "script-src 'self'",
       "font-src 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' https://clients5.google.com https://translate.googleapis.com",
       "frame-ancestors 'none'",
       "base-uri 'none'",
       "form-action 'self'",
