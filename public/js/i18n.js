@@ -188,7 +188,7 @@ function flushAuto() {
               map[autoKey(lang, e.core)] = tr;
               for (const it of e.items) applyAuto(it, e.core, tr);
             } else {
-              map[autoKey(lang, e.core)] = '';
+              delete map[autoKey(lang, e.core)];
             }
           });
           persistAuto();
@@ -245,8 +245,8 @@ function processTextNode(node, lang) {
       if (!ocore) return;
       const okey = autoKey(lang, ocore);
       const omap = autoMap();
-      if (okey in omap) {
-        if (omap[okey]) node.nodeValue = olead + omap[okey] + otrail;
+      if (omap[okey]) {
+        node.nodeValue = olead + omap[okey] + otrail;
       } else {
         queueAuto(node, lang, ocore, olead, otrail);
       }
@@ -256,9 +256,9 @@ function processTextNode(node, lang) {
 
   const key = autoKey(lang, core);
   const map = autoMap();
-  if (key in map) {
-    const hit = map[key];
-    if (hit) node.nodeValue = lead + hit + trail;
+  const hit = map[key];
+  if (hit) {
+    node.nodeValue = lead + hit + trail;
     return;
   }
   queueAuto(node, lang, core, lead, trail);

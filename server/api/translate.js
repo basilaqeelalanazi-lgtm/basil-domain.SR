@@ -36,7 +36,12 @@ module.exports = (route) => {
 
     const text = util.cleanStr(body.text, 5000);
     if (!text) throw util.badRequest('النص المطلوب ترجمته مطلوب.');
-    const result = await translate(text, { from, to });
-    return { translated: result.text, target: to, provider: result.provider, cached: result.cached };
+    try {
+      const result = await translate(text, { from, to });
+      return { translated: result.text, target: to, provider: result.provider, cached: result.cached };
+    } catch (err) {
+      console.error('[translate]', err.message);
+      throw new util.HttpError(502, err.message || 'تعذر الاتصال بخدمة الترجمة.', 'translate_failed');
+    }
   });
 };
