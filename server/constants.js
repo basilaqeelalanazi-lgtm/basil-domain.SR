@@ -1,17 +1,17 @@
 'use strict';
 
 const DEPARTMENTS = [
-  'كهربائي - Electrical',
-  'مكانيكا - Mechanical',
-  'تكييف - AC',
-  'الكترونيات - Electronics',
-  'سباك - Plumping',
-  'نجار - Carpenty',
-  'دهان - Painting',
-  'بناء - Masonry',
-  'لحام - Welding',
-  'اجهزة منزلية - Home Appliances',
-  'اخرى - Others',
+  'كهرباء',
+  'ميكانيكا',
+  'تكييف',
+  'إلكترونيات',
+  'سباكة',
+  'نجار',
+  'صباغ',
+  'بناء',
+  'لحام',
+  'أجهزة منزلية',
+  'أخرى',
 ];
 
 const STATUSES = [

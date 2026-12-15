@@ -1,5 +1,5 @@
 import { api, qstring, download } from '../api.js';
-import { dataText } from '../i18n.js';
+import { dataText, deptLabel } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, todayKey } from '../utils.js';
 import {
@@ -32,7 +32,7 @@ export async function render(el, ctx) {
       <tbody>${rows.map((r) => `<tr class="clickable" data-order="${r.id}">
         <td class="mono cell-main">#${esc(r.wo_number)}</td>
         <td class="cell-nowrap">${esc(siteShort(r.site_id))}</td>
-        <td class="cell-nowrap">${esc((dataText(r.department, r.department_en) || '—'))}</td>
+        <td class="cell-nowrap">${esc((deptLabel(r.department) || dataText(r.department, r.department_en) || '—'))}</td>
         <td><div class="cell-desc">${esc(dataText(r.description, r.description_en))}</div></td>
         <td class="cell-nowrap">${esc(r.contractor_name || '—')}</td>
         <td>${statusBadge(r.status)}</td>
@@ -132,7 +132,7 @@ export async function render(el, ctx) {
         </tr></thead>
         <tbody>${rows.map((r) => `<tr>
           ${[
-            `#${esc(r.wo_number)}`, esc(r.site_name || siteShort(r.site_id)), esc((dataText(r.department, r.department_en) || '—')),
+            `#${esc(r.wo_number)}`, esc(r.site_name || siteShort(r.site_id)), esc((deptLabel(r.department) || dataText(r.department, r.department_en) || '—')),
             esc(dataText(r.description, r.description_en)), esc(r.contractor_name || '—'),
             esc((state.meta.statuses.find((x) => x.key === r.status) || {}).ar || r.status),
             r.created_at ? esc(fmtDate(r.created_at)) : '—',

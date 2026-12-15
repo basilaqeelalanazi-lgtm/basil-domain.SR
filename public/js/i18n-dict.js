@@ -800,34 +800,115 @@ export const DICT = {
 
 
 
-// Department values are stored as "Arabic - English" pairs (or joined lists).
+// Department values are stored in legacy shapes ("Arabic - English" pairs, joined lists, English-only, Arabic-only aliases).
+// canonicalDepartment() normalizes any shape to the plain Arabic department name(s) the user expects.
 const DEPT_EN = {
-  'كهربائي': 'Electrical', 'مكانيكا': 'Mechanical', 'تكييف': 'Air Conditioning',
-  'الكترونيات': 'Electronics', 'سباك': 'Plumbing', 'نجار': 'Carpentry',
-  'دهان': 'Painting', 'بناء': 'Masonry', 'لحام': 'Welding',
-  'اجهزة منزلية': 'Home Appliances', 'اخرى': 'Others',
-  'غازات طبية': 'Medical Gases', 'فني سلامه': 'Safety Technician', 'عزل مائي': 'Waterproofing',
+  'كهرباء': 'Electrical', 'كهربائي': 'Electrical', 'مكانيكا': 'Mechanical', 'ميكانيكا': 'Mechanical',
+  'تكييف': 'Air Conditioning', 'الكترونيات': 'Electronics', 'إلكترونيات': 'Electronics',
+  'سباك': 'Plumbing', 'سباكة': 'Plumbing', 'نجار': 'Carpentry', 'دهان': 'Painting', 'صباغ': 'Painting',
+  'بناء': 'Masonry', 'لحام': 'Welding', 'اجهزة منزلية': 'Home Appliances', 'أجهزة منزلية': 'Home Appliances',
+  'اخرى': 'Others', 'أخرى': 'Others', 'غازات طبية': 'Medical Gases', 'فني سلامه': 'Safety Technician',
+  'فني سلامة': 'Safety Technician', 'عزل مائي': 'Waterproofing',
 };
 
-function deptListFor(s, lang = 'en') {
-  const map = lang === 'ur' ? DEPT_UR : lang === 'hi' ? DEPT_HI : DEPT_EN;
-  const segs = String(s).split(',').map((x) => x.trim()).filter(Boolean);
-  if (!segs.length) return null;
+const DEPT_ALIASES = [
+  ['كهرباء', ['كهرباء', 'كهربائي', 'كهربائية', 'كهرب', 'كهرباء ومولدات', 'Electrical', 'Electric', 'Electricity', 'Elec']],
+  ['ميكانيكا', ['ميكانيكا', 'مكانيكا', 'ميكانيكي', 'ميكانيكية', 'ميكانيك', 'Mechanical', 'Mechanics', 'Mechanic']],
+  ['تكييف', ['تكييف', 'تكييف الهواء', 'تكييفات', 'تبريد', 'فني تكييف', 'فني تكييف وتبريد', 'AC', 'A/C', 'Air Conditioning', 'Air Conditioning Technician', 'HVAC', 'Conditioning']],
+  ['إلكترونيات', ['إلكترونيات', 'الكترونيات', 'إلكتروني', 'الكتروني', 'Electronics', 'Electronic']],
+  ['سباكة', ['سباكة', 'سباك', 'سباكه', 'مياه وصرف صحي', 'Plumbing', 'Plumping', 'Plumber']],
+  ['نجار', ['نجار', 'نجارة', 'نجاره', 'أعمال خشبية', 'Carpentry', 'Carpenty', 'Carpenter', 'Woodwork']],
+  ['صباغ', ['صباغ', 'صباغة', 'صباغه', 'دهان', 'دهانات', 'Painting', 'Paint', 'Painter']],
+  ['بناء', ['بناء', 'بنّاء', 'مباني', 'أعمال مدنية', 'Masonry', 'Mason', 'Construction', 'Civil']],
+  ['لحام', ['لحام', 'لحّام', 'Welding', 'Welder']],
+  ['أجهزة منزلية', ['أجهزة منزلية', 'اجهزة منزلية', 'أجهزه منزليه', 'اجهزه منزليه', 'الأجهزة المنزلية', 'أجهزة', 'اجهزة', 'Home Appliances', 'Home Appliance', 'Appliances']],
+  ['أخرى', ['أخرى', 'اخرى', 'اخري', 'أخر', 'غير ذلك', 'Others', 'Other', 'Misc', 'Miscellaneous']],
+  ['غازات طبية', ['غازات طبية', 'غازات طبيه', 'الغازات الطبية', 'غاز طبي', 'Medical Gases', 'Medical Gas']],
+  ['فني سلامة', ['فني سلامة', 'فني سلامه', 'فنى سلامة', 'فنى سلامه', 'سلامة', 'السلامة', 'فني أمن وسلامة', 'Safety Technician', 'Safety', 'Safety Officer', 'HSE']],
+  ['عزل مائي', ['عزل مائي', 'العزل المائي', 'عزل', 'Waterproofing', 'Water Proofing', 'Waterproof']],
+];
+
+function deptKey(s) {
+  let x = String(s ?? '').normalize('NFKC').trim().toLowerCase();
+  x = x.replace(/[\u064B-\u0652\u0640\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/[ىئ]/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/ؤ/g, 'و')
+    .replace(/[\s\u00A0\-_/().,'"،;:]+/g, '');
+  return x.replace(/^(ال)+/, '');
+}
+
+const DEPT_ALIAS = new Map();
+for (const [canon, aliases] of DEPT_ALIASES) {
+  for (const alias of [canon, ...aliases]) DEPT_ALIAS.set(deptKey(alias), canon);
+}
+
+function deptSegments(raw) {
+  return String(raw ?? '').split(/[,،;؛]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+function parseDeptSegment(seg) {
+  let first = seg;
+  let second = '';
+  const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(seg);
+  if (m) { first = m[1].trim(); second = m[2].trim(); }
+  const hitFirst = DEPT_ALIAS.get(deptKey(first));
+  const hitSecond = second ? DEPT_ALIAS.get(deptKey(second)) : undefined;
+  const canon = hitFirst || hitSecond || '';
+  const latinSide = (t) => /[A-Za-z]/.test(t) && !/[\u0600-\u06FF]/.test(t);
+  const latin = second ? (latinSide(first) ? first : latinSide(second) ? second : '') : '';
+  if (canon) return { canon, known: true, latin };
+  const fallback = second ? (/[\u0600-\u06FF]/.test(first) ? first : /[\u0600-\u06FF]/.test(second) ? second : latin || first) : seg;
+  return { canon: fallback, known: !!second, latin };
+}
+
+/** "كهربائي - Electrical" / "Carpenty - نجار" / "AC" / comma lists → "كهرباء" / "نجار" / "تكييف". */
+/** All canonical Arabic department names contained in a stored value (handles comma-joined legacy lists). */
+export function canonicalDepartmentList(raw) {
+  const segs = deptSegments(raw);
+  if (!segs.length) return [];
+  const seen = new Set();
   const out = [];
-  for (const seg of segs) {
-    const m = /^(.+?)\s-\s(.+)$/.exec(seg);
-    if (m) {
-      const first = m[1].trim();
-      const latin = /^[A-Za-z0-9 &()/.'-]+$/.test(first);
-      if (lang === 'ur' || lang === 'hi') out.push((!latin && map[first]) || m[2].trim());
-      else out.push(latin ? first : m[2].trim());
-      continue;
-    }
-    const known = map[seg];
-    if (!known) return null;
-    out.push(known);
+  for (const p of segs.map(parseDeptSegment)) {
+    const k = deptKey(p.canon);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(p.canon);
   }
-  return out.join(', ');
+  return out;
+}
+
+export function canonicalDepartment(raw) {
+  return canonicalDepartmentList(raw).join('، ');
+}
+
+/** Display label for a stored department value in the requested language (defaults to the plain Arabic name). */
+export function departmentLabel(raw, lang = 'ar') {
+  const segs = deptSegments(raw);
+  if (!segs.length) return '';
+  const map = lang === 'en' ? DEPT_EN : lang === 'ur' ? DEPT_UR : lang === 'hi' ? DEPT_HI : null;
+  const seen = new Set();
+  const out = [];
+  for (const p of segs.map(parseDeptSegment)) {
+    const k = deptKey(p.canon);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (lang === 'ar') { out.push(p.canon); continue; }
+    const known = map && map[p.canon];
+    if (known) out.push(known);
+    else if (lang === 'en') out.push(p.latin || p.canon);
+    else out.push(p.canon);
+  }
+  return out.join(lang === 'ar' ? '، ' : ', ');
+}
+
+function deptListFor(s, lang = 'en') {
+  const segs = deptSegments(s);
+  if (!segs.length) return null;
+  const parts = segs.map(parseDeptSegment);
+  if (parts.some((p) => !p.known)) return null;
+  return departmentLabel(s, lang);
 }
 
 function deptList(s) { return deptListFor(s, 'en'); }

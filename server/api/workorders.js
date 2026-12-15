@@ -11,6 +11,7 @@ const sitesSvc = require('../sites');
 const { audit } = require('../audit');
 const { cache, invalidateData } = require('../cache');
 const translation = require('../translate');
+const departments = require('../departments');
 
 const ARABIC_TEXT = /[\u0600-\u06FF]/;
 
@@ -69,6 +70,25 @@ function siteClause(user, alias = 'w') {
   return { sql: ` AND ${alias}.site_id IN (${sites.map(() => '?').join(',')})`, params: sites };
 }
 
+async function departmentClause(value) {
+  const wanted = new Set(departments.canonicalDepartmentList(value));
+  if (!wanted.size) return null;
+  let variants = cache.get('dept-variants:');
+  if (!variants) {
+    try {
+      const rows = (await db.prepare("SELECT DISTINCT department AS value FROM work_orders WHERE department IS NOT NULL AND department <> ''").all());
+      variants = rows.map((r) => r.value);
+      cache.set('dept-variants:', variants, 60 * 1000);
+    } catch (_) {
+      variants = [];
+    }
+  }
+  // A legacy row can hold a comma-joined list of departments, so match any canonical part.
+  const rawList = [...new Set(variants.filter((v) => departments.canonicalDepartmentList(v).some((c) => wanted.has(c))))];
+  if (!rawList.length) rawList.push(...wanted);
+  return { sql: `w.department IN (${rawList.map(() => '?').join(',')})`, params: rawList };
+}
+
 async function getWo(id, user) {
   const row = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id)));
   if (!row) throw util.notFound('أمر العمل غير موجود.');
@@ -82,7 +102,10 @@ async function buildStatusCounts(user, filters) {
   const site = siteClause(user);
   if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
   if (filters.site) { where.push('w.site_id = ?'); params.push(filters.site); }
-  if (filters.department) { where.push('w.department = ?'); params.push(filters.department); }
+  if (filters.department) {
+    const dept = await departmentClause(filters.department);
+    if (dept) { where.push(dept.sql); params.push(...dept.params); }
+  }
   if (filters.contractorId) { where.push('w.contractor_id = ?'); params.push(filters.contractorId); }
   if (filters.contractId) { where.push('w.contract_id = ?'); params.push(filters.contractId); }
   if (filters.fromMs) { where.push('w.created_at >= ?'); params.push(filters.fromMs); }
@@ -111,7 +134,10 @@ async function buildListWhere(user, q) {
   if (site.sql) { where.push(site.sql.replace(' AND ', '')); params.push(...site.params); }
 
   if (q.site) { where.push('w.site_id = ?'); params.push(q.site); }
-  if (q.department) { where.push('w.department = ?'); params.push(q.department); }
+  if (q.department) {
+    const dept = await departmentClause(q.department);
+    if (dept) { where.push(dept.sql); params.push(...dept.params); }
+  }
   if (q.contractorId) { where.push('w.contractor_id = ?'); params.push(util.toInt(q.contractorId)); }
   if (q.contractId) { where.push('w.contract_id = ?'); params.push(util.toInt(q.contractId)); }
   if (q.priority) { where.push('w.priority = ?'); params.push(q.priority); }
@@ -312,7 +338,7 @@ module.exports = (route) => {
     const statusAr = (k) => constants.STATUSES.find((s) => s.key === k)?.ar || k;
     const prioAr = (k) => constants.PRIORITIES.find((p) => p.key === k)?.ar || k;
     const csv = util.toCsv(headers, rows.map((r) => [
-      r.wo_number, r.site_name, r.department, r.location, r.office, r.description,
+      r.wo_number, r.site_name, departments.canonicalDepartment(r.department) || r.department, r.location, r.office, r.description,
       statusAr(r.status), prioAr(r.priority), r.contractor_name || '', r.contract_number || '',
       new Date(r.created_at).toISOString().slice(0, 10), r.due_date || '',
       r.closed_at ? new Date(r.closed_at).toISOString().slice(0, 10) : '',
@@ -389,7 +415,7 @@ module.exports = (route) => {
 
     const number = util.requireStr(body.woNumber || body.wo_number, 'رقم أمر العمل', 100);
     const description = util.requireStr(body.description, 'وصف المشكلة', 5000);
-    const department = util.requireStr(body.department, 'القسم', 200);
+    const department = departments.canonicalDepartment(util.requireStr(body.department, 'القسم', 200));
     const priority = util.oneOf(body.priority, constants.PRIORITY_KEYS, 'الأولوية', 'normal');
     let status = body.status ? util.oneOf(body.status, constants.STATUS_KEYS, 'الحالة') : 'in_progress';
 
@@ -462,7 +488,7 @@ module.exports = (route) => {
       if (site !== wo.site_id) set('site_id', site);
     }
     if (body.department !== undefined) {
-      const department = util.requireStr(body.department, 'القسم', 200);
+      const department = departments.canonicalDepartment(util.requireStr(body.department, 'القسم', 200));
       set('department', department);
       if (department !== wo.department) {
         set('department_en', null);

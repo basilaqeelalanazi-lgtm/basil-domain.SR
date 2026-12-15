@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { L, dataText } from '../i18n.js';
+import { L, dataText, deptLabel } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDayKey, fmtTime, timeAgo } from '../utils.js';
 import { statusBadge, priorityBadge, expiryBadge, emptyState, toast, errorToast } from '../ui.js';
@@ -19,7 +19,7 @@ function orderRow(r) {
     <div class="avatar sm mono" style="border-radius:9px">#${esc(r.wo_number)}</div>
     <div class="lr-main">
       <div class="lr-title">${esc(dataText(r.description, r.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں', 'कोई विवरण नहीं'))}</div>
-      <div class="lr-sub">${esc(siteShort(r.site_id))} · ${esc(dataText(r.department, r.department_en))}${r.contractor_name ? ' · ' + esc(r.contractor_name) : ''}</div>
+      <div class="lr-sub">${esc(siteShort(r.site_id))} · ${esc(deptLabel(r.department) || dataText(r.department, r.department_en))}${r.contractor_name ? ' · ' + esc(r.contractor_name) : ''}</div>
     </div>
     <div class="lr-end">
       ${statusBadge(r.status)}

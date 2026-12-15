@@ -5,6 +5,7 @@ const util = require('../util');
 const perms = require('../permissions');
 const { audit } = require('../audit');
 const { cache } = require('../cache');
+const departments = require('../departments');
 
 function siteFilter(user, requested, alias = 'w') {
   const allowed = perms.allowedSites(user);
@@ -60,6 +61,8 @@ async function buildReport(user, date, requestedSite) {
     ORDER BY w.delivered_at ASC LIMIT 200
   `).all(...site.params, start);
 
+  const norm = (rows) => rows.map((r) => ({ ...r, department: departments.canonicalDepartment(r.department) || r.department }));
+
   return {
     date: day,
     site: site.site,
@@ -69,10 +72,10 @@ async function buildReport(user, date, requestedSite) {
       closed: summary.closed || 0,
       avgCloseHours: summary.avgCloseMs ? Math.round((summary.avgCloseMs / 3600000) * 10) / 10 : null,
     },
-    created,
-    delivered,
-    closed,
-    previousOpen,
+    created: norm(created),
+    delivered: norm(delivered),
+    closed: norm(closed),
+    previousOpen: norm(previousOpen),
     generatedAt: Date.now(),
   };
 }

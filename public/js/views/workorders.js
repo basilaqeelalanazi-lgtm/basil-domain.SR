@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring, download } from '../api.js';
-import { dataText } from '../i18n.js';
+import { dataText, deptLabel, canonicalDepartment, canonicalDepartmentList } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../utils.js';
 import {
@@ -30,14 +30,22 @@ export async function render(el, ctx) {
     ? state.meta.sites
     : state.meta.sites.filter((s) => (state.user.allowedSites || []).includes(s.id));
 
-  const departments = [...new Set([...(state.meta.departments || []), ...(lookups.departments || [])])];
+  const departments = [];
+  const seenDepts = new Set();
+  for (const raw of [...(state.meta.departments || []), ...(lookups.departments || [])]) {
+    for (const canon of canonicalDepartmentList(raw)) {
+      if (seenDepts.has(canon)) continue;
+      seenDepts.add(canon);
+      departments.push(canon);
+    }
+  }
   const F = {
     status: ctx.query.status || 'active',
     archived: ctx.query.archived === '1',
     overdue: ctx.query.overdue === '1',
     q: ctx.query.q || '',
     site: ctx.query.site || '',
-    department: ctx.query.department || '',
+    department: canonicalDepartment(ctx.query.department || ''),
     contractorId: ctx.query.contractorId || '',
     contractId: ctx.query.contractId || '',
     from: ctx.query.from || '',
@@ -77,7 +85,7 @@ export async function render(el, ctx) {
           <select id="f-site">${optionList(allowedSites.map((s) => ({ value: s.id, label: s.nameAr })), F.site, 'كل المواقع')}</select>
         </div>
         <div class="field"><label>القسم</label>
-          <select id="f-dept">${optionList(departments, F.department, 'كل الأقسام')}</select>
+          <select id="f-dept">${optionList(departments.map((d) => ({ value: d, label: deptLabel(d) })), F.department, 'كل الأقسام')}</select>
         </div>
         <div class="field"><label>المقاول</label>
           <select id="f-contractor">${optionList((lookups.contractors || []).map((c) => ({ value: c.id, label: c.name })), F.contractorId, 'كل المقاولين')}</select>
@@ -96,7 +104,7 @@ export async function render(el, ctx) {
 
     <section class="panel">
       <div id="wo-table-wrap" class="table-wrap">
-        <table class="data">
+        <table class="data wo-table">
           <thead><tr>
             <th>رقم الأمر</th><th>الوصف والقسم</th><th>الحالة</th><th>الأولوية</th>
             <th>المقاول / العقد</th><th>الإنشاء / الاستحقاق</th><th>الارتباطات</th><th></th>
@@ -169,7 +177,7 @@ export async function render(el, ctx) {
     const chips = [];
     const add = (label, clear) => chips.push({ label, clear });
     if (F.site) add(`الموقع: ${allowedSites.find((s) => s.id === F.site)?.nameAr || F.site}`, () => { F.site = ''; el.querySelector('#f-site').value = ''; });
-    if (F.department) add(`القسم: ${F.department}`, () => { F.department = ''; el.querySelector('#f-dept').value = ''; });
+    if (F.department) add(`القسم: ${deptLabel(F.department)}`, () => { F.department = ''; el.querySelector('#f-dept').value = ''; });
     if (F.contractorId) {
       const c = (lookups.contractors || []).find((x) => String(x.id) === String(F.contractorId));
       add(`المقاول: ${c?.name || F.contractorId}`, () => { F.contractorId = ''; el.querySelector('#f-contractor').value = ''; });
@@ -198,7 +206,7 @@ export async function render(el, ctx) {
       return;
     }
     tableWrap.innerHTML = `
-      <table class="data">
+      <table class="data wo-table">
         <thead><tr>
           <th>رقم الأمر</th><th>الوصف والقسم</th><th>الحالة</th><th>الأولوية</th>
           <th>المقاول / العقد</th><th>الإنشاء / الاستحقاق</th><th>الارتباطات</th><th></th>
@@ -211,7 +219,7 @@ export async function render(el, ctx) {
             </td>
             <td>
               <div class="cell-desc" title="${esc(dataText(r.description, r.description_en) || '')}">${esc(dataText(r.description, r.description_en) || '')}</div>
-              <div class="cell-sub">${esc(dataText(r.department, r.department_en))}${(() => { const loc = dataText(r.location, r.location_en); return loc ? ' · ' + esc(loc) : ''; })()}</div>
+              <div class="cell-sub">${esc(deptLabel(r.department) || r.department_en || '')}${(() => { const loc = dataText(r.location, r.location_en); return loc ? ' · ' + esc(loc) : ''; })()}</div>
             </td>
             <td>
               ${statusBadge(r.status)}

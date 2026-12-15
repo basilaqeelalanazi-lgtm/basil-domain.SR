@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { dataText } from '../i18n.js';
+import { dataText, deptLabel } from '../i18n.js';
 import { state, siteShort, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, initials } from '../utils.js';
 import {
@@ -25,7 +25,7 @@ export async function render(el, ctx) {
       <thead><tr><th>رقم الأمر</th><th>القسم</th><th>الوصف</th><th>الموقع</th><th>الحالة</th><th>الاستحقاق</th><th></th></tr></thead>
       <tbody>${data.workOrders.map((w) => `<tr class="clickable" data-order="${w.id}">
         <td class="mono cell-main">#${esc(w.wo_number)}</td>
-        <td>${esc((dataText(w.department, w.department_en) || '—'))}</td>
+        <td>${esc((deptLabel(w.department) || dataText(w.department, w.department_en) || '—'))}</td>
         <td><div class="cell-desc">${esc(dataText(w.description, w.description_en))}</div></td>
         <td class="cell-nowrap">${esc(siteShort(w.site_id))}</td>
         <td>${statusBadge(w.status)}</td>

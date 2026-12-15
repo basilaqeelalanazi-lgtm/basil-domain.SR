@@ -52,6 +52,7 @@ function invalidateData() {
   cache.invalidate('lookups:');
   cache.invalidate('counts:');
   cache.invalidate('report:');
+  cache.invalidate('dept-variants:');
 }
 
 module.exports = { cache, invalidateData };

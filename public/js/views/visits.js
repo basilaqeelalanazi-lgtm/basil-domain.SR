@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring, uploadAttachments } from '../api.js';
-import { dataText } from '../i18n.js';
+import { dataText, deptLabel } from '../i18n.js';
 import { state, siteName, siteShort, visitSites, visitSitesShort, visitSitesName, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtTime, todayKey, debounce, initials } from '../utils.js';
 import {
@@ -151,7 +151,7 @@ export async function openVisitForm(visit, prefill = {}, opts = {}) {
       } else {
         woResults.innerHTML = res.items.map((w) => `<button type="button" data-pick="${w.id}">
           <span class="mono" style="font-weight:700">#${esc(w.wo_number)}</span> — ${esc((dataText(w.description, w.description_en)).slice(0, 80))}
-          <div class="fs-11 text-muted">${esc(dataText(w.department, w.department_en))} · ${esc(siteShort(w.site_id))}</div>
+          <div class="fs-11 text-muted">${esc(deptLabel(w.department) || dataText(w.department, w.department_en))} · ${esc(siteShort(w.site_id))}</div>
         </button>`).join('');
         woResults.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
           const wo = res.items.find((x) => String(x.id) === b.dataset.pick);
