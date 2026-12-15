@@ -1,8 +1,9 @@
-import { api, loadLookups, onUnauthorized } from './api.js';
+import { api, loadLookups, onUnauthorized, clearLookups, CLIENT_ID } from './api.js';
 import { state, applySession, resetSession, setRerender, refresh } from './state.js';
 import { icon, initials } from './utils.js';
 import { skeletonPage, toast, errorToast } from './ui.js';
 import { initI18n, translateText, translateDom } from './i18n.js';
+import { startLive, stopLive } from './live.js';
 
 import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
@@ -72,6 +73,8 @@ function initTheme() {
 
 /* ---------------- Auth screens ---------------- */
 function showLogin(message) {
+  stopLive();
+  clearLiveTimers();
   resetSession();
   entered = false;
   shell.classList.add('hidden');
@@ -131,6 +134,7 @@ function enterApp() {
   if (!location.hash) location.hash = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
   renderRoute();
   loadLookups().catch(() => {});
+  startLive(onLiveEvent);
   if (state.user?.mustChangePassword) {
     toast('يرجى تغيير كلمة المرور المؤقتة من صفحة الملف الشخصي.', 'info');
   }
@@ -225,11 +229,112 @@ function errorPanel(message) {
   </div>`;
 }
 
-async function renderRoute() {
+/* ---------------- Live updates ---------------- */
+let liveTimer = null;
+let livePendingEvt = null;
+let liveTypingAt = 0;
+
+const NO_LIVE_ROUTES = new Set(['order-new', 'order-edit', 'profile', 'import-legacy']);
+
+function clearLiveTimers() {
+  if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+  livePendingEvt = null;
+}
+
+function onLiveEvent(evt) {
+  if (!entered || !state.user) return;
+  if (evt && evt.cid && CLIENT_ID && evt.cid === CLIENT_ID) return;
+  livePendingEvt = evt || {};
+  scheduleLive();
+}
+
+function scheduleLive(delay = 200) {
+  if (liveTimer) return;
+  liveTimer = setTimeout(runLiveRefresh, delay);
+}
+
+async function runLiveRefresh() {
+  liveTimer = null;
+  const evt = livePendingEvt;
+  livePendingEvt = null;
+  if (!entered || !state.user || !evt) return;
+  if (NO_LIVE_ROUTES.has(state.route?.name)) return;
+  if (document.body.classList.contains('printing')) {
+    livePendingEvt = evt;
+    scheduleLive(1200);
+    return;
+  }
+  if (Date.now() - liveTypingAt < 1100) {
+    livePendingEvt = evt;
+    scheduleLive(260);
+    return;
+  }
+
+  clearLookups();
+  if (evt.path && (evt.path.startsWith('/api/sites') || evt.path.startsWith('/api/users'))) {
+    try {
+      applySession(await api.get('/api/auth/me'));
+      fillUserUI();
+    } catch (_) { /* ignore */ }
+    if (!entered || !state.user) return;
+  }
+  const viewing = renderRoute({ live: true });
+  window.dispatchEvent(new CustomEvent('mithaq:live', { detail: evt }));
+  await viewing;
+}
+
+function captureViewDrafts() {
+  const drafts = [];
+  viewEl.querySelectorAll('input, textarea').forEach((el) => {
+    if (!el.id) return;
+    if (['file', 'checkbox', 'radio', 'hidden'].includes(el.type)) return;
+    if (el.value === '' && el !== document.activeElement) return;
+    drafts.push({ id: el.id, value: el.value });
+  });
+  viewEl.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach((el) => {
+    if (!el.id) return;
+    drafts.push({ id: el.id, checked: el.checked });
+  });
+  return drafts;
+}
+
+function restoreViewDrafts(drafts) {
+  for (const d of drafts) {
+    const el = document.getElementById(d.id);
+    if (!el || !viewEl.contains(el)) continue;
+    if (d.checked !== undefined) el.checked = d.checked;
+    else if (d.value !== '') el.value = d.value;
+  }
+}
+
+async function renderRoute(opts = {}) {
   if (!state.user) return;
+  const live = !!opts.live;
   const seq = ++renderSeq;
   const { path, query } = parseHash();
   const found = matchRoute(path);
+
+  let prevTab = null;
+  let prevScroll = 0;
+  let prevFocusId = '';
+  let prevSel = null;
+  let drafts = [];
+  let filtersOpen = [];
+  if (live) {
+    prevTab = viewEl.querySelector('.tabs .tab.active')?.dataset.tab || null;
+    prevScroll = window.scrollY;
+    const ae = document.activeElement;
+    if (ae && viewEl.contains(ae) && ae.id) {
+      prevFocusId = ae.id;
+      if (typeof ae.selectionStart === 'number') {
+        try { prevSel = [ae.selectionStart, ae.selectionEnd]; } catch (_) { prevSel = null; }
+      }
+    }
+    drafts = captureViewDrafts();
+    viewEl.querySelectorAll('.filters-panel').forEach((p) => {
+      if (!p.classList.contains('hidden')) filtersOpen.push(p.id);
+    });
+  }
 
   if (!found) {
     setPageTitle('صفحة غير موجودة', '');
@@ -261,20 +366,43 @@ async function renderRoute() {
   setPageTitle(found.title, found.crumbs);
   closeSidebar();
   const modalRoot = document.getElementById('modal-root');
-  if (modalRoot && modalRoot.childElementCount) modalRoot.innerHTML = '';
+  if (!live && modalRoot && modalRoot.childElementCount) modalRoot.innerHTML = '';
 
   const searchInput = $('#global-search-input');
   searchInput.value = query.q || '';
 
-  viewEl.innerHTML = skeletonPage();
+  if (!live) viewEl.innerHTML = skeletonPage();
   try {
     await found.view(viewEl, { params: found.params || {}, query });
     if (seq !== renderSeq) return;
     translateDom(viewEl);
+    if (live) {
+      restoreViewDrafts(drafts);
+      for (const id of filtersOpen) {
+        const f = document.getElementById(id);
+        if (f && viewEl.contains(f)) f.classList.remove('hidden');
+      }
+      if (prevTab) {
+        const safe = prevTab.replace(/["\\]/g, '');
+        const tabBtn = viewEl.querySelector(`.tabs .tab[data-tab="${safe}"]`);
+        if (tabBtn && !tabBtn.classList.contains('active')) tabBtn.click();
+      }
+      if (prevFocusId) {
+        const ae = document.getElementById(prevFocusId);
+        if (ae && viewEl.contains(ae)) {
+          ae.focus({ preventScroll: true });
+          if (prevSel && typeof ae.setSelectionRange === 'function') {
+            try { ae.setSelectionRange(prevSel[0], prevSel[1]); } catch (_) { /* ignore */ }
+          }
+        }
+      }
+      window.scrollTo(0, prevScroll);
+    }
   } catch (err) {
     if (seq !== renderSeq) return;
     if (err?.status === 401) return;
     console.error(err);
+    if (live) { errorToast(err); return; }
     viewEl.innerHTML = errorPanel(err?.message);
     translateDom(viewEl);
     errorToast(err);
@@ -299,6 +427,11 @@ function bindEvents() {
   }
 
   $('#logout-btn').addEventListener('click', handleLogout);
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.closest && t.closest('#view')) liveTypingAt = Date.now();
+  }, true);
 
   window.addEventListener('hashchange', () => { if (entered) renderRoute(); });
 

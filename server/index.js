@@ -11,7 +11,8 @@ const { seed } = require('../db/seed');
 const util = require('./util');
 const auth = require('./auth');
 const perms = require('./permissions');
-const { cache } = require('./cache');
+const { cache, invalidateData } = require('./cache');
+const live = require('./live');
 
 const routes = [];
 
@@ -44,6 +45,7 @@ const WO_VIEWER_GET = [
   /^\/api\/(?:lookups|sites)$/,
   /^\/api\/work-orders(?:\/[^/]+)?$/,
   /^\/api\/attachments\/[^/]+$/,
+  /^\/api\/events(?:\/version)?$/,
 ];
 
 function woViewerAllowed(method, pathname) {
@@ -57,6 +59,7 @@ for (const mod of [
   './api/auth', './api/lookups', './api/sites', './api/dashboard', './api/workorders',
   './api/visits', './api/contractors', './api/contracts', './api/attachments',
   './api/users', './api/activity', './api/reports', './api/legacy', './api/drive', './api/translate',
+  './api/events',
 ]) {
   require(mod)(addRoute);
 }
@@ -234,9 +237,25 @@ async function handleApi(req, res, url) {
 
   try {
     const result = await route.handler(ctx);
-    if (!res.writableEnded && !res.headersSent) {
-      if (result === undefined) util.sendJson(res, 204, {});
-      else util.sendJson(res, 200, result);
+    if (!route.opts.stream) {
+      if (!res.writableEnded && !res.headersSent) {
+        if (result === undefined) util.sendJson(res, 204, {});
+        else util.sendJson(res, 200, result);
+      }
+      const p = url.pathname;
+      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
+        && res.statusCode >= 200 && res.statusCode < 400
+        && !p.startsWith('/api/auth') && !p.startsWith('/api/translate') && !p.startsWith('/api/events')) {
+        invalidateData();
+        const rawCid = req.headers['x-client-id'];
+        const cid = typeof rawCid === 'string' ? rawCid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || null : null;
+        live.publish({
+          path: p,
+          method: req.method,
+          by: ctx.user ? ctx.user.username : null,
+          cid,
+        });
+      }
     }
   } catch (err) {
     if (res.headersSent) {

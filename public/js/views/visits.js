@@ -461,16 +461,19 @@ export async function render(el, ctx) {
 
   /* ---------- مرفقات الزيارة السريعة ---------- */
   async function openAttachments(id) {
+    let onLive = null;
     const m = modal({
       title: 'مرفقات الزيارة', size: 'normal',
       body: '<div class="skeleton" style="height:160px"></div>',
       footer: '<button class="btn" data-close>إغلاق</button>',
+      onClose: () => { if (onLive) window.removeEventListener('mithaq:live', onLive); },
     });
     m.foot.querySelector('[data-close]').addEventListener('click', m.close);
 
     async function paint() {
       try {
         const d = await api.get(`/api/visits/${id}`);
+        if (!m.overlay.isConnected) return;
         m.body.innerHTML = `
           <div class="fs-12 text-muted mb-3">${esc(fmtDayKey(d.visit.visit_date))} · ${esc(d.visit.contractor_name)}</div>
           <div id="va-att"></div>`;
@@ -482,17 +485,25 @@ export async function render(el, ctx) {
         });
       } catch (err) { errorToast(err); m.close(); }
     }
+    onLive = () => { if (m.overlay.isConnected) paint(); };
+    window.addEventListener('mithaq:live', onLive);
     await paint();
   }
 
   /* ---------- تفاصيل الزيارة ---------- */
   async function openDetail(id) {
-    const m = modal({ title: 'تفاصيل زيارة مقاول', size: 'wide', body: '<div class="skeleton" style="height:240px"></div>', footer: `<button class="btn" data-close>إغلاق</button>` });
+    let onLive = null;
+    const m = modal({
+      title: 'تفاصيل زيارة مقاول', size: 'wide', body: '<div class="skeleton" style="height:240px"></div>',
+      footer: `<button class="btn" data-close>إغلاق</button>`,
+      onClose: () => { if (onLive) window.removeEventListener('mithaq:live', onLive); },
+    });
     m.foot.querySelector('[data-close]').addEventListener('click', m.close);
 
     async function paint() {
       try {
         const d = await api.get(`/api/visits/${id}`);
+        if (!m.overlay.isConnected) return;
         const v = d.visit;
         m.body.innerHTML = `
           <div class="flex-center gap-2 mb-3" style="flex-wrap:wrap">
@@ -548,6 +559,8 @@ export async function render(el, ctx) {
         m.close();
       }
     }
+    onLive = () => { if (m.overlay.isConnected) paint(); };
+    window.addEventListener('mithaq:live', onLive);
     await paint();
   }
 

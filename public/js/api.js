@@ -13,6 +13,12 @@ export class ApiError extends Error {
 let unauthorizedHandler = null;
 export function onUnauthorized(fn) { unauthorizedHandler = fn; }
 
+export const CLIENT_ID = (() => {
+  try { return crypto.randomUUID().replace(/-/g, '').slice(0, 24); } catch (_) {
+    return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+})();
+
 async function parseBody(res) {
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('application/json')) return null;
@@ -21,7 +27,10 @@ async function parseBody(res) {
 
 async function request(path, { method = 'GET', body } = {}) {
   const headers = { Accept: 'application/json' };
-  if (method !== 'GET' && method !== 'HEAD') headers['x-csrf'] = '1';
+  if (method !== 'GET' && method !== 'HEAD') {
+    headers['x-csrf'] = '1';
+    headers['x-client-id'] = CLIENT_ID;
+  }
   let payload;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -64,7 +73,7 @@ async function multipartRequest(pathname, fd, fallbackMessage) {
   try {
     res = await fetch(pathname, {
       method: 'POST',
-      headers: { 'x-csrf': '1' },
+      headers: { 'x-csrf': '1', 'x-client-id': CLIENT_ID },
       body: fd,
       credentials: 'same-origin',
     });

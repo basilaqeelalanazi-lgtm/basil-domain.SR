@@ -26,7 +26,7 @@ export function errorToast(err) {
 }
 
 /* ---------------- Modal ---------------- */
-export function modal({ title, sub = '', body = '', footer = '', size = '' }) {
+export function modal({ title, sub = '', body = '', footer = '', size = '', onClose = null }) {
   const root = document.getElementById('modal-root');
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
@@ -54,6 +54,7 @@ export function modal({ title, sub = '', body = '', footer = '', size = '' }) {
   function close() {
     document.removeEventListener('keydown', onKey);
     overlay.remove();
+    if (typeof onClose === 'function') { try { onClose(); } catch (_) { /* ignore */ } }
   }
   document.addEventListener('keydown', onKey);
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });

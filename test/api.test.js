@@ -715,3 +715,55 @@ test('only admins can delete activity log entries', async () => {
   const afterClear = await req('/api/activity');
   assert.ok(afterClear.data.total <= 1, 'only the clear-log audit entry may remain');
 });
+
+test('live events stream broadcasts changes with client id', async () => {
+  const anon = await req('/api/events/version', { cookie: '' });
+  assert.equal(anon.status, 401);
+
+  const v0 = await req('/api/events/version');
+  assert.equal(v0.status, 200);
+  assert.equal(typeof v0.data.v, 'number');
+
+  const ac = new AbortController();
+  const sseRes = await fetch(BASE + '/api/events', {
+    headers: { Cookie: adminCookie, Accept: 'text/event-stream' },
+    signal: ac.signal,
+  });
+  assert.equal(sseRes.status, 200);
+  assert.match(sseRes.headers.get('content-type'), /text\/event-stream/);
+  const reader = sseRes.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+
+  async function readUntil(pred, timeoutMs = 4000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (pred(buf)) return buf;
+      const chunk = await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('timeout waiting for event: ' + buf.slice(-300))), timeoutMs);
+        reader.read().then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+      });
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+    }
+    if (pred(buf)) return buf;
+    throw new Error('event not received: ' + buf.slice(-300));
+  }
+
+  try {
+    await readUntil((b) => b.includes('"hello":true'));
+    const con = await fetch(BASE + '/api/contractors', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'x-csrf': '1', 'x-client-id': 'testtab1', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'مقاول بث مباشر', status: 'active' }),
+    });
+    assert.equal(con.status, 200);
+    const incoming = await readUntil((b) => b.includes('"path":"/api/contractors"'));
+    assert.match(incoming, /"cid":"testtab1"/);
+    const v1 = await req('/api/events/version');
+    assert.ok(v1.data.v > v0.data.v);
+  } finally {
+    ac.abort();
+    try { await reader.cancel(); } catch (_) { /* ignore */ }
+  }
+});
