@@ -112,12 +112,21 @@ function persistAuto() {
 }
 
 function autoEligible(raw, lang) {
-  if (lang === 'ar' || !AR_RE.test(raw)) {
-    if (AR_RE.test(raw) || !LATIN_RE.test(raw)) return false;
-    const trimmed = raw.trim();
-    return trimmed.split(/\s+/).filter(Boolean).length >= 3 || trimmed.length >= 20;
+  if (AR_RE.test(raw)) {
+    if (lang === 'en') return true; // Arabic or Urdu → English
+    if (lang === 'ar') return URD_RE.test(raw); // Urdu → Arabic (Arabic text stays as typed)
+    if (lang === 'ur') return !URD_RE.test(raw); // Arabic → Urdu (Urdu text stays as typed)
+    return false;
   }
-  return true;
+  if (lang === 'en') return false; // Latin text is already English
+  if (!LATIN_RE.test(raw)) return false;
+  const trimmed = raw.trim();
+  const words = trimmed.split(/\s+/).filter(Boolean).length;
+  if (words === 1 && /^[\w.@/-]+$/.test(trimmed) && !trimmed.includes(' ')) {
+    // single tokens (usernames, codes, WO numbers) are not prose
+    return trimmed.length >= 20;
+  }
+  return (words >= 2 && trimmed.length >= 8) || trimmed.length >= 20;
 }
 
 const autoPending = new Map();
@@ -265,12 +274,7 @@ function translateTree(root) {
 
   const acceptTest = (v) => {
     if (!v) return false;
-    if (lang === 'ar') return !AR_RE.test(v) && LATIN_RE.test(v);
-    if (lang === 'ur') {
-      if (URD_RE.test(v)) return false;
-      return AR_RE.test(v) || autoEligible(v, 'ur');
-    }
-    return AR_RE.test(v);
+    return autoEligible(v, lang);
   };
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {

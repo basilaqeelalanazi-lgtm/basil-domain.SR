@@ -59,10 +59,19 @@ async function viaGoogle(text, from, to) {
   return { text: out.join(' ').replace(/\s+/g, ' ').trim(), provider: 'google' };
 }
 
+const URDU_RE = /[\u0679\u067E\u0686\u0688\u0691\u0698\u06AF\u06A9\u06BA\u06BE\u06C1\u06CC\u06D2]/;
+const LATIN_RE = /[A-Za-z]/;
+
+function autoSource(text) {
+  if (URDU_RE.test(text)) return 'ur';
+  if (LATIN_RE.test(text)) return 'en';
+  return 'ar';
+}
+
 async function viaMyMemory(text, from, to) {
-  const src = from === 'auto' ? 'ar' : from;
   const out = [];
   for (const chunk of splitText(text, 200)) {
+    const src = from === 'auto' ? autoSource(chunk) : from;
     const url = 'https://api.mymemory.translated.net/get'
       + `?q=${encodeURIComponent(chunk)}&langpair=${src}|${to}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(9000) });
