@@ -9,14 +9,17 @@ const { audit } = require('../audit');
 const { invalidateData } = require('../cache');
 
 const ROLE_KEYS = Object.values(perms.ROLES);
+const FLAG_KEYS = ['canCreateWo', 'canCloseWo', 'showDashboard', 'showContractors', 'showAdmin'];
+const FLAG_COLUMNS = {
+  canCreateWo: 'can_create_wo', canCloseWo: 'can_close_wo',
+  showDashboard: 'show_dashboard', showContractors: 'show_contractors', showAdmin: 'show_admin',
+};
 
 async function countActiveAdmins() {
   return ((await db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1`).get()).c);
 }
 
-async function validateSites(value, role) {
-  if (role === perms.ROLES.EYE_FOLLOW_UP) return 'Eye';
-  if (role === perms.ROLES.DHAHRAN_FOLLOW_UP) return 'Dhahran';
+async function validateSites(value) {
   const list = Array.isArray(value) ? value : String(value || '').split(',');
   const known = await sitesSvc.ids();
   const clean = list.map((s) => String(s).trim()).filter((s) => known.includes(s));
@@ -24,11 +27,30 @@ async function validateSites(value, role) {
   return [...new Set(clean)].join(',');
 }
 
+function normalizeFlags(role, body, existing) {
+  if (role === perms.ROLES.ADMIN || role === perms.ROLES.TECHNICIAN) {
+    const v = role === perms.ROLES.ADMIN ? 1 : 0;
+    return {
+      can_create_wo: v, can_close_wo: v, show_dashboard: v, show_contractors: v, show_admin: v,
+    };
+  }
+  const sameRole = existing && existing.role === role;
+  const out = {};
+  for (const k of FLAG_KEYS) {
+    const col = FLAG_COLUMNS[k];
+    if (body[k] !== undefined) out[col] = body[k] ? 1 : 0;
+    else if (sameRole) out[col] = existing[col] ? 1 : 0;
+    else out[col] = (k === 'canCreateWo' || k === 'canCloseWo') ? 1 : 0;
+  }
+  return out;
+}
+
 module.exports = (route) => {
   route('GET', '/api/users', { action: 'user.manage' }, async () => {
     const items = (await db.prepare(`
       SELECT id, username, name, position, role, active, allowed_sites, phone, email,
-             must_change_password, created_at, last_login_at, avatar_updated_at, avatar_mime
+             must_change_password, created_at, last_login_at, avatar_updated_at, avatar_mime,
+             can_create_wo, can_close_wo, show_dashboard, show_contractors, show_admin
       FROM users ORDER BY active DESC, name COLLATE NOCASE
     `).all());
     return { items };
@@ -48,13 +70,16 @@ module.exports = (route) => {
       throw util.conflict('اسم المستخدم مستخدم مسبقاً.');
     }
     const now = Date.now();
+    const flags = normalizeFlags(role, body, null);
     const info = (await db.prepare(`
       INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, phone, email,
-        must_change_password, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        must_change_password, created_at, updated_at,
+        can_create_wo, can_close_wo, show_dashboard, show_contractors, show_admin)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
     `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
-      role, body.active === false ? 0 : 1, await validateSites(body.allowedSites, role),
-      util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now));
+      role, body.active === false ? 0 : 1, await validateSites(body.allowedSites),
+      util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now,
+      flags.can_create_wo, flags.can_close_wo, flags.show_dashboard, flags.show_contractors, flags.show_admin));
 
     await audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
     invalidateData();
@@ -71,8 +96,9 @@ module.exports = (route) => {
     const active = body.active !== undefined ? (body.active ? 1 : 0) : existing.active;
     const name = body.name !== undefined ? util.requireStr(body.name, 'الاسم', 120) : existing.name;
     const allowedSites = body.allowedSites !== undefined || body.role !== undefined
-      ? await validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites, role)
+      ? await validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites)
       : existing.allowed_sites;
+    const flags = normalizeFlags(role, body, existing);
 
     if (id === ctx.user.id && !active) throw util.badRequest('لا يمكنك تعطيل حسابك الحالي.');
     if (existing.role === 'admin' && (role !== 'admin' || !active)) {
@@ -90,12 +116,16 @@ module.exports = (route) => {
 
     (await db.prepare(`
       UPDATE users SET name = ?, position = ?, role = ?, active = ?, allowed_sites = ?, phone = ?, email = ?,
-        password_hash = ?, must_change_password = ?, updated_at = ? WHERE id = ?
+        password_hash = ?, must_change_password = ?, updated_at = ?,
+        can_create_wo = ?, can_close_wo = ?, show_dashboard = ?, show_contractors = ?, show_admin = ?
+      WHERE id = ?
     `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
       role, active, allowedSites,
       body.phone !== undefined ? util.optStr(body.phone, 50) : existing.phone,
       body.email !== undefined ? util.optStr(body.email, 150) : existing.email,
-      passwordHash, mustChange, Date.now(), id));
+      passwordHash, mustChange, Date.now(),
+      flags.can_create_wo, flags.can_close_wo, flags.show_dashboard, flags.show_contractors, flags.show_admin,
+      id));
 
     if (!active || body.password !== undefined) await auth.invalidateUserSessions(id);
     await audit(ctx.user, 'تعديل مستخدم', 'user', id, `${existing.username}${body.password ? ' (إعادة تعيين كلمة المرور)' : ''}`, ctx.ip);

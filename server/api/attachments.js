@@ -25,6 +25,9 @@ const ENTITY_LABELS = {
 };
 
 async function loadEntity(type, id, user) {
+  if (user.role === perms.ROLES.TECHNICIAN && type !== 'work_order') {
+    throw util.forbidden('ليس لديك صلاحية الوصول لهذا الملف.');
+  }
   if (type === 'work_order') {
     const row = (await db.prepare('SELECT * FROM work_orders WHERE id = ?').get(util.toInt(id)));
     if (!row) throw util.notFound('أمر العمل غير موجود.');
@@ -51,6 +54,9 @@ async function loadEntity(type, id, user) {
 }
 
 function assertCanUpload(user, type, entity) {
+  if (user.role === perms.ROLES.TECHNICIAN && type !== 'work_order') {
+    throw util.forbidden('يمكنك إرفاق الملفات بأوامر العمل فقط.');
+  }
   if (type === 'contract') {
     if (!perms.can(user, 'contract.manage')) throw util.forbidden('إرفاق مستندات العقود متاح للمدير فقط.');
     return;
@@ -78,9 +84,6 @@ module.exports = (route) => {
     const created = [];
     const now = Date.now();
     const useDrive = drive.hasCredentials();
-    if (!useDrive) {
-      throw new util.HttpError(503, 'تخزين المرفقات على Google Drive غير مُفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
-    }
     const pending = [];
 
     for (const file of files.slice(0, 8)) {
@@ -97,6 +100,17 @@ module.exports = (route) => {
       });
     }
     if (!pending.length) throw util.badRequest('الملفات المرفوعة فارغة.');
+
+    if (type === 'work_order' && ctx.user.role !== perms.ROLES.ADMIN) {
+      const existing = (await db.prepare(`SELECT COUNT(*) AS c FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).get(entityId)).c;
+      if (existing + pending.length > perms.MAX_WO_ATTACHMENTS) {
+        throw util.badRequest(`الحد الأقصى لمرفقات أمر العمل ${perms.MAX_WO_ATTACHMENTS} مرفقات.`);
+      }
+    }
+
+    if (!useDrive) {
+      throw new util.HttpError(503, 'تخزين المرفقات على Google Drive غير مُفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
+    }
 
     const uploadedIds = [];
     try {

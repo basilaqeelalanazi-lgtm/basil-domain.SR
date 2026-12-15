@@ -57,7 +57,7 @@ function cookieValue(req, token, maxAgeSeconds) {
 
 async function metaPayload() {
   const sites = await sitesSvc.all();
-  return cache.wrap('meta:v1', 3600 * 1000, () => ({
+  return cache.wrap('meta:v2', 3600 * 1000, () => ({
     appName: 'نظام إدارة الصيانة وأوامر العمل',
     version: config.APP_VERSION,
     today: util.todayKey(),

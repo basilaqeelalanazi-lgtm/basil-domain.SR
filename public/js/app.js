@@ -34,23 +34,23 @@ let renderSeq = 0;
 let entered = false;
 
 const ROUTES = [
-  { re: /^\/dashboard\/?$/, name: 'dashboard', nav: 'dashboard', title: 'لوحة التحكم', crumbs: 'نظرة عامة على العمليات', view: dashboardView },
-  { re: /^\/work-orders\/?$/, name: 'work-orders', nav: 'work-orders', title: 'أوامر العمل', crumbs: 'إدارة ومتابعة كافة الأوامر', view: workOrdersView },
-  { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView, perm: 'canCreateWo' },
-  { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
-  { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView, perm: 'canEditWo' },
-  { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
-  { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },
-  { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
-  { re: /^\/contractors\/(?<id>\d+)\/?$/, name: 'contractor-profile', nav: 'contractors', title: 'ملف المقاول', crumbs: 'مقاولو الباطن', view: contractorProfileView },
-  { re: /^\/contracts\/?$/, name: 'contracts', nav: 'contracts', title: 'إدارة العقود', crumbs: 'العقود والارتباطات', view: contractsView },
-  { re: /^\/contracts\/(?<id>\d+)\/?$/, name: 'contract-detail', nav: 'contracts', title: 'تفاصيل العقد', crumbs: 'إدارة العقود', view: contractDetailView },
-  { re: /^\/drive\/?$/, name: 'drive', nav: 'drive', title: 'ملفات المقاولين — Drive', crumbs: 'المقاولات', view: driveView },
-  { re: /^\/reports\/?$/, name: 'reports', nav: 'reports', title: 'التقارير اليومية', crumbs: 'ملخص الحركة اليومية', view: reportsView },
-  { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
-  { re: /^\/users\/?$/, name: 'users', nav: 'users', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },
-  { re: /^\/import-legacy\/?$/, name: 'import-legacy', nav: 'import-legacy', title: 'استيراد البيانات القديمة', crumbs: 'الإدارة والنظام', view: importLegacyView, perm: 'canImportLegacy' },
-  { re: /^\/profile\/?$/, name: 'profile', nav: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
+  { re: /^\/dashboard\/?$/, name: 'dashboard', nav: 'dashboard', section: 'home', title: 'لوحة التحكم', crumbs: 'نظرة عامة على العمليات', view: dashboardView },
+  { re: /^\/work-orders\/?$/, name: 'work-orders', nav: 'work-orders', section: 'ops', title: 'أوامر العمل', crumbs: 'إدارة ومتابعة كافة الأوامر', view: workOrdersView },
+  { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', section: 'ops', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView, perm: 'canCreateWo' },
+  { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', section: 'ops', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
+  { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', section: 'ops', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView, perm: 'canEditWo' },
+  { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', section: 'contractors', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
+  { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', section: 'contractors', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },
+  { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', section: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
+  { re: /^\/contractors\/(?<id>\d+)\/?$/, name: 'contractor-profile', nav: 'contractors', section: 'contractors', title: 'ملف المقاول', crumbs: 'مقاولو الباطن', view: contractorProfileView },
+  { re: /^\/contracts\/?$/, name: 'contracts', nav: 'contracts', section: 'contractors', title: 'إدارة العقود', crumbs: 'العقود والارتباطات', view: contractsView },
+  { re: /^\/contracts\/(?<id>\d+)\/?$/, name: 'contract-detail', nav: 'contracts', section: 'contractors', title: 'تفاصيل العقد', crumbs: 'إدارة العقود', view: contractDetailView },
+  { re: /^\/drive\/?$/, name: 'drive', nav: 'drive', section: 'contractors', title: 'ملفات المقاولين — Drive', crumbs: 'المقاولات', view: driveView },
+  { re: /^\/reports\/?$/, name: 'reports', nav: 'reports', section: 'admin', title: 'التقارير اليومية', crumbs: 'ملخص الحركة اليومية', view: reportsView },
+  { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', section: 'admin', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
+  { re: /^\/users\/?$/, name: 'users', nav: 'users', section: 'admin', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },
+  { re: /^\/import-legacy\/?$/, name: 'import-legacy', nav: 'import-legacy', section: 'admin', title: 'استيراد البيانات القديمة', crumbs: 'الإدارة والنظام', view: importLegacyView, perm: 'canImportLegacy' },
+  { re: /^\/profile\/?$/, name: 'profile', nav: '', section: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
 ];
 
 const WO_VIEWER_ROUTES = new Set(['work-orders', 'order-detail', 'profile']);
@@ -123,12 +123,36 @@ function fillUserUI() {
     el.classList.toggle('hidden', !!perm && !state.perms[perm]);
   });
 
-  if (state.perms.woOnly) {
-    document.querySelectorAll('.sidebar-nav .nav-section').forEach((el) => el.classList.add('hidden'));
-    document.querySelectorAll('.sidebar-nav .nav-item').forEach((el) => {
-      el.classList.toggle('hidden', el.dataset.route !== '#/work-orders');
+  const nav = document.querySelector('.sidebar-nav');
+  if (nav) {
+    const show = {
+      home: !!state.perms.showDashboard,
+      ops: true,
+      contractors: !!state.perms.showContractors,
+      admin: !!state.perms.showAdmin,
+    };
+    nav.querySelectorAll('[data-section]').forEach((el) => {
+      let visible = !!show[el.dataset.section];
+      if (el.classList.contains('nav-item')) {
+        const perm = el.dataset.perm;
+        if (perm && !state.perms[perm]) visible = false;
+        if (state.perms.woOnly && el.dataset.route !== '#/work-orders') visible = false;
+      }
+      el.classList.toggle('hidden', !visible);
     });
   }
+}
+
+function homeHash() {
+  return state.perms.showDashboard ? '#/dashboard' : '#/work-orders';
+}
+
+function routeAllowed(found) {
+  if (found.perm && !state.perms[found.perm]) return false;
+  if (found.section === 'home' && !state.perms.showDashboard) return false;
+  if (found.section === 'contractors' && !state.perms.showContractors) return false;
+  if (found.section === 'admin' && !state.perms.showAdmin) return false;
+  return true;
 }
 
 function enterApp() {
@@ -137,7 +161,7 @@ function enterApp() {
   shell.classList.remove('hidden');
   fillUserUI();
   onUnauthorized(handleExpired);
-  if (!location.hash) location.hash = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
+  if (!location.hash) location.hash = homeHash();
   renderRoute();
   loadLookups().catch(() => {});
   startLive(onLiveEvent);
@@ -190,7 +214,7 @@ async function handleLogout() {
 /* ---------------- Routing ---------------- */
 function parseHash() {
   let raw = location.hash.replace(/^#/, '');
-  if (!raw) raw = '/dashboard';
+  if (!raw) raw = state.perms.showDashboard ? '/dashboard' : '/work-orders';
   const idx = raw.indexOf('?');
   const path = idx >= 0 ? raw.slice(0, idx) : raw;
   const query = Object.fromEntries(new URLSearchParams(idx >= 0 ? raw.slice(idx + 1) : ''));
@@ -345,12 +369,14 @@ async function renderRoute(opts = {}) {
   if (!found) {
     setPageTitle('صفحة غير موجودة', '');
     highlightNav('');
-    const home = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
+    const home = homeHash();
+    const homeLabel = state.perms.showDashboard ? 'لوحة التحكم' : 'أوامر العمل';
+    const homeIcon = state.perms.showDashboard ? 'dashboard' : 'orders';
     viewEl.innerHTML = `<div class="panel" style="padding:70px 20px;text-align:center">
       <div class="text-muted">${icon('search', 'icon-lg')}</div>
       <h2 style="margin:12px 0 6px">الصفحة غير موجودة</h2>
       <p class="text-muted fs-12">تأكد من الرابط أو عد إلى القائمة.</p>
-      <a class="btn btn-primary mt-3" href="${home}">${icon(state.perms.woOnly ? 'orders' : 'dashboard')} ${state.perms.woOnly ? 'أوامر العمل' : 'لوحة التحكم'}</a>
+      <a class="btn btn-primary mt-3" href="${home}">${icon(homeIcon)} ${homeLabel}</a>
     </div>`;
     translateDom(viewEl);
     return;
@@ -361,9 +387,9 @@ async function renderRoute(opts = {}) {
     return;
   }
 
-  if (found.perm && !state.perms[found.perm]) {
+  if (!routeAllowed(found)) {
     toast('ليست لديك صلاحية الوصول لهذه الصفحة.', 'error');
-    location.hash = state.perms.woOnly ? '#/work-orders' : '#/dashboard';
+    location.hash = homeHash();
     return;
   }
 

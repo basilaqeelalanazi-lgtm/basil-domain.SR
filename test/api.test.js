@@ -463,52 +463,151 @@ test('enforces role and site permissions on the server', async () => {
   const created = await req('/api/users', {
     method: 'POST',
     body: {
-      username: 'editor.test',
-      name: 'محرر اختبار',
-      role: 'editor',
+      username: 'staff.test',
+      name: 'موظف اختبار',
+      role: 'staff',
       password: 'Editor@12345',
       allowedSites: ['Eye'],
+      canCreateWo: true,
+      canCloseWo: true,
+      showDashboard: false,
+      showContractors: false,
+      showAdmin: false,
     },
   });
   assert.equal(created.status, 200);
 
-  const editor = await login('editor.test', 'Editor@12345');
-  assert.equal(editor.status, 200);
-  assert.equal(editor.data.permissions.canManageUsers, false);
-  assert.equal(editor.data.permissions.canDeleteWo, false);
+  const staff = await login('staff.test', 'Editor@12345');
+  assert.equal(staff.status, 200);
+  assert.equal(staff.data.permissions.canManageUsers, false);
+  assert.equal(staff.data.permissions.canDeleteWo, false);
+  assert.equal(staff.data.permissions.canCreateWo, true);
+  assert.equal(staff.data.permissions.canCloseWo, true);
+  assert.equal(staff.data.permissions.showDashboard, false);
+  assert.equal(staff.data.permissions.showContractors, false);
+  assert.equal(staff.data.permissions.showAdmin, false);
+  assert.equal(staff.data.permissions.attachLimit, 4);
 
-  const users = await req('/api/users', { cookie: editor.cookie });
-  assert.equal(users.status, 403);
-
-  const activity = await req('/api/activity', { cookie: editor.cookie });
-  assert.equal(activity.status, 403);
+  for (const path of ['/api/users', '/api/activity', '/api/dashboard', '/api/contractors', '/api/contracts', '/api/visits', '/api/reports/daily']) {
+    const res = await req(path, { cookie: staff.cookie });
+    assert.equal(res.status, 403, `${path} should be forbidden when its section is hidden`);
+  }
 
   const dhahran = await req('/api/work-orders', {
     method: 'POST',
-    cookie: editor.cookie,
+    cookie: staff.cookie,
     body: { siteId: 'Dhahran', woNumber: 'E-2001', department: 'تكييف - AC', description: 'محاولة خارج الصلاحية' },
   });
   assert.equal(dhahran.status, 403);
 
   const eye = await req('/api/work-orders', {
     method: 'POST',
-    cookie: editor.cookie,
-    body: { siteId: 'Eye', woNumber: 'E-1001', department: 'تكييف - AC', description: 'أمر مسموح للمحرر' },
+    cookie: staff.cookie,
+    body: { siteId: 'Eye', woNumber: 'E-1001', department: 'تكييف - AC', description: 'أمر مسموح للموظف' },
   });
   assert.equal(eye.status, 200);
-  globalThis.__testIds.editorWoId = eye.data.order.id;
+  globalThis.__testIds.staffWoId = eye.data.order.id;
 
-  const deleteAttempt = await req(`/api/work-orders/${eye.data.order.id}`, { method: 'DELETE', cookie: editor.cookie });
+  const deleteAttempt = await req(`/api/work-orders/${eye.data.order.id}`, { method: 'DELETE', cookie: staff.cookie });
   assert.equal(deleteAttempt.status, 403);
 });
 
-test('work-orders-only viewer reaches only the work-order endpoints', async () => {
+test('staff closing/reopening follows canCloseWo and visibility flags update live', async () => {
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'staff.close',
+      name: 'موظف إغلاق',
+      role: 'staff',
+      password: 'Close@12345',
+      allowedSites: ['Eye'],
+      canCreateWo: true,
+      canCloseWo: false,
+      showDashboard: true,
+      showContractors: false,
+      showAdmin: false,
+    },
+  });
+  assert.equal(created.status, 200);
+  const userId = created.data.id;
+
+  let user = await login('staff.close', 'Close@12345');
+  assert.equal(user.status, 200);
+  assert.equal(user.data.permissions.canCloseWo, false);
+  assert.equal(user.data.permissions.showDashboard, true);
+  assert.equal(user.data.permissions.showContractors, false);
+
+  assert.equal((await req('/api/dashboard', { cookie: user.cookie })).status, 200);
+  for (const path of ['/api/contractors', '/api/contracts', '/api/visits', '/api/reports/daily', '/api/activity']) {
+    assert.equal((await req(path, { cookie: user.cookie })).status, 403, `${path} should be hidden`);
+  }
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    cookie: user.cookie,
+    body: { siteId: 'Eye', woNumber: 'SC-1001', department: 'تكييف - AC', description: 'أمر موظف' },
+  });
+  assert.equal(wo.status, 200);
+  const woId = wo.data.order.id;
+
+  const closeDenied = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'closed' } });
+  assert.equal(closeDenied.status, 403);
+
+  const createClosed = await req('/api/work-orders', {
+    method: 'POST',
+    cookie: user.cookie,
+    body: { siteId: 'Eye', woNumber: 'SC-1002', department: 'تكييف - AC', description: 'إغلاق عند الإنشاء', status: 'closed' },
+  });
+  assert.equal(createClosed.status, 403);
+
+  const adminClosed = await req('/api/work-orders', {
+    method: 'POST',
+    body: { siteId: 'Eye', woNumber: 'SC-1003', department: 'تكييف - AC', description: 'مغلق إدارياً', status: 'closed' },
+  });
+  assert.equal(adminClosed.status, 200);
+  const reopenDenied = await req(`/api/work-orders/${adminClosed.data.order.id}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
+  assert.equal(reopenDenied.status, 403);
+
+  const patched = await req(`/api/users/${userId}`, {
+    method: 'PATCH',
+    body: { canCloseWo: true, showDashboard: false, showContractors: true },
+  });
+  assert.equal(patched.status, 200);
+
+  user = await login('staff.close', 'Close@12345');
+  assert.equal(user.data.permissions.canCloseWo, true);
+  assert.equal(user.data.permissions.showDashboard, false);
+  assert.equal(user.data.permissions.showContractors, true);
+
+  assert.equal((await req('/api/dashboard', { cookie: user.cookie })).status, 403);
+  assert.equal((await req('/api/contractors', { cookie: user.cookie })).status, 200);
+  assert.equal((await req('/api/contracts', { cookie: user.cookie })).status, 200);
+  assert.equal((await req('/api/visits', { cookie: user.cookie })).status, 200);
+  assert.equal((await req('/api/reports/daily', { cookie: user.cookie })).status, 403);
+
+  const closeOk = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'closed' } });
+  assert.equal(closeOk.status, 200);
+  const reopenOk = await req(`/api/work-orders/${woId}/status`, { method: 'POST', cookie: user.cookie, body: { status: 'in_progress' } });
+  assert.equal(reopenOk.status, 200);
+
+  for (const role of ['editor', 'eye_follow_up', 'dhahran_follow_up', 'viewer', 'wo_viewer']) {
+    const bad = await req('/api/users', {
+      method: 'POST',
+      body: { username: 'bad.' + role, name: 'دور قديم', role, password: 'OldRole@12345', allowedSites: ['Eye'] },
+    });
+    assert.equal(bad.status, 400, `old role ${role} must be rejected`);
+  }
+  const badPatch = await req(`/api/users/${userId}`, { method: 'PATCH', body: { role: 'editor' } });
+  assert.equal(badPatch.status, 400);
+});
+
+test('work-orders-only technician reaches only the work-order endpoints', async () => {
   const created = await req('/api/users', {
     method: 'POST',
     body: {
       username: 'wo.viewer',
-      name: 'مشاهد أوامر العمل',
-      role: 'wo_viewer',
+      name: 'فني أوامر العمل',
+      role: 'technician',
       password: 'Viewer@12345',
       allowedSites: ['Eye', 'Dhahran'],
     },
@@ -519,7 +618,11 @@ test('work-orders-only viewer reaches only the work-order endpoints', async () =
   assert.equal(viewer.status, 200);
   assert.equal(viewer.data.permissions.woOnly, true);
   assert.equal(viewer.data.permissions.canEditWo, false);
-  assert.equal(viewer.data.roleLabel, 'مشاهد أوامر العمل');
+  assert.equal(viewer.data.permissions.canCreateWo, false);
+  assert.equal(viewer.data.permissions.canCloseWo, false);
+  assert.equal(viewer.data.permissions.canUploadAttachments, true);
+  assert.equal(viewer.data.permissions.attachLimit, 4);
+  assert.equal(viewer.data.roleLabel, 'فني');
 
   const me = await req('/api/auth/me', { cookie: viewer.cookie });
   assert.equal(me.status, 200);
@@ -536,7 +639,7 @@ test('work-orders-only viewer reaches only the work-order endpoints', async () =
 
   for (const path of ['/api/dashboard', '/api/visits', '/api/contractors', '/api/contracts', '/api/reports/daily', '/api/activity', '/api/users', '/api/drive/status']) {
     const res = await req(path, { cookie: viewer.cookie });
-    assert.equal(res.status, 403, `${path} should be forbidden for wo_viewer`);
+    assert.equal(res.status, 403, `${path} should be forbidden for technician`);
   }
 
   const createWo = await req('/api/work-orders', {
@@ -549,13 +652,79 @@ test('work-orders-only viewer reaches only the work-order endpoints', async () =
   const exportCsv = await req('/api/work-orders/export', { cookie: viewer.cookie });
   assert.equal(exportCsv.status, 403);
 
-  // An active wo_viewer session must not block a new login (public route).
+  const { visitId } = globalThis.__testIds;
+  const visitFd = new FormData();
+  visitFd.append('entityType', 'visit');
+  visitFd.append('entityId', String(visitId));
+  visitFd.append('files', new Blob([Buffer.from('hello')], { type: 'text/plain' }), 'report.txt');
+  const visitUpload = await fetch(`${BASE}/api/attachments`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: viewer.cookie },
+    body: visitFd,
+  });
+  assert.equal(visitUpload.status, 403);
+
+  // An active technician session must not block a new login (public route).
   const relogin = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-csrf': '1', Cookie: viewer.cookie },
-    body: JSON.stringify({ username: 'editor.test', password: 'Editor@12345', remember: false }),
+    body: JSON.stringify({ username: 'staff.test', password: 'Editor@12345', remember: false }),
   });
   assert.equal(relogin.status, 200);
+});
+
+test('non-admins are limited to 4 attachments per work order', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const tech = await login('wo.viewer', 'Viewer@12345');
+  assert.equal(tech.status, 200);
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    body: { siteId: 'Eye', woNumber: 'ATT-4001', department: 'تكييف - AC', description: 'أمر حد المرفقات' },
+  });
+  assert.equal(wo.status, 200);
+  const woId = wo.data.order.id;
+
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    const insert = sqlite.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('work_order', ?, ?, ?, 'text/plain', 4, 'admin', ?, ?)
+    `);
+    for (let i = 0; i < 4; i++) {
+      insert.run(woId, `legacy-${i}.txt`, `legacy-${i}.txt`, Date.now() + i, Buffer.from('data'));
+    }
+  } finally {
+    sqlite.close();
+  }
+
+  async function upload(cookie, count) {
+    const fd = new FormData();
+    fd.append('entityType', 'work_order');
+    fd.append('entityId', String(woId));
+    for (let i = 0; i < count; i++) {
+      fd.append('files', new Blob([Buffer.from('new file')], { type: 'text/plain' }), `new-${i}.txt`);
+    }
+    const res = await fetch(`${BASE}/api/attachments`, {
+      method: 'POST',
+      headers: { 'x-csrf': '1', Cookie: cookie },
+      body: fd,
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
+
+  const techFull = await upload(tech.cookie, 1);
+  assert.equal(techFull.status, 400);
+  assert.match(techFull.data.error.message, /الحد الأقصى لمرفقات أمر العمل 4 مرفقات/);
+
+  const staff = await login('staff.test', 'Editor@12345');
+  const staffFull = await upload(staff.cookie, 2);
+  assert.equal(staffFull.status, 400);
+
+  // Admin is exempt: reaches the Drive configuration check instead of the limit check.
+  const adminOver = await upload(adminCookie, 1);
+  assert.equal(adminOver.status, 503);
+  assert.equal(adminOver.data.error.code, 'drive_not_configured');
 });
 
 test('paginates closed orders server-side', async () => {
@@ -629,7 +798,9 @@ test('imports legacy CSV via admin endpoint with dry-run and idempotency', async
   const created = after.data.items.find((u) => u.username === 'legacy.test');
   assert.ok(created, 'imported user should exist');
   assert.equal(created.must_change_password, 1);
-  assert.equal(created.role, 'viewer');
+  assert.equal(created.role, 'technician');
+  assert.equal(created.can_create_wo, 0);
+  assert.equal(created.show_dashboard, 0);
 
   const again = await upload({ type: 'users' });
   assert.equal(again.data.inserted, 0);
@@ -638,7 +809,7 @@ test('imports legacy CSV via admin endpoint with dry-run and idempotency', async
   const invalid = await upload({ type: 'not-a-type' });
   assert.equal(invalid.status, 400);
 
-  const editor = await login('editor.test', 'Editor@12345');
+  const editor = await login('staff.test', 'Editor@12345');
   const forbidden = await upload({ type: 'users' }, editor.cookie);
   assert.equal(forbidden.status, 403);
 });
@@ -671,7 +842,7 @@ test('dashboard, lookups, daily report and export respond quickly', async () => 
 });
 
 test('only admins can delete activity log entries', async () => {
-  const editor = await login('editor.test', 'Editor@12345');
+  const editor = await login('staff.test', 'Editor@12345');
   assert.equal(editor.status, 200);
   assert.equal(editor.data.permissions.canDeleteActivity, false);
 
@@ -772,7 +943,7 @@ test('deletes a user permanently and invalidates their session', async () => {
   const created = await req('/api/users', {
     method: 'POST',
     body: {
-      username: 'temp.delete', name: 'مستخدم للحذف', role: 'editor',
+      username: 'temp.delete', name: 'مستخدم للحذف', role: 'staff',
       password: 'TempPass@123', allowedSites: ['Eye'],
     },
   });

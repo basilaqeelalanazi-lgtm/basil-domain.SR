@@ -8,8 +8,6 @@ const { cache } = require('../cache');
 
 function siteFilter(user, requested, alias = 'w') {
   const allowed = perms.allowedSites(user);
-  if (user.role === perms.ROLES.EYE_FOLLOW_UP) return { sql: ` AND ${alias}.site_id = 'Eye'`, params: [], site: 'Eye' };
-  if (user.role === perms.ROLES.DHAHRAN_FOLLOW_UP) return { sql: ` AND ${alias}.site_id = 'Dhahran'`, params: [], site: 'Dhahran' };
   if (requested) {
     if (allowed !== null && !allowed.includes(requested)) throw util.forbidden();
     return { sql: ` AND ${alias}.site_id = ?`, params: [requested], site: requested };

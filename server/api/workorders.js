@@ -221,13 +221,9 @@ async function validateRefs(contractorId, contractId) {
 
 async function applyStatus(wo, status, user) {
   if (!constants.STATUS_KEYS.includes(status)) throw util.badRequest('حالة أمر العمل غير صحيحة.');
-  if (user.role === perms.ROLES.EYE_FOLLOW_UP || user.role === perms.ROLES.DHAHRAN_FOLLOW_UP) {
-    if (wo.status === 'waiting_parts' || wo.status === 'waiting_contractor') {
-      throw util.forbidden('لا يمكن تغيير حالة أمر بانتظار قطع غيار أو مقاول.');
-    }
-    if (status !== 'in_progress' && status !== 'closed') {
-      throw util.forbidden('مسموح لك فقط بالحالات: تحت الإجراء / مغلقة.');
-    }
+  if (user.role === perms.ROLES.STAFF && !perms.canCloseWo(user)
+    && (wo.status === 'closed' || status === 'closed')) {
+    throw util.forbidden('ليست لديك صلاحية إغلاق أو إعادة فتح أوامر العمل.');
   }
   if (status === wo.status) return false;
 
@@ -396,8 +392,8 @@ module.exports = (route) => {
     let status = body.status ? util.oneOf(body.status, constants.STATUS_KEYS, 'الحالة') : 'in_progress';
 
     if (status !== 'in_progress' && !perms.can(user, 'wo.status')) status = 'in_progress';
-    if (user.role === perms.ROLES.EYE_FOLLOW_UP || user.role === perms.ROLES.DHAHRAN_FOLLOW_UP) {
-      if (status !== 'in_progress' && status !== 'closed') status = 'in_progress';
+    if (status === 'closed' && !perms.canCloseWo(user)) {
+      throw util.forbidden('ليست لديك صلاحية إغلاق أوامر العمل.');
     }
 
     const contractorId = body.contractorId ? util.toInt(body.contractorId) : null;

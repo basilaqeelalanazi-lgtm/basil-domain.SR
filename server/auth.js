@@ -44,6 +44,11 @@ function publicUser(row) {
     mustChangePassword: !!row.must_change_password,
     lastLoginAt: row.last_login_at || null,
     avatarUpdatedAt: row.avatar_updated_at || null,
+    canCreateWo: !!row.can_create_wo,
+    canCloseWo: !!row.can_close_wo,
+    showDashboard: !!row.show_dashboard,
+    showContractors: !!row.show_contractors,
+    showAdmin: !!row.show_admin,
   };
 }
 

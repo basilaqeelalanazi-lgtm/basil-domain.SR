@@ -149,36 +149,36 @@
         <div class="brand-sub">إدارة الصيانة</div>
       </div>
       <nav class="sidebar-nav">
-        <div class="nav-section">الرئيسية</div>
-        <button class="nav-item" data-route="#/dashboard">
+        <div class="nav-section" data-section="home">الرئيسية</div>
+        <button class="nav-item" data-section="home" data-route="#/dashboard">
           <svg class="icon"><use href="#i-dashboard"/></svg><span>لوحة التحكم</span>
         </button>
-        <div class="nav-section">العمليات</div>
-        <button class="nav-item" data-route="#/work-orders">
+        <div class="nav-section" data-section="ops">العمليات</div>
+        <button class="nav-item" data-section="ops" data-route="#/work-orders">
           <svg class="icon"><use href="#i-orders"/></svg><span>أوامر العمل</span>
           <span class="badge-count hidden" id="nav-wo-count"></span>
         </button>
-        <div class="nav-section">المقاولات</div>
-        <button class="nav-item" data-route="#/contractors">
+        <div class="nav-section" data-section="contractors">المقاولات</div>
+        <button class="nav-item" data-section="contractors" data-route="#/contractors">
           <svg class="icon"><use href="#i-contractors"/></svg><span>مقاولو الباطن</span>
         </button>
-        <button class="nav-item" data-route="#/contracts">
+        <button class="nav-item" data-section="contractors" data-route="#/contracts">
           <svg class="icon"><use href="#i-contracts"/></svg><span>العقود</span>
         </button>
-        <button class="nav-item" data-route="#/visits">
+        <button class="nav-item" data-section="contractors" data-route="#/visits">
           <svg class="icon"><use href="#i-visits"/></svg><span>زيارات المقاولين</span>
         </button>
-        <div class="nav-section">التحليلات والإدارة</div>
-        <button class="nav-item" data-route="#/reports">
+        <div class="nav-section" data-section="admin">التحليلات والإدارة</div>
+        <button class="nav-item" data-section="admin" data-route="#/reports">
           <svg class="icon"><use href="#i-reports"/></svg><span>التقارير اليومية</span>
         </button>
-        <button class="nav-item admin-only" data-route="#/activity" data-perm="canViewActivity">
+        <button class="nav-item admin-only" data-section="admin" data-route="#/activity" data-perm="canViewActivity">
           <svg class="icon"><use href="#i-activity"/></svg><span>سجل العمليات</span>
         </button>
-        <button class="nav-item admin-only" data-route="#/users" data-perm="canManageUsers">
+        <button class="nav-item admin-only" data-section="admin" data-route="#/users" data-perm="canManageUsers">
           <svg class="icon"><use href="#i-users-cog"/></svg><span>المستخدمون والصلاحيات</span>
         </button>
-        <button class="nav-item admin-only" data-route="#/import-legacy" data-perm="canImportLegacy">
+        <button class="nav-item admin-only" data-section="admin" data-route="#/import-legacy" data-perm="canImportLegacy">
           <svg class="icon"><use href="#i-upload"/></svg><span>استيراد البيانات</span>
         </button>
       </nav>

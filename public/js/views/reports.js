@@ -18,11 +18,9 @@ export async function render(el, ctx) {
   let site = ctx.query.site || '';
   let data = null;
   let tab = 'created';
-  const allowedSites = state.user.role === 'eye_follow_up'
-    ? state.meta.sites.filter((s) => s.id === 'Eye')
-    : state.user.role === 'dhahran_follow_up'
-      ? state.meta.sites.filter((s) => s.id === 'Dhahran')
-      : state.meta.sites;
+  const allowedSites = state.user.role === 'admin'
+    ? state.meta.sites
+    : state.meta.sites.filter((s) => (state.user.allowedSites || []).includes(s.id));
 
   function tableHtml(rows) {
     if (!rows.length) return emptyState({ iconName: 'reports', title: 'لا توجد أوامر عمل لهذه القائمة' });

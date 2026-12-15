@@ -219,7 +219,7 @@ export function bindPager(root, data, { onPage, onSize }) {
 function canUploadFor(entityType) {
   if (entityType === 'contract') return can('canManageContracts');
   if (entityType === 'contractor') return can('canManageContractors');
-  return can('canCreateWo') || can('canEditWo');
+  return can('canUploadAttachments');
 }
 
 function fileIcon(a) {
@@ -385,22 +385,27 @@ export async function compressImage(file) {
 export function attachmentsSection(container, opts) {
   const { entityType, entityId, items = [], reload } = opts;
   const canUpload = canUploadFor(entityType);
+  const limit = entityType === 'work_order' ? (Number(state.perms.attachLimit) || 0) : 0;
+  const remaining = limit ? Math.max(0, limit - items.length) : Infinity;
+  const limitReached = limit > 0 && remaining <= 0;
+  const canUploadNow = canUpload && !limitReached;
 
   container.innerHTML = `
     <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
-      <div class="fs-12 text-muted">${fmtNum(items.length)} ${L('ملف مرفق', 'attachment(s)', 'اٹیچمنٹ')}</div>
-      ${canUpload ? `<div class="flex-center" style="gap:6px">
+      <div class="fs-12 text-muted">${fmtNum(items.length)}${limit ? ` / ${fmtNum(limit)}` : ''} ${L('ملف مرفق', 'attachment(s)', 'اٹیچمنٹ')}</div>
+      ${canUploadNow ? `<div class="flex-center" style="gap:6px">
         <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${L('التقاط صورة', 'Take photo', 'تصویر لیں')}</button>
         <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${L('رفع ملفات', 'Upload files', 'فائلیں اپ لوڈ کریں')}</button>
       </div>` : ''}
     </div>
-    ${canUpload ? `<div class="dropzone" data-drop>${icon('paperclip')}
+    ${canUploadNow ? `<div class="dropzone" data-drop>${icon('paperclip')}
         <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں')}</div>
-        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔')}</div>
+        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔')}${limit ? ' ' + L('الحد الأقصى 4 مرفقات لكل أمر عمل.', 'Maximum 4 attachments per work order.', 'ہر ورک آرڈر کے لیے زیادہ سے زیادہ 4 اٹیچمنٹس۔') : ''}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
+    ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L('بلغت الحد الأقصى للمرفقات (4).', 'Attachment limit reached (4).', 'اٹیچمنٹ کی حد مکمل (4)۔')}</div>` : ''}
     ${attachmentList(items, entityType)}
-    ${canUpload ? '<input type="file" multiple hidden data-att-input><input type="file" accept="image/*" capture="environment" hidden data-att-cam-input>' : ''}`;
+    ${canUploadNow ? '<input type="file" multiple hidden data-att-input><input type="file" accept="image/*" capture="environment" hidden data-att-cam-input>' : ''}`;
 
   const byId = new Map(items.map((a) => [String(a.id), a]));
   container.querySelectorAll('[data-view-img]').forEach((node) => {
@@ -417,49 +422,58 @@ export function attachmentsSection(container, opts) {
 
   if (!canUpload) return;
 
-  const input = container.querySelector('[data-att-input]');
-  const camInput = container.querySelector('[data-att-cam-input]');
-  const statusEl = container.querySelector('[data-att-status]');
-  const drop = container.querySelector('[data-drop]');
-  const pick = container.querySelector('[data-att-pick]');
-  const cam = container.querySelector('[data-att-cam]');
+  if (canUploadNow) {
+    const input = container.querySelector('[data-att-input]');
+    const camInput = container.querySelector('[data-att-cam-input]');
+    const statusEl = container.querySelector('[data-att-status]');
+    const drop = container.querySelector('[data-drop]');
+    const pick = container.querySelector('[data-att-pick]');
+    const cam = container.querySelector('[data-att-cam]');
 
-  async function doUpload(fileList) {
-    let files = Array.from(fileList || []);
-    if (!files.length) return;
-    statusEl.classList.remove('hidden');
-    if (drop) drop.classList.add('drag');
-    if (files.some((f) => (f.type || '').startsWith('image/'))) {
-      statusEl.textContent = translateText('جارٍ ضغط الصور…');
-      files = await Promise.all(files.map((f) => compressImage(f)));
+    async function doUpload(fileList) {
+      let files = Array.from(fileList || []);
+      if (!files.length) return;
+      if (limit && files.length > remaining) {
+        const msg = L(`الحد الأقصى لمرفقات أمر العمل ${limit} مرفقات. يمكنك إضافة ${remaining} ملف فقط.`,
+          `Maximum ${limit} attachments per work order. You can add ${remaining} more file(s).`,
+          `ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔ آپ صرف ${remaining} فائل مزید شامل کر سکتے ہیں۔`);
+        toast(msg, 'error');
+        return;
+      }
+      statusEl.classList.remove('hidden');
+      if (drop) drop.classList.add('drag');
+      if (files.some((f) => (f.type || '').startsWith('image/'))) {
+        statusEl.textContent = translateText('جارٍ ضغط الصور…');
+        files = await Promise.all(files.map((f) => compressImage(f)));
+      }
+      const n = files.length;
+      statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`);
+      try {
+        const res = await uploadAttachments(entityType, entityId, files);
+        toast(res.message || 'تم رفع الملفات.', 'success');
+        if (reload) await reload();
+      } catch (err) {
+        errorToast(err);
+        statusEl.textContent = '';
+        statusEl.classList.add('hidden');
+        if (drop) drop.classList.remove('drag');
+      }
     }
-    const n = files.length;
-    statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`);
-    try {
-      const res = await uploadAttachments(entityType, entityId, files);
-      toast(res.message || 'تم رفع الملفات.', 'success');
-      if (reload) await reload();
-    } catch (err) {
-      errorToast(err);
-      statusEl.textContent = '';
-      statusEl.classList.add('hidden');
-      if (drop) drop.classList.remove('drag');
-    }
-  }
 
-  if (pick) pick.addEventListener('click', () => input.click());
-  if (cam) cam.addEventListener('click', () => camInput.click());
-  if (drop) drop.addEventListener('click', () => input.click());
-  input.addEventListener('change', () => { doUpload(input.files); input.value = ''; });
-  camInput.addEventListener('change', () => { doUpload(camInput.files); camInput.value = ''; });
-  if (drop) {
-    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-    drop.addEventListener('drop', (e) => {
-      e.preventDefault();
-      drop.classList.remove('drag');
-      doUpload(e.dataTransfer.files);
-    });
+    if (pick) pick.addEventListener('click', () => input.click());
+    if (cam) cam.addEventListener('click', () => camInput.click());
+    if (drop) drop.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { doUpload(input.files); input.value = ''; });
+    camInput.addEventListener('change', () => { doUpload(camInput.files); camInput.value = ''; });
+    if (drop) {
+      drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('drag');
+        doUpload(e.dataTransfer.files);
+      });
+    }
   }
 
   container.querySelectorAll('[data-del-att]').forEach((btn) => {

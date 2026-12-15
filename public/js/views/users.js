@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { translateDom } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtDateTime, avatarHtml } from '../utils.js';
 import {
@@ -6,7 +7,19 @@ import {
   confirmDialog, field,
 } from '../ui.js';
 
-const FOLLOW_UP = { eye_follow_up: 'Eye', dhahran_follow_up: 'Dhahran' };
+const ROLE_HINTS = {
+  admin: 'مدير النظام يرى جميع الأقسام ويملك كافة الصلاحيات.',
+  technician: 'الفني يرى أوامر العمل فقط، ويستطيع إضافة مرفقات بحد أقصى 4 مرفقات لكل أمر عمل.',
+  staff: 'اختر ما يظهر للموظف وما يُسمح له به.',
+};
+
+const STAFF_FLAGS = [
+  ['canCreateWo', 'إضافة أوامر العمل وتعديلها', true],
+  ['canCloseWo', 'إغلاق أوامر العمل وإعادة فتحها', true],
+  ['showDashboard', 'إظهار الرئيسية (لوحة التحكم)', false],
+  ['showContractors', 'إظهار المقاولات (المقاولون، العقود، الزيارات)', false],
+  ['showAdmin', 'إظهار الإدارة والتحليلات (التقارير وسجل العمليات)', false],
+];
 
 function sitesText(raw) {
   return String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -240,7 +253,7 @@ export function openForm(user, onDone) {
       ${field('المسمى الوظيفي', `<input class="input" name="position" maxlength="120" value="${esc(user?.position || '')}">`)}
       ${field('الدور', `<select class="input" name="role">
         ${roleKeys.map((k) => `<option value="${k}" ${user?.role === k ? 'selected' : ''}>${esc(state.meta.roles[k])}</option>`).join('')}
-      </select>`, { required: true })}
+      </select><div class="hint" id="uf-role-hint"></div>`, { required: true })}
       ${field('الجوال', `<input class="input" name="phone" maxlength="50" dir="ltr" value="${esc(user?.phone || '')}">`)}
       ${field('البريد الإلكتروني', `<input class="input" name="email" type="email" maxlength="150" dir="ltr" value="${esc(user?.email || '')}">`)}
       ${field(isNew ? 'كلمة المرور' : 'إعادة تعيين كلمة المرور', `<input class="input" name="password" type="password" autocomplete="new-password" minlength="8" ${isNew ? 'required' : ''} placeholder="${isNew ? '' : 'اتركه فارغاً للإبقاء على الحالية'}">`, {
@@ -249,12 +262,22 @@ export function openForm(user, onDone) {
         hint: isNew ? '8 أحرف على الأقل — سيُطلب من المستخدم تغييرها عند أول دخول' : 'عند التعيين سيُطلب من المستخدم تغييرها عند أول دخول',
       })}
     </div>
+    <div id="uf-staff-box" style="display:none;margin-top:6px">
+      <div class="field">
+        <label>صلاحيات وإظهار أقسام الموظف</label>
+        <div style="display:grid;gap:8px" id="uf-flags">
+          ${STAFF_FLAGS.map(([k, label, dflt]) => {
+            const checked = isNew ? dflt : (k === 'canCreateWo' ? user.can_create_wo : k === 'canCloseWo' ? user.can_close_wo : k === 'showDashboard' ? user.show_dashboard : k === 'showContractors' ? user.show_contractors : user.show_admin);
+            return `<label class="checkbox"><input type="checkbox" name="${k}" ${checked ? 'checked' : ''}> ${label}</label>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>
     <div class="field" style="margin-top:6px">
       <label>المواقع المسموحة</label>
       <div class="flex-center gap-3" id="uf-sites" style="flex-wrap:wrap">
         ${sites.map((s) => `<label class="checkbox"><input type="checkbox" value="${s.id}" ${String(user?.allowed_sites || 'Eye,Dhahran').split(',').includes(s.id) ? 'checked' : ''}> ${esc(s.nameAr)}</label>`).join('')}
       </div>
-      <div class="hint" id="uf-sites-hint"></div>
     </div>
     ${user ? `<div class="field"><label class="checkbox" style="font-weight:500"><input type="checkbox" name="active" ${user.active ? 'checked' : ''}> الحساب نشط</label></div>` : ''}`;
 
@@ -269,16 +292,15 @@ export function openForm(user, onDone) {
   const form = m.overlay.querySelector('.modal-body');
   const err = m.overlay.querySelector('#uf-err');
   const roleSel = form.querySelector('[name=role]');
+  const roleHint = form.querySelector('#uf-role-hint');
+  const staffBox = form.querySelector('#uf-staff-box');
   const siteBoxes = [...form.querySelectorAll('#uf-sites input')];
-  const sitesHint = form.querySelector('#uf-sites-hint');
 
   function applyRoleRule() {
-    const forced = FOLLOW_UP[roleSel.value];
-    siteBoxes.forEach((c) => {
-      c.disabled = !!forced;
-      if (forced) c.checked = c.value === forced;
-    });
-    sitesHint.textContent = forced ? 'دور المتابعة مرتبط بموقع واحد فقط.' : '';
+    const role = roleSel.value;
+    roleHint.textContent = ROLE_HINTS[role] || '';
+    translateDom(roleHint);
+    staffBox.style.display = role === 'staff' ? '' : 'none';
   }
   roleSel.addEventListener('change', applyRoleRule);
   applyRoleRule();
@@ -303,6 +325,9 @@ export function openForm(user, onDone) {
       email: get('email').value.trim() || null,
       allowedSites: siteBoxes.filter((c) => c.checked).map((c) => c.value),
     };
+    if (roleSel.value === 'staff') {
+      for (const [k] of STAFF_FLAGS) payload[k] = !!get(k).checked;
+    }
     if (isNew) {
       payload.username = get('username').value.trim();
       if (!payload.username) { err.textContent = 'اسم المستخدم مطلوب.'; err.classList.remove('hidden'); return; }

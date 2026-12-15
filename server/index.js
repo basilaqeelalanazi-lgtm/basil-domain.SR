@@ -40,22 +40,6 @@ function matchRoute(method, pathname) {
   return null;
 }
 
-const WO_VIEWER_GET = [
-  /^\/api\/auth\/me$/,
-  /^\/api\/(?:lookups|sites)$/,
-  /^\/api\/work-orders(?:\/[^/]+)?$/,
-  /^\/api\/attachments\/[^/]+$/,
-  /^\/api\/avatar\/\d+$/,
-  /^\/api\/events(?:\/version)?$/,
-];
-
-function woViewerAllowed(method, pathname) {
-  if (method === 'GET') return WO_VIEWER_GET.some((re) => re.test(pathname));
-  if (method === 'POST') return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname);
-  if (method === 'DELETE') return pathname === '/api/auth/avatar';
-  return false;
-}
-
 // تسجيل واجهات API
 for (const mod of [
   './api/auth', './api/lookups', './api/sites', './api/dashboard', './api/workorders',
@@ -231,9 +215,9 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  // دور «مشاهد أوامر العمل» يصل فقط لواجهات العرض الخاصة بأوامر العمل.
-  if (!route.opts.public && ctx.user && ctx.user.role === perms.ROLES.WO_VIEWER && !woViewerAllowed(req.method, url.pathname)) {
-    util.sendJson(res, 403, { error: { code: 'forbidden', message: 'هذا الحساب مخصص لعرض أوامر العمل فقط.' } });
+  // تقييد الوصول حسب الدور والأقسام المسموحة (فني = أوامر العمل فقط، موظف = أقسام مختارة).
+  if (!route.opts.public && ctx.user && !perms.canAccess(ctx.user, req.method, url.pathname)) {
+    util.sendJson(res, 403, { error: { code: 'forbidden', message: 'ليس لديك صلاحية الوصول لهذا القسم.' } });
     return;
   }
 

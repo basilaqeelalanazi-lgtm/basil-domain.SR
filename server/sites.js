@@ -45,7 +45,7 @@ async function has(id) {
 
 function invalidate() {
   cached = null;
-  cache.invalidate('meta:v1');
+  cache.invalidate('meta:v2');
   cache.invalidate('lookups:');
 }
 

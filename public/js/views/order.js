@@ -64,7 +64,8 @@ export async function renderForm(el, ctx) {
 
   const sites = allowedSites();
   const currentSite = order?.site_id || (ctx.query?.site && sites.some((s) => s.id === ctx.query.site) ? ctx.query.site : sites[0]?.id || 'Eye');
-  const canStatus = state.perms.canStatus;
+  const canClose = !!state.perms.canCloseWo;
+  const canStatus = state.perms.canStatus && (canClose || order?.status !== 'closed');
 
   el.innerHTML = `
     <div class="view-header">
@@ -108,7 +109,7 @@ export async function renderForm(el, ctx) {
           <div class="field">
             <label>الحالة</label>
             <select name="status" ${canStatus ? '' : 'disabled'}>
-              ${(state.meta.statuses || []).map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'in_progress') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
+              ${(state.meta.statuses || []).filter((s) => canClose || s.key !== 'closed' || order?.status === 'closed').map((s) => `<option value="${s.key}" ${s.key === (order?.status || 'in_progress') ? 'selected' : ''}>${esc(s.ar)}</option>`).join('')}
             </select>
           </div>
           <div class="field">
@@ -227,7 +228,7 @@ export async function renderDetail(el, ctx) {
   }
 
   function statusOptions(current) {
-    return (state.meta.statuses || []).map((s) => (
+    return (state.meta.statuses || []).filter((s) => state.perms.canCloseWo || s.key !== 'closed' || s.key === current).map((s) => (
       `<option value="${s.key}" ${s.key === current ? 'selected' : ''}>${esc(s.ar)}</option>`
     )).join('');
   }
@@ -291,10 +292,10 @@ export async function renderDetail(el, ctx) {
   function paint() {
     const o = data.order;
     const perms = state.perms;
-    const woOnly = !!perms.woOnly;
+    const compact = !!perms.woOnly || !perms.showContractors;
 
     const sideContractor = data.contractor ? `
-      <div class="mini-card${woOnly ? '' : ' clickable'}"${woOnly ? '' : ` data-goto="#/contractors/${data.contractor.id}"`}>
+      <div class="mini-card${compact ? '' : ' clickable'}"${compact ? '' : ` data-goto="#/contractors/${data.contractor.id}"`}>
         <div class="mc-head">${icon('contractors')} مقاول الباطن</div>
         <div class="mc-main">${esc(data.contractor.name)}</div>
         <div class="mc-sub">${esc(data.contractor.company || '')}</div>
@@ -302,7 +303,7 @@ export async function renderDetail(el, ctx) {
       </div>` : `<div class="mini-card"><div class="mc-head">${icon('contractors')} مقاول الباطن</div><div class="mc-sub">لم يُربط مقاول بهذا الأمر.</div></div>`;
 
     const sideContract = data.contract ? `
-      <div class="mini-card${woOnly ? '' : ' clickable'}"${woOnly ? '' : ` data-goto="#/contracts/${data.contract.id}"`}>
+      <div class="mini-card${compact ? '' : ' clickable'}"${compact ? '' : ` data-goto="#/contracts/${data.contract.id}"`}>
         <div class="mc-head">${icon('contracts')} العقد المرتبط</div>
         <div class="mc-main">${esc(data.contract.number)}</div>
         <div class="mc-sub">${esc(data.contract.title)}</div>
@@ -335,10 +336,10 @@ export async function renderDetail(el, ctx) {
             </div>
           </div>
           <div class="detail-actions">
-            ${perms.canStatus ? `<button type="button" class="btn" id="btn-status">${icon('refresh')} تغيير الحالة</button>` : ''}
+            ${perms.canStatus && (perms.canCloseWo || o.status !== 'closed') ? `<button type="button" class="btn" id="btn-status">${icon('refresh')} تغيير الحالة</button>` : ''}
             ${perms.canDeliver && o.status !== 'closed' ? `<button type="button" class="btn" id="btn-deliver">${icon('send')} تسليم</button>` : ''}
             ${perms.canEditWo ? `<a class="btn" href="#/work-orders/${o.id}/edit">${icon('edit')} تعديل</a>` : ''}
-            ${perms.canCreateWo || perms.canEditWo ? `<button type="button" class="btn" id="btn-attach">${icon('paperclip')} تقرير الإنجاز</button>` : ''}
+            ${perms.canUploadAttachments ? `<button type="button" class="btn" id="btn-attach">${icon('paperclip')} تقرير الإنجاز</button>` : ''}
             <button type="button" class="btn" id="btn-print">${icon('printer')} طباعة</button>
             ${perms.canArchiveWo ? `<button type="button" class="btn" id="btn-archive">${icon('archive')} ${o.archived ? 'استعادة' : 'أرشفة'}</button>` : ''}
             ${perms.canDeleteWo ? `<button type="button" class="btn btn-danger" id="btn-delete">${icon('trash')} حذف</button>` : ''}
@@ -367,7 +368,7 @@ export async function renderDetail(el, ctx) {
             <div class="tabs" id="detail-tabs">
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${woOnly ? ' hidden' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${compact ? ' hidden' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
@@ -384,9 +385,9 @@ export async function renderDetail(el, ctx) {
           <div class="mini-card">
             <div class="mc-head">${icon('link')} ارتباطات سريعة</div>
             <div style="display:grid;gap:6px">
-              ${woOnly ? '' : `<a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>`}
+              ${compact ? '' : `<a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>`}
               <a class="fs-12" href="#/work-orders?status=all&contractorId=${o.contractor_id || ''}">${icon('orders', 'icon-sm')} أوامر المقاول</a>
-              ${!woOnly && data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
+              ${!compact && data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
             </div>
           </div>
         </aside>

@@ -2,45 +2,45 @@
 
 const ROLES = {
   ADMIN: 'admin',
-  EDITOR: 'editor',
-  EYE_FOLLOW_UP: 'eye_follow_up',
-  DHAHRAN_FOLLOW_UP: 'dhahran_follow_up',
-  VIEWER: 'viewer',
-  WO_VIEWER: 'wo_viewer',
+  TECHNICIAN: 'technician',
+  STAFF: 'staff',
 };
 
 const ROLE_LABELS = {
   admin: 'مدير النظام',
-  editor: 'محرر',
-  eye_follow_up: 'متابعة العيون',
-  dhahran_follow_up: 'متابعة الظهران',
-  viewer: 'مشاهد',
-  wo_viewer: 'مشاهد أوامر العمل',
+  technician: 'فني',
+  staff: 'موظف',
 };
 
-const ACTIONS = {
-  admin: new Set([
-    'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
-    'visit.create', 'visit.edit', 'visit.delete',
-    'contractor.manage', 'contract.manage',
-    'user.manage', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
-  ]),
-  editor: new Set([
-    'wo.create', 'wo.edit', 'wo.status', 'wo.deliver', 'wo.note',
-    'visit.create', 'visit.edit', 'export', 'attach.upload', 'attach.delete',
-  ]),
-  eye_follow_up: new Set([
-    'wo.create', 'wo.edit', 'wo.status', 'wo.note', 'visit.create', 'visit.edit', 'attach.upload',
-  ]),
-  dhahran_follow_up: new Set([
-    'wo.create', 'wo.edit', 'wo.status', 'wo.note', 'visit.create', 'visit.edit', 'attach.upload',
-  ]),
-  viewer: new Set([]),
-};
+const MAX_WO_ATTACHMENTS = 4;
+
+const ADMIN_ACTIONS = new Set([
+  'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
+  'visit.create', 'visit.edit', 'visit.delete',
+  'contractor.manage', 'contract.manage',
+  'user.manage', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
+]);
+
+const TECHNICIAN_ACTIONS = new Set(['attach.upload', 'attach.delete']);
+
+function actionSet(user) {
+  if (!user) return null;
+  if (user.role === ROLES.ADMIN) return ADMIN_ACTIONS;
+  if (user.role === ROLES.TECHNICIAN) return TECHNICIAN_ACTIONS;
+  if (user.role === ROLES.STAFF) {
+    const set = new Set(['wo.status', 'wo.note', 'attach.upload', 'attach.delete']);
+    if (user.canCreateWo) {
+      set.add('wo.create');
+      set.add('wo.edit');
+    }
+    if (user.showAdmin) set.add('activity.view');
+    return set;
+  }
+  return new Set();
+}
 
 function can(user, action) {
-  if (!user) return false;
-  const set = ACTIONS[user.role];
+  const set = actionSet(user);
   return !!set && set.has(action);
 }
 
@@ -58,6 +58,13 @@ function allowedSites(user) {
   return user.allowedSites || [];
 }
 
+function canCloseWo(user) {
+  if (!user) return false;
+  if (user.role === ROLES.ADMIN) return true;
+  if (user.role === ROLES.STAFF) return !!user.canCloseWo;
+  return false;
+}
+
 function permissionsPayload(user) {
   return {
     canCreateWo: can(user, 'wo.create'),
@@ -65,6 +72,7 @@ function permissionsPayload(user) {
     canDeleteWo: can(user, 'wo.delete'),
     canArchiveWo: can(user, 'wo.archive'),
     canStatus: can(user, 'wo.status'),
+    canCloseWo: canCloseWo(user),
     canDeliver: can(user, 'wo.deliver'),
     canNote: can(user, 'wo.note'),
     canVisitCreate: can(user, 'visit.create'),
@@ -78,10 +86,46 @@ function permissionsPayload(user) {
     canDeleteActivity: can(user, 'activity.delete'),
     canExport: can(user, 'export'),
     canBackup: can(user, 'backup'),
-    woOnly: user.role === ROLES.WO_VIEWER,
+    canUploadAttachments: can(user, 'attach.upload'),
+    woOnly: user.role === ROLES.TECHNICIAN,
+    showDashboard: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showDashboard),
+    showContractors: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showContractors),
+    showAdmin: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showAdmin),
+    attachLimit: user.role === ROLES.ADMIN ? 0 : MAX_WO_ATTACHMENTS,
   };
 }
 
+const TECHNICIAN_GET = [
+  /^\/api\/auth\/me$/,
+  /^\/api\/(?:lookups|sites)$/,
+  /^\/api\/work-orders(?:\/\d+)?$/,
+  /^\/api\/attachments\/\d+$/,
+  /^\/api\/avatar\/\d+$/,
+  /^\/api\/events(?:\/version)?$/,
+];
+
+function canAccess(user, method, pathname) {
+  if (!user) return true;
+  if (user.role === ROLES.ADMIN) return true;
+  if (user.role === ROLES.TECHNICIAN) {
+    if (method === 'GET') return TECHNICIAN_GET.some((re) => re.test(pathname));
+    if (method === 'POST') {
+      return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname)
+        || pathname === '/api/attachments'
+        || pathname === '/api/translate';
+    }
+    if (method === 'DELETE') return pathname === '/api/auth/avatar' || /^\/api\/attachments\/\d+$/.test(pathname);
+    return false;
+  }
+  if (user.role === ROLES.STAFF) {
+    if (!user.showDashboard && /^\/api\/dashboard(?:\/|$)/.test(pathname)) return false;
+    if (!user.showContractors && /^\/api\/(?:contractors|contracts|visits|drive)(?:\/|$)/.test(pathname)) return false;
+    if (!user.showAdmin && /^\/api\/(?:reports|activity)(?:\/|$)/.test(pathname)) return false;
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
-  ROLES, ROLE_LABELS, can, canSite, allowedSites, permissionsPayload,
+  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, can, canSite, allowedSites, canCloseWo, canAccess, permissionsPayload,
 };

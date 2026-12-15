@@ -239,15 +239,14 @@ async function importUsers({ header, body, dryRun }) {
   const cActive = findCol(header, (h) => /isactive|active|نشط/.test(h));
   if (cUser < 0) throw new Error('ملف المستخدمين لا يحتوي عمود اسم المستخدم.');
 
-  const ROLE_SET = new Set(['admin', 'editor', 'eye_follow_up', 'dhahran_follow_up', 'viewer']);
+  const ROLE_SET = new Set(['admin', 'technician', 'staff']);
   const mapRole = (v) => {
     const s = lower(v);
     if (ROLE_SET.has(s)) return s;
     if (/admin|مدير/.test(s)) return 'admin';
-    if (/eye|عيون/.test(s) && /follow|متابع/.test(s)) return 'eye_follow_up';
-    if (/dhahran|ظهران/.test(s) && /follow|متابع/.test(s)) return 'dhahran_follow_up';
-    if (/editor|محرر/.test(s)) return 'editor';
-    return 'viewer';
+    if (/tech|فني|viewer|مشاهد/.test(s)) return 'technician';
+    if (/editor|محرر|follow|متابع|eye|عيون|dhahran|ظهران|staff|موظف/.test(s)) return 'staff';
+    return 'technician';
   };
   const mapSites = (v) => {
     const s = lower(v);
@@ -264,8 +263,9 @@ async function importUsers({ header, body, dryRun }) {
 
   const exists = db.prepare('SELECT id FROM users WHERE username = ?');
   const ins = db.prepare(`INSERT INTO users
-    (username, password_hash, name, position, role, active, allowed_sites, must_change_password, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`);
+    (username, password_hash, name, position, role, active, allowed_sites, must_change_password, created_at, updated_at,
+     can_create_wo, can_close_wo, show_dashboard, show_contractors, show_admin)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`);
   const now = Date.now();
   let inserted = 0;
   let skipped = 0;
@@ -277,13 +277,16 @@ async function importUsers({ header, body, dryRun }) {
       if (await exists.get(username)) { skipped++; continue; }
       const password = (cPass >= 0 ? norm(r[cPass]) : '') || 'ChangeMe@12345';
       if (!dryRun) {
+        const role = mapRole(cRole >= 0 ? r[cRole] : '');
+        const flag = role === 'technician' ? 0 : 1;
         await ins.run(username, hashPassword(password),
           norm(cName >= 0 ? r[cName] : username) || username,
           (cPosition >= 0 ? norm(r[cPosition]) : '') || null,
-          mapRole(cRole >= 0 ? r[cRole] : ''),
+          role,
           mapActive(cActive >= 0 ? r[cActive] : '1'),
           mapSites(cSheets >= 0 ? r[cSheets] : ''),
-          now, now);
+          now, now,
+          flag, flag, flag, flag, flag);
       }
       inserted++;
     }
