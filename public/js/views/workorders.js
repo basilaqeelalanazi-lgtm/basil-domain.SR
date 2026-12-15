@@ -32,7 +32,7 @@ export async function render(el, ctx) {
 
   const departments = buildDepartmentOptions(
     [...(state.meta.departments || []), ...(lookups.departments || [])],
-    { exclude: ['فني سلامة'] },
+    { exclude: ['فني سلامة', 'عزل مائي'] },
   );
   const F = {
     status: ctx.query.status || 'active',

@@ -34,13 +34,16 @@ const sessionCache = new Map(); // hash -> { user, expiresAt }
 const SESSION_CACHE_TTL = 30 * 1000;
 
 function publicUser(row) {
+  const isOwner = !!row.is_owner;
   return {
     id: row.id,
     username: row.username,
     name: row.name,
     position: row.position || '',
     role: row.role,
+    isOwner,
     allowedSites: String(row.allowed_sites || '').split(',').map((s) => s.trim()).filter(Boolean),
+    hiddenSections: isOwner ? [] : String(row.hidden_sections || '').split(',').map((s) => s.trim()).filter(Boolean),
     mustChangePassword: !!row.must_change_password,
     lastLoginAt: row.last_login_at || null,
     avatarUpdatedAt: row.avatar_updated_at || null,

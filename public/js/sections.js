@@ -1,0 +1,30 @@
+export const SECTION_DEFS = [
+  { key: 'dashboard', group: 'الرئيسية', label: 'لوحة التحكم' },
+  { key: 'work-orders', group: 'العمليات', label: 'أوامر العمل' },
+  { key: 'contractors', group: 'المقاولات', label: 'مقاولو الباطن' },
+  { key: 'contracts', group: 'المقاولات', label: 'العقود' },
+  { key: 'visits', group: 'المقاولات', label: 'زيارات المقاولين' },
+  { key: 'reports', group: 'التحليلات والإدارة', label: 'التقارير اليومية' },
+  { key: 'activity', group: 'التحليلات والإدارة', label: 'سجل العمليات' },
+  { key: 'users', group: 'التحليلات والإدارة', label: 'المستخدمون والصلاحيات' },
+  { key: 'import-legacy', group: 'التحليلات والإدارة', label: 'استيراد البيانات' },
+];
+
+export const ROUTE_SECTION = {
+  'dashboard': 'dashboard',
+  'work-orders': 'work-orders',
+  'order-new': 'work-orders',
+  'order-detail': 'work-orders',
+  'order-edit': 'work-orders',
+  'contractors': 'contractors',
+  'contractor-profile': 'contractors',
+  'contracts': 'contracts',
+  'contract-detail': 'contracts',
+  'visits': 'visits',
+  'visit-schedule': 'visits',
+  'drive': 'contractors',
+  'reports': 'reports',
+  'activity': 'activity',
+  'users': 'users',
+  'import-legacy': 'import-legacy',
+};

@@ -4,6 +4,7 @@ import { icon, avatarHtml } from './utils.js';
 import { skeletonPage, toast, errorToast } from './ui.js';
 import { initI18n, translateText, translateDom } from './i18n.js';
 import { startLive, stopLive } from './live.js';
+import { ROUTE_SECTION } from './sections.js';
 
 import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
@@ -133,20 +134,50 @@ function fillUserUI() {
       contractors: !!state.perms.showContractors,
       admin: !!state.perms.showAdmin,
     };
+    const hidden = new Set(state.perms.hiddenSections || []);
     nav.querySelectorAll('[data-section]').forEach((el) => {
       let visible = !!show[el.dataset.section];
       if (el.classList.contains('nav-item')) {
+        const routeKey = (el.dataset.route || '').replace(/^#\//, '');
         const perm = el.dataset.perm;
+        if (hidden.has(ROUTE_SECTION[routeKey] || routeKey)) visible = false;
         if (perm && !state.perms[perm]) visible = false;
         if (state.perms.woOnly && el.dataset.route !== '#/work-orders') visible = false;
       }
       el.classList.toggle('hidden', !visible);
     });
+    nav.querySelectorAll('.nav-section').forEach((secEl) => {
+      let hasVisible = false;
+      let next = secEl.nextElementSibling;
+      while (next && !next.classList.contains('nav-section')) {
+        if (next.classList.contains('nav-item') && !next.classList.contains('hidden')) { hasVisible = true; break; }
+        next = next.nextElementSibling;
+      }
+      secEl.classList.toggle('hidden', !hasVisible);
+    });
   }
 }
 
+const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+
+function navSectionAllowed(key) {
+  const p = state.perms;
+  const hidden = new Set(p.hiddenSections || []);
+  if (hidden.has(key)) return false;
+  if (p.woOnly) return key === 'work-orders';
+  if (key === 'dashboard') return !!p.showDashboard;
+  if (key === 'work-orders') return true;
+  if (key === 'contractors' || key === 'contracts' || key === 'visits') return !!p.showContractors;
+  if (key === 'reports') return !!p.showAdmin;
+  if (key === 'activity') return !!p.showAdmin && !!p.canViewActivity;
+  if (key === 'users') return !!p.showAdmin && !!p.canManageUsers;
+  if (key === 'import-legacy') return !!p.showAdmin && !!p.canImportLegacy;
+  return false;
+}
+
 function homeHash() {
-  return state.perms.showDashboard ? '#/dashboard' : '#/work-orders';
+  const first = SECTION_HOME_ORDER.find(navSectionAllowed);
+  return first ? `#/${first}` : '#/profile';
 }
 
 function routeAllowed(found) {
@@ -154,6 +185,8 @@ function routeAllowed(found) {
   if (found.section === 'home' && !state.perms.showDashboard) return false;
   if (found.section === 'contractors' && !state.perms.showContractors) return false;
   if (found.section === 'admin' && !state.perms.showAdmin) return false;
+  const section = ROUTE_SECTION[found.name];
+  if (section && (state.perms.hiddenSections || []).includes(section)) return false;
   return true;
 }
 

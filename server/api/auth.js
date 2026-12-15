@@ -78,7 +78,7 @@ async function sessionPayload(user) {
   return {
     user,
     permissions: perms.permissionsPayload(user),
-    roleLabel: perms.ROLE_LABELS[user.role] || user.role,
+    roleLabel: user.isOwner ? 'مدير النظام (ميثاق)' : perms.ROLE_LABELS[user.role] || user.role,
     meta: await metaPayload(),
   };
 }

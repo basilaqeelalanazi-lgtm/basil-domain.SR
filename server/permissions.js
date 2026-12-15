@@ -14,6 +14,31 @@ const ROLE_LABELS = {
 
 const MAX_WO_ATTACHMENTS = 4;
 
+const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+const SECTION_APIS = [
+  ['dashboard', /^\/api\/dashboard(?:\/|$)/],
+  ['work-orders', /^\/api\/work-orders(?:\/|$)/],
+  ['contractors', /^\/api\/(?:contractors|drive)(?:\/|$)/],
+  ['contracts', /^\/api\/contracts(?:\/|$)/],
+  ['visits', /^\/api\/visits(?:\/|$)/],
+  ['reports', /^\/api\/reports(?:\/|$)/],
+  ['activity', /^\/api\/activity(?:\/|$)/],
+  ['users', /^\/api\/(?:users|sites)(?:\/|$)/],
+  ['import-legacy', /^\/api\/legacy(?:\/|$)/],
+];
+
+function hiddenSectionBlock(user, pathname) {
+  if (user.isOwner) return false;
+  const hidden = new Set(Array.isArray(user.hiddenSections) ? user.hiddenSections : []);
+  if (!hidden.size) return false;
+  for (const [key, re] of SECTION_APIS) {
+    if (hidden.has(key) && re.test(pathname)) return true;
+  }
+  if (pathname === '/api/lookups' && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => hidden.has(k))) return true;
+  if (/^\/api\/attachments(?:\/|$)/.test(pathname) && ['work-orders', 'contracts', 'visits'].every((k) => hidden.has(k))) return true;
+  return false;
+}
+
 const ADMIN_ACTIONS = new Set([
   'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
   'visit.create', 'visit.edit', 'visit.delete',
@@ -98,6 +123,7 @@ function permissionsPayload(user) {
     showDashboard: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showDashboard),
     showContractors: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showContractors),
     showAdmin: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showAdmin),
+    hiddenSections: user.isOwner ? [] : (Array.isArray(user.hiddenSections) ? user.hiddenSections : []),
     attachLimit: user.role === ROLES.ADMIN ? 0 : MAX_WO_ATTACHMENTS,
   };
 }
@@ -113,6 +139,7 @@ const TECHNICIAN_GET = [
 
 function canAccess(user, method, pathname) {
   if (!user) return true;
+  if (hiddenSectionBlock(user, pathname)) return false;
   if (user.role === ROLES.ADMIN) return true;
   if (user.role === ROLES.TECHNICIAN) {
     if (method === 'GET') return TECHNICIAN_GET.some((re) => re.test(pathname));
@@ -134,5 +161,5 @@ function canAccess(user, method, pathname) {
 }
 
 module.exports = {
-  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, can, canSite, allowedSites, canCloseWo, canReopenWo, canAccess, permissionsPayload,
+  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, SECTION_KEYS, can, canSite, allowedSites, canCloseWo, canReopenWo, canAccess, permissionsPayload,
 };

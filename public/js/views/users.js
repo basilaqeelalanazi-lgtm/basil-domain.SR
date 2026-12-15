@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { translateDom } from '../i18n.js';
 import { state, siteShort } from '../state.js';
+import { SECTION_DEFS } from '../sections.js';
 import { esc, icon, fmtDateTime, avatarHtml } from '../utils.js';
 import {
   viewHeader, modal, toast, errorToast, setLoading, emptyState, skeletonRows,
@@ -34,7 +35,8 @@ function sitesText(raw) {
     .map((s) => siteShort(s)).join(' · ') || '—';
 }
 
-function roleLabel(role) {
+function roleLabel(role, isOwner) {
+  if (isOwner) return 'مدير النظام (ميثاق)';
   return (state.meta.roles || {})[role] || role;
 }
 
@@ -168,7 +170,7 @@ export async function render(el, ctx) {
           </div>
         </div>
       </td>
-      <td class="cell-nowrap"><span class="badge badge-soft">${esc(roleLabel(u.role))}</span></td>
+      <td class="cell-nowrap"><span class="badge badge-soft">${esc(roleLabel(u.role, u.is_owner))}</span></td>
       <td class="cell-nowrap fs-12">${esc(sitesText(u.allowed_sites))}</td>
       <td>
         <div class="fs-12">${u.phone ? esc(u.phone) : '<span class="text-muted">—</span>'}</div>
@@ -177,11 +179,12 @@ export async function render(el, ctx) {
       <td class="cell-nowrap">${u.active ? '<span class="badge badge-emerald"><span class="dot"></span>نشط</span>' : '<span class="badge badge-slate">معطّل</span>'}</td>
       <td class="cell-nowrap fs-11">${u.last_login_at ? esc(fmtDateTime(u.last_login_at)) : '—'}</td>
       <td class="cell-actions">
+        ${u.is_owner ? `<span class="badge badge-amber" title="حساب محمي لا يمكن تعديله أو تعطيله أو حذفه">${icon('lock', 'icon-sm')} محمي</span>` : `
         <button type="button" class="row-icon-btn" data-edit="${u.id}" title="تعديل">${icon('edit')}</button>
         ${u.id !== state.user.id ? (u.active
           ? `<button type="button" class="row-icon-btn danger" data-disable="${u.id}" title="تعطيل">${icon('lock')}</button>`
           : `<button type="button" class="row-icon-btn" data-enable="${u.id}" title="تفعيل">${icon('check-circle')}</button>`) : ''}
-        ${u.id !== state.user.id ? `<button type="button" class="row-icon-btn danger" data-del="${u.id}" title="حذف نهائي">${icon('trash')}</button>` : ''}
+        ${u.id !== state.user.id ? `<button type="button" class="row-icon-btn danger" data-del="${u.id}" title="حذف نهائي">${icon('trash')}</button>` : ''}`}
       </td>
     </tr>`).join('');
 
@@ -246,6 +249,7 @@ export async function render(el, ctx) {
 }
 
 export function openForm(user, onDone) {
+  if (user?.is_owner) return;
   const isNew = !user;
   const roleKeys = Object.keys(state.meta.roles || {});
   const sites = state.meta.sites || [];
@@ -281,6 +285,18 @@ export function openForm(user, onDone) {
         </div>
       </div>
     </div>
+    ${state.user?.isOwner && !user?.is_owner ? `
+    <div class="field" style="margin-top:6px">
+      <label>حجب الأقسام عن هذا المستخدم</label>
+      <div class="hint" style="margin-bottom:6px">ضع علامة على أي قسم تريد حجبه عن هذا المستخدم، أو «حجب الكل» لحجب جميع الأقسام.</div>
+      <label class="checkbox" style="font-weight:600"><input type="checkbox" id="uf-hide-all"> حجب الكل</label>
+      <div style="display:grid;gap:8px;margin-top:8px" id="uf-hidden-sections">
+        ${SECTION_DEFS.map((s) => {
+          const hidden = String(user?.hidden_sections || '').split(',').includes(s.key);
+          return `<label class="checkbox"><input type="checkbox" name="hideSection" value="${esc(s.key)}" ${hidden ? 'checked' : ''}> <span>${esc(s.group)}</span> — <span>${esc(s.label)}</span></label>`;
+        }).join('')}
+      </div>
+    </div>` : ''}
     <div class="field" style="margin-top:6px">
       <label>المواقع المسموحة</label>
       <div class="flex-center gap-3" id="uf-sites" style="flex-wrap:wrap">
@@ -303,6 +319,16 @@ export function openForm(user, onDone) {
   const roleHint = form.querySelector('#uf-role-hint');
   const staffBox = form.querySelector('#uf-staff-box');
   const siteBoxes = [...form.querySelectorAll('#uf-sites input')];
+  const hideBoxes = [...form.querySelectorAll('input[name=hideSection]')];
+  const hideAll = form.querySelector('#uf-hide-all');
+  if (hideAll) {
+    const syncAll = () => { hideAll.checked = hideBoxes.length > 0 && hideBoxes.every((b) => b.checked); };
+    hideAll.addEventListener('change', () => {
+      hideBoxes.forEach((b) => { b.checked = hideAll.checked; });
+    });
+    hideBoxes.forEach((b) => b.addEventListener('change', syncAll));
+    syncAll();
+  }
 
   function applyRoleRule() {
     const role = roleSel.value;
@@ -335,6 +361,9 @@ export function openForm(user, onDone) {
     };
     if (roleSel.value === 'staff') {
       for (const [k] of STAFF_FLAGS) payload[k] = !!get(k).checked;
+    }
+    if (state.user?.isOwner && hideBoxes.length) {
+      payload.hiddenSections = hideBoxes.filter((c) => c.checked).map((c) => c.value);
     }
     if (isNew) {
       payload.username = get('username').value.trim();

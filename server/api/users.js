@@ -46,13 +46,19 @@ function normalizeFlags(role, body, existing) {
   return out;
 }
 
+function normalizeHiddenSections(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(',');
+  const wanted = new Set(list.map((s) => String(s).trim()).filter((s) => perms.SECTION_KEYS.includes(s)));
+  return perms.SECTION_KEYS.filter((k) => wanted.has(k)).join(',');
+}
+
 module.exports = (route) => {
   route('GET', '/api/users', { action: 'user.manage' }, async () => {
     const items = (await db.prepare(`
       SELECT id, username, name, position, role, active, allowed_sites, phone, email,
              must_change_password, created_at, last_login_at, avatar_updated_at, avatar_mime,
              can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo,
-             show_dashboard, show_contractors, show_admin
+             show_dashboard, show_contractors, show_admin, is_owner, hidden_sections
       FROM users ORDER BY active DESC, name COLLATE NOCASE
     `).all());
     return { items };
@@ -73,16 +79,17 @@ module.exports = (route) => {
     }
     const now = Date.now();
     const flags = normalizeFlags(role, body, null);
+    const hiddenSections = ctx.user.isOwner ? normalizeHiddenSections(body.hiddenSections) : '';
     const info = (await db.prepare(`
       INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, phone, email,
         must_change_password, created_at, updated_at,
-        can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo, show_dashboard, show_contractors, show_admin)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo, show_dashboard, show_contractors, show_admin, hidden_sections)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(username, auth.hashPassword(password), name, util.optStr(body.position, 120),
       role, body.active === false ? 0 : 1, await validateSites(body.allowedSites),
       util.optStr(body.phone, 50), util.optStr(body.email, 150), now, now,
       flags.can_create_wo, flags.can_edit_wo, flags.can_close_wo, flags.can_deliver_wo,
-      flags.show_dashboard, flags.show_contractors, flags.show_admin));
+      flags.show_dashboard, flags.show_contractors, flags.show_admin, hiddenSections));
 
     await audit(ctx.user, 'إضافة مستخدم', 'user', Number(info.lastInsertRowid), `${username} (${role})`, ctx.ip);
     invalidateData();
@@ -93,6 +100,7 @@ module.exports = (route) => {
     const id = util.toInt(ctx.params.id);
     const existing = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     if (!existing) throw util.notFound('المستخدم غير موجود.');
+    if (existing.is_owner) throw util.forbidden('لا يمكن تعديل حساب مدير النظام (ميثاق) المحمي.');
 
     const body = await ctx.json();
     const role = body.role !== undefined ? util.oneOf(body.role, ROLE_KEYS, 'الدور') : existing.role;
@@ -102,6 +110,9 @@ module.exports = (route) => {
       ? await validateSites(body.allowedSites !== undefined ? body.allowedSites : existing.allowed_sites)
       : existing.allowed_sites;
     const flags = normalizeFlags(role, body, existing);
+    const hiddenSections = ctx.user.isOwner && body.hiddenSections !== undefined
+      ? normalizeHiddenSections(body.hiddenSections)
+      : (existing.hidden_sections || '');
 
     if (id === ctx.user.id && !active) throw util.badRequest('لا يمكنك تعطيل حسابك الحالي.');
     if (existing.role === 'admin' && (role !== 'admin' || !active)) {
@@ -121,7 +132,7 @@ module.exports = (route) => {
       UPDATE users SET name = ?, position = ?, role = ?, active = ?, allowed_sites = ?, phone = ?, email = ?,
         password_hash = ?, must_change_password = ?, updated_at = ?,
         can_create_wo = ?, can_edit_wo = ?, can_close_wo = ?, can_deliver_wo = ?,
-        show_dashboard = ?, show_contractors = ?, show_admin = ?
+        show_dashboard = ?, show_contractors = ?, show_admin = ?, hidden_sections = ?
       WHERE id = ?
     `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
       role, active, allowedSites,
@@ -129,10 +140,11 @@ module.exports = (route) => {
       body.email !== undefined ? util.optStr(body.email, 150) : existing.email,
       passwordHash, mustChange, Date.now(),
       flags.can_create_wo, flags.can_edit_wo, flags.can_close_wo, flags.can_deliver_wo,
-      flags.show_dashboard, flags.show_contractors, flags.show_admin,
+      flags.show_dashboard, flags.show_contractors, flags.show_admin, hiddenSections,
       id));
 
     if (!active || body.password !== undefined) await auth.invalidateUserSessions(id);
+    auth.clearSessionCache();
     await audit(ctx.user, 'تعديل مستخدم', 'user', id, `${existing.username}${body.password ? ' (إعادة تعيين كلمة المرور)' : ''}`, ctx.ip);
     return { success: true, message: 'تم تحديث بيانات المستخدم.' };
   });
@@ -142,6 +154,7 @@ module.exports = (route) => {
     if (id === ctx.user.id) throw util.badRequest('لا يمكنك حذف حسابك الحالي.');
     const existing = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id));
     if (!existing) throw util.notFound('المستخدم غير موجود.');
+    if (existing.is_owner) throw util.forbidden('لا يمكن حذف حساب مدير النظام (ميثاق) المحمي.');
     if (existing.role === 'admin' && existing.active && await countActiveAdmins() <= 1) {
       throw util.badRequest('لا يمكن حذف آخر حساب مدير في النظام.');
     }
