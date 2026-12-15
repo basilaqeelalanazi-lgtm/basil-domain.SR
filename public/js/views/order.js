@@ -1,5 +1,5 @@
 import { api, loadLookups } from '../api.js';
-import { isEn } from '../i18n.js';
+import { dataText, L } from '../i18n.js';
 import { state, siteName, siteShort, metaLabel } from '../state.js';
 import {
   esc, icon, fmtDate, fmtDateTime, fmtDayKey, fmtTime, fmtNum, timeAgo,
@@ -319,14 +319,14 @@ export async function renderDetail(el, ctx) {
     el.innerHTML = `
       <div class="flex-center gap-2 mb-3" style="flex-wrap:wrap">
         <a class="btn btn-sm btn-ghost" href="#/work-orders">${icon('arrow')} أوامر العمل</a>
-        <span class="fs-11 text-muted">${esc(siteName(o.site_id))} · ${esc((isEn() && o.department_en) || o.department || '')}</span>
+        <span class="fs-11 text-muted">${esc(siteName(o.site_id))} · ${esc(dataText(o.department, o.department_en))}</span>
       </div>
 
       <section class="panel">
         <div class="detail-head">
           <div class="detail-title" style="min-width:0">
             <span class="badge badge-soft mono" style="font-size:13px">#${esc(o.wo_number)}</span>
-            <h2 style="font-size:19px;max-width:720px">${esc((isEn() && o.description_en) || o.description || (isEn() ? 'No description' : 'بدون وصف'))}</h2>
+            <h2 style="font-size:19px;max-width:720px">${esc(dataText(o.description, o.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں'))}</h2>
             <div class="flex-center gap-2" style="flex-wrap:wrap">
               ${statusBadge(o.status)}
               ${priorityBadge(o.priority)}
@@ -350,9 +350,9 @@ export async function renderDetail(el, ctx) {
         <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
           <section class="info-grid">
             <div class="info-item"><div class="k">الموقع</div><div class="v">${esc(o.site_name || siteName(o.site_id))}</div></div>
-            <div class="info-item"><div class="k">القسم</div><div class="v" id="wo-dept">${esc((isEn() && o.department_en) || o.department || '—')}</div></div>
-            <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v" id="wo-loc">${esc((isEn() && o.location_en) || o.location || '—')}</div></div>
-            <div class="info-item"><div class="k">المكتب / الوحدة</div><div class="v" id="wo-office">${esc((isEn() && o.office_en) || o.office || '—')}</div></div>
+            <div class="info-item"><div class="k">القسم</div><div class="v" id="wo-dept">${esc(dataText(o.department, o.department_en) || '—')}</div></div>
+            <div class="info-item"><div class="k">الموقع / التحويلة</div><div class="v" id="wo-loc">${esc(dataText(o.location, o.location_en) || '—')}</div></div>
+            <div class="info-item"><div class="k">المكتب / الوحدة</div><div class="v" id="wo-office">${esc(dataText(o.office, o.office_en) || '—')}</div></div>
             <div class="info-item"><div class="k">تاريخ الإنشاء</div><div class="v">${esc(fmtDateTime(o.created_at))}</div></div>
             <div class="info-item"><div class="k">تاريخ الاستحقاق</div><div class="v">${o.due_date ? esc(fmtDayKey(o.due_date)) : '—'}</div></div>
             <div class="info-item"><div class="k">تاريخ التسليم</div><div class="v">${o.delivered_at ? `${esc(fmtDateTime(o.delivered_at))}` : '—'}</div>
@@ -360,7 +360,7 @@ export async function renderDetail(el, ctx) {
             <div class="info-item"><div class="k">تاريخ الإغلاق</div><div class="v">${o.closed_at ? esc(fmtDateTime(o.closed_at)) : '—'}</div></div>
             <div class="info-item"><div class="k">أُنشئ بواسطة</div><div class="v" style="font-weight:500">${esc(o.created_by || '—')}</div></div>
             <div class="info-item"><div class="k">آخر تحديث</div><div class="v" style="font-weight:500">${esc(o.updated_by || '—')} · ${esc(timeAgo(o.updated_at))}</div></div>
-            <div class="info-item span-2"><div class="k">وصف المشكلة</div><div class="v light" id="wo-desc">${esc(isEn() ? (o.description_en || o.description || '—') : (o.description || '—'))}</div></div>
+            <div class="info-item span-2"><div class="k">وصف المشكلة</div><div class="v light" id="wo-desc">${esc(dataText(o.description, o.description_en) || '—')}</div></div>
           </section>
 
           <section class="panel" style="overflow:hidden">
@@ -405,23 +405,6 @@ export async function renderDetail(el, ctx) {
     });
 
     el.querySelectorAll('[data-goto]').forEach((c) => c.addEventListener('click', () => { location.hash = c.dataset.goto; }));
-
-    if (isEn()) {
-      const o = data.order;
-      const fields = [
-        ['#wo-desc', 'description_en', o.description],
-        ['#wo-dept', 'department_en', o.department],
-        ['#wo-loc', 'location_en', o.location],
-        ['#wo-office', 'office_en', o.office],
-      ];
-      for (const [selector, enKey, text] of fields) {
-        const node = el.querySelector(selector);
-        if (!node || o[enKey] || !/[\u0600-\u06FF]/.test(text || '')) continue;
-        api.post('/api/translate', { text, to: 'en' })
-          .then((res) => { if (res && res.translated) node.textContent = res.translated; })
-          .catch(() => {});
-      }
-    }
 
     attachmentsSection(el.querySelector('#att-holder'), {
       entityType: 'work_order',
@@ -571,11 +554,11 @@ function printDoc(data) {
     </div>
     <div class="p-grid">
       ${rows('الموقع', o.site_name || siteName(o.site_id))}
-      ${rows('القسم', (isEn() && o.department_en) || o.department)}
+      ${rows('القسم', dataText(o.department, o.department_en))}
       ${rows('الحالة', metaLabel(state.meta.statuses, o.status))}
       ${rows('الأولوية', metaLabel(state.meta.priorities, o.priority))}
-      ${rows('الموقع / التحويلة', (isEn() && o.location_en) || o.location)}
-      ${rows('المكتب / الوحدة', (isEn() && o.office_en) || o.office)}
+      ${rows('الموقع / التحويلة', dataText(o.location, o.location_en))}
+      ${rows('المكتب / الوحدة', dataText(o.office, o.office_en))}
       ${rows('تاريخ الإنشاء', fmtDateTime(o.created_at))}
       ${rows('تاريخ الاستحقاق', o.due_date ? fmtDayKey(o.due_date) : '—')}
       ${rows('المقاول', data.contractor?.name)}
@@ -584,7 +567,7 @@ function printDoc(data) {
       ${rows('المستلم', o.delivered_to)}
     </div>
     <div class="p-section"><h2>وصف المشكلة</h2>
-      <div style="border:1px solid #ccc;padding:10px;font-size:12px;line-height:1.8;min-height:70px;white-space:pre-wrap">${esc((isEn() && o.description_en) || o.description || '')}</div>
+      <div style="border:1px solid #ccc;padding:10px;font-size:12px;line-height:1.8;min-height:70px;white-space:pre-wrap">${esc(dataText(o.description, o.description_en))}</div>
     </div>
     <div class="p-section"><h2>الزيارات المرتبطة</h2>${visitsRows}</div>
     <div class="p-section"><h2>المرفقات</h2>

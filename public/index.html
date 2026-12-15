@@ -97,9 +97,11 @@
     <div class="login-panel">
       <div class="login-card">
         <div class="login-lang-row">
-          <button type="button" class="btn btn-sm btn-ghost" data-lang-toggle data-no-translate title="English / عربي">
-            <span class="when-ar">English</span><span class="when-en">عربي</span>
-          </button>
+          <div class="lang-switch" data-no-translate role="group" aria-label="اللغة / Language">
+            <button type="button" class="lang-opt" data-lang-set="ar">عربي</button>
+            <button type="button" class="lang-opt" data-lang-set="en">English</button>
+            <button type="button" class="lang-opt" data-lang-set="ur">اردو</button>
+          </div>
         </div>
         <div class="login-mobile-brand">
           <img class="brand-logo" src="/img/mithaq-logo.png" alt="Mithaq Platform" width="118" height="150">
@@ -207,9 +209,11 @@
           <kbd>/</kbd>
         </form>
         <div class="topbar-actions">
-          <button class="icon-btn lang-btn" data-lang-toggle data-no-translate title="English / عربي" aria-label="Language">
-            <span class="when-ar">EN</span><span class="when-en">ع</span>
-          </button>
+          <div class="lang-switch lang-switch-sm" data-no-translate role="group" aria-label="اللغة / Language">
+            <button type="button" class="lang-opt" data-lang-set="ar">ع</button>
+            <button type="button" class="lang-opt" data-lang-set="en">EN</button>
+            <button type="button" class="lang-opt" data-lang-set="ur">اردو</button>
+          </div>
           <button class="icon-btn" id="theme-btn" title="تبديل الوضع" aria-label="تبديل الوضع">
             <svg class="icon"><use href="#i-moon"/></svg>
           </button>

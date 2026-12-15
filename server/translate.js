@@ -12,8 +12,8 @@ const glossary = require('./translate-glossary');
 const TARGETS = new Set(['en', 'ar', 'ur', 'hi', 'tl', 'ml', 'bn', 'ne', 'id', 'fr', 'tr', 'es', 'fa']);
 const SOURCES = new Set(['auto', 'ar', 'en']);
 const MAX_CHARS = 5000;
-const MEMO_TTL_MS = 6 * 60 * 60 * 1000;
-const MEMO_MAX = 500;
+const MEMO_TTL_MS = 24 * 60 * 60 * 1000;
+const MEMO_MAX = 3000;
 const memo = new Map();
 
 function memoGet(key) {
@@ -109,4 +109,23 @@ async function translate(text, { from = 'auto', to = 'en' } = {}) {
   return { text: result.text, provider: result.provider, cached: false };
 }
 
-module.exports = { translate, TARGETS, SOURCES };
+async function translateMany(texts, opts = {}) {
+  const out = new Array(texts.length);
+  let idx = 0;
+  async function worker() {
+    while (idx < texts.length) {
+      const i = idx++;
+      try {
+        const r = await translate(texts[i], opts);
+        out[i] = r.text;
+      } catch (_) {
+        out[i] = texts[i];
+      }
+    }
+  }
+  const n = Math.min(4, texts.length);
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return out;
+}
+
+module.exports = { translate, translateMany, TARGETS, SOURCES };

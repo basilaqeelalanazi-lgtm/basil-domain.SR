@@ -1,7 +1,7 @@
 import { state, can } from './state.js';
 import { esc, icon, fmtBytes, fmtDateTime, fmtNum, fmtDayKey } from './utils.js';
 import { api, uploadAttachments, ApiError } from './api.js';
-import { translateText, translateDom, isEn } from './i18n.js';
+import { translateText, translateDom, L } from './i18n.js';
 
 /* ---------------- Toasts ---------------- */
 export function toast(message, type = 'info') {
@@ -132,15 +132,19 @@ export function contractStatusBadge(key) {
 
 export function expiryBadge(row) {
   const days = row.days_left;
-  const en = isEn();
-  if (row.status === 'archived') return `<span class="badge badge-slate">${en ? 'Archived' : 'مؤرشف'}</span>`;
-  if (row.status === 'draft') return `<span class="badge badge-slate">${en ? 'Draft' : 'مسودة'}</span>`;
-  if (days === null || days === undefined) return `<span class="badge badge-slate">${en ? 'No end date' : 'بدون تاريخ انتهاء'}</span>`;
-  if (days < 0) return `<span class="badge badge-rose">${en ? 'Expired ' + fmtNum(Math.abs(days)) + ' day(s) ago' : 'منتهي منذ ' + fmtNum(Math.abs(days)) + ' يوم'}</span>`;
-  if (days <= (state.meta.contractWarnDays || 30)) {
-    return `<span class="badge badge-amber">${days === 0 ? (en ? 'Expires today' : 'ينتهي اليوم') : (en ? 'Expires in ' + fmtNum(days) + ' day(s)' : 'ينتهي خلال ' + fmtNum(days) + ' يوم')}</span>`;
+  if (row.status === 'archived') return `<span class="badge badge-slate">${L('مؤرشف', 'Archived', 'آرکائیو شدہ')}</span>`;
+  if (row.status === 'draft') return `<span class="badge badge-slate">${L('مسودة', 'Draft', 'ڈرافٹ')}</span>`;
+  if (days === null || days === undefined) return `<span class="badge badge-slate">${L('بدون تاريخ انتهاء', 'No end date', 'اختتامی تاریخ نہیں')}</span>`;
+  if (days < 0) {
+    const n = fmtNum(Math.abs(days));
+    return `<span class="badge badge-rose">${L('منتهي منذ ' + n + ' يوم', 'Expired ' + n + ' day(s) ago', n + ' دن پہلے ختم ہوا')}</span>`;
   }
-  return `<span class="badge badge-emerald">${en ? fmtNum(days) + ' day(s) left' : 'متبقي ' + fmtNum(days) + ' يوم'}</span>`;
+  if (days <= (state.meta.contractWarnDays || 30)) {
+    const n = fmtNum(days);
+    return `<span class="badge badge-amber">${days === 0 ? L('ينتهي اليوم', 'Expires today', 'آج ختم ہو رہا ہے') : L('ينتهي خلال ' + n + ' يوم', 'Expires in ' + n + ' day(s)', n + ' دن میں ختم ہو گا')}</span>`;
+  }
+  const n = fmtNum(days);
+  return `<span class="badge badge-emerald">${L('متبقي ' + n + ' يوم', n + ' day(s) left', n + ' دن باقی')}</span>`;
 }
 
 /* ---------------- Empty / skeleton ---------------- */
@@ -383,15 +387,15 @@ export function attachmentsSection(container, opts) {
 
   container.innerHTML = `
     <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
-      <div class="fs-12 text-muted">${fmtNum(items.length)} ${isEn() ? 'attachment(s)' : 'ملف مرفق'}</div>
+      <div class="fs-12 text-muted">${fmtNum(items.length)} ${L('ملف مرفق', 'attachment(s)', 'اٹیچمنٹ')}</div>
       ${canUpload ? `<div class="flex-center" style="gap:6px">
-        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${isEn() ? 'Take photo' : 'التقاط صورة'}</button>
-        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${isEn() ? 'Upload files' : 'رفع ملفات'}</button>
+        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${L('التقاط صورة', 'Take photo', 'تصویر لیں')}</button>
+        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${L('رفع ملفات', 'Upload files', 'فائلیں اپ لوڈ کریں')}</button>
       </div>` : ''}
     </div>
     ${canUpload ? `<div class="dropzone" data-drop>${icon('paperclip')}
-        <div style="font-weight:600;font-size:12.5px">${isEn() ? 'Drag files here or click to choose' : 'اسحب الملفات هنا أو اضغط للاختيار'}</div>
-        <div class="fs-11">${isEn() ? 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.' : 'صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.'}</div>
+        <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں')}</div>
+        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔')}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
     ${attachmentList(items, entityType)}
@@ -428,7 +432,8 @@ export function attachmentsSection(container, opts) {
       statusEl.textContent = translateText('جارٍ ضغط الصور…');
       files = await Promise.all(files.map((f) => compressImage(f)));
     }
-    statusEl.textContent = isEn() ? `Uploading ${files.length} file(s)…` : `جارٍ رفع ${files.length} ملف…`;
+    const n = files.length;
+    statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`);
     try {
       const res = await uploadAttachments(entityType, entityId, files);
       toast(res.message || 'تم رفع الملفات.', 'success');

@@ -1,4 +1,4 @@
-import { translateText, isEn } from './i18n.js';
+import { translateText, L } from './i18n.js';
 
 export class ApiError extends Error {
   constructor(message, status, code, data) {
@@ -42,7 +42,11 @@ async function request(path, { method = 'GET', body } = {}) {
     throw new ApiError(translateText(data?.error?.message || 'انتهت الجلسة. يرجى تسجيل الدخول.'), 401, 'unauthorized');
   }
   if (!res.ok) {
-    const fallback = isEn() ? `The operation could not be completed (${res.status}).` : `تعذر إتمام العملية (${res.status}).`;
+    const fallback = L(
+      `تعذر إتمام العملية (${res.status}).`,
+      `The operation could not be completed (${res.status}).`,
+      `کارروائی مکمل نہیں ہو سکی (${res.status})۔`
+    );
     throw new ApiError(translateText(data?.error?.message || fallback), res.status, data?.error?.code || 'error', data);
   }
   return data;

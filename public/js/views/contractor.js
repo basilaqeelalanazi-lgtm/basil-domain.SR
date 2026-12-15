@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isEn } from '../i18n.js';
+import { dataText } from '../i18n.js';
 import { state, siteShort, visitSitesShort, metaLabel } from '../state.js';
 import { esc, icon, fmtNum, fmtDayKey, fmtDateTime, fmtMoney, fmtTime, todayKey, initials } from '../utils.js';
 import {
@@ -134,8 +134,8 @@ export async function render(el, ctx) {
       <thead><tr><th>رقم الأمر</th><th>القسم</th><th>الوصف</th><th>الموقع</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead>
       <tbody>${data.workOrders.map((w) => `<tr class="clickable" data-order="${w.id}">
         <td class="mono cell-main">#${esc(w.wo_number)}</td>
-        <td>${esc((isEn() && w.department_en) || w.department || '—')}</td>
-        <td><div class="cell-desc">${esc((isEn() && w.description_en) || w.description || '')}</div></td>
+        <td>${esc((dataText(w.department, w.department_en) || '—'))}</td>
+        <td><div class="cell-desc">${esc(dataText(w.description, w.description_en))}</div></td>
         <td class="cell-nowrap">${esc(siteShort(w.site_id))}</td>
         <td>${statusBadge(w.status)}</td>
         <td class="cell-nowrap">${esc(fmtDayKey(new Date(w.created_at + 3 * 3600e3).toISOString().slice(0, 10)))}</td>

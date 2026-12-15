@@ -1,3 +1,4 @@
+import { DEPT_UR, DICT_UR } from './i18n-ur.js';
 // Arabic → English UI dictionary. Keys are exact rendered Arabic strings
 // (whitespace-normalized). Values are professional administrative English.
 // User-entered content is never translated: it will not match any key.
@@ -784,29 +785,36 @@ const DEPT_EN = {
   'غازات طبية': 'Medical Gases', 'فني سلامه': 'Safety Technician', 'عزل مائي': 'Waterproofing',
 };
 
-function deptList(s) {
+function deptListFor(s, lang = 'en') {
+  const map = lang === 'ur' ? DEPT_UR : DEPT_EN;
   const segs = String(s).split(',').map((x) => x.trim()).filter(Boolean);
   if (!segs.length) return null;
   const out = [];
   for (const seg of segs) {
     const m = /^(.+?)\s-\s(.+)$/.exec(seg);
     if (m) {
-      const latin = /^[A-Za-z0-9 &()/.'-]+$/.test(m[1].trim()) ? m[1].trim() : null;
-      out.push(latin || m[2].trim());
+      const first = m[1].trim();
+      const latin = /^[A-Za-z0-9 &()/.'-]+$/.test(first);
+      if (lang === 'ur') out.push((!latin && map[first]) || m[2].trim());
+      else out.push(latin ? first : m[2].trim());
       continue;
     }
-    const known = DEPT_EN[seg];
+    const known = map[seg];
     if (!known) return null;
     out.push(known);
   }
   return out.join(', ');
 }
 
-function composeParts(s, sep) {
+function deptList(s) { return deptListFor(s, 'en'); }
+
+function composeParts(s, sep, lang = 'en') {
   if (!s.includes(sep)) return null;
+  const dict = lang === 'ur' ? DICT_UR : DICT;
+  const depts = lang === 'ur' ? DEPT_UR : DEPT_EN;
   let hit = false;
   const out = s.split(sep).map((p) => {
-    const k = DICT[p.trim()];
+    const k = dict[p.trim()] || (lang === 'ur' ? DICT[p.trim()] : null) || depts[p.trim()];
     if (k) { hit = true; return k; }
     return p;
   });
@@ -814,89 +822,115 @@ function composeParts(s, sep) {
 }
 
 // "Site · Arabic - English department" cells.
-function siteDept(s) {
+function siteDeptFor(s, lang) {
   const m = /^(.+?) · (.+)$/.exec(s);
   if (!m) return null;
-  const site = DICT[m[1].trim()] || null;
-  const dept = deptList(m[2]);
+  const dict = lang === 'ur' ? DICT_UR : DICT;
+  const site = dict[m[1].trim()] || null;
+  const dept = deptListFor(m[2], lang);
   if (!site || !dept) return null;
   return `${site} · ${dept}`;
 }
 
-function deliveredDetailRaw(s) {
+const TAILS = {
+  en: { delivered: 'Work order delivered', closed: 'Closed via status change', to: 'Delivered to', dept: 'Department' },
+  ur: { delivered: 'ورک آرڈر حوالے کیا گیا', closed: 'حیثیت تبدیل کر کے بند کیا گیا', to: 'حوالے کیا گیا', dept: 'شعبہ' },
+};
+
+function deliveredDetailRawFor(s, lang) {
   const m = /^(.+) — سُلِّم إلى: (.+) — (تسليم أمر العمل|تم الإغلاق عبر تغيير حالة أمر العمل)$/.exec(s);
   if (!m) return null;
-  const dept = deptList(m[1]) || m[1];
-  const tail = m[3] === 'تسليم أمر العمل' ? 'Work order delivered' : 'Closed via status change';
-  return `${dept} — Delivered to: ${m[2]} — ${tail}`;
+  const t = TAILS[lang] || TAILS.en;
+  const dept = deptListFor(m[1], lang) || m[1];
+  const tail = m[3] === 'تسليم أمر العمل' ? t.delivered : t.closed;
+  return `${dept} — ${t.to}: ${m[2]} — ${tail}`;
 }
 
-function deliveredDetail(s) {
+function deliveredDetailFor(s, lang) {
   const m = /^القسم: (.+) — سُلِّم إلى: (.+) — (تم الإغلاق عبر تغيير حالة أمر العمل|تسليم أمر العمل)$/.exec(s);
   if (!m) return null;
-  const dept = deptList(m[1]) || m[1];
-  const tail = m[3] === 'تسليم أمر العمل' ? 'Work order delivered' : 'Closed via status change';
-  return `Department: ${dept} — Delivered to: ${m[2]} — ${tail}`;
+  const t = TAILS[lang] || TAILS.en;
+  const dept = deptListFor(m[1], lang) || m[1];
+  const tail = m[3] === 'تسليم أمر العمل' ? t.delivered : t.closed;
+  return `${t.dept}: ${dept} — ${t.to}: ${m[2]} — ${tail}`;
+}
+
+function dictNum(s, lang) {
+  const m = /^(.+): ([\d,]+)$/.exec(s);
+  const d = (lang === 'ur' ? (DICT_UR[m[1]] || DICT[m[1]]) : DICT[m[1]]);
+  return d ? `${d}: ${m[2]}` : null;
+}
+
+function dictColon(s, lang) {
+  const m = /^(.+):$/.exec(s);
+  const d = (lang === 'ur' ? (DICT_UR[m[1]] || DICT[m[1]]) : DICT[m[1]]);
+  return d ? `${d}:` : null;
 }
 
 // Dynamic strings: numbers/names embedded in rendered text.
 export const PATTERNS = [
-  { re: /^مرحباً (.+)\.$/, en: 'Welcome, $1.' },
-  { re: /^جارٍ رفع (\S+) ملف…$/, en: 'Uploading $1 file(s)…' },
-  { re: /^جارٍ رفع (\S+) ملفات…$/, en: 'Uploading $1 files…' },
-  { re: /^سيتم حذف الملف «(.+)» نهائياً\. هل تريد المتابعة؟$/, en: 'The file “$1” will be permanently deleted. Continue?' },
-  { re: /^تعذر إتمام العملية \((\d+)\)\.$/, en: 'The operation could not be completed ($1).' },
-  { re: /^قبل (.+) دقيقة$/, en: '$1 minutes ago' },
-  { re: /^قبل (.+) ساعة$/, en: '$1 hours ago' },
-  { re: /^قبل (.+) يوم$/, en: '$1 days ago' },
-  { re: /^قبل (.+) شهر$/, en: '$1 months ago' },
-  { re: /^كل (\S+) أشهر$/, en: 'Every $1 months' },
-  { re: /^([\d,]+) من ([\d,]+)$/, en: '$1 of $2' },
-  { re: /^عقد (#?[A-Za-z0-9][A-Za-z0-9/_.-]*)$/, en: 'Contract $1' },
-  { re: /^العقد #(.+)$/, en: 'Contract #$1' },
-  { re: /^الموقع: (.+)$/, en: 'Site: $1' },
-  { re: /^القسم: (.+)$/, en: 'Department: $1' },
-  { re: /^المقاول: (.+)$/, en: 'Contractor: $1' },
-  { re: /^من: (.+)$/, en: 'From: $1' },
-  { re: /^إلى: (.+)$/, en: 'To: $1' },
-  { re: /^عرض (\S+) من (\S+)$/, en: 'Showing $1 of $2' },
-  { re: /^أهلاً، (.+)$/, en: 'Hello, $1' },
-  { re: /^أُضيف (.+)$/, en: 'Added $1' },
-  { re: /^آخر زيارة: (.+)$/, en: 'Last visit: $1' },
-  { re: /^حتى (.+)$/, en: 'Until $1' },
-  { re: /^الحالة الحالية: (.+)$/, en: 'Current status: $1' },
-  { re: /^الحالة الجديدة: (.+)$/, en: 'New status: $1' },
-  { re: /^تحديث بيانات الأمر رقم (.+)$/, en: 'Update work order $1' },
-  { re: /^سيتم حذف الأمر رقم (.+) وجميع سجله ومرفقاته نهائياً\. لا يمكن التراجع\.$/, en: 'Work order $1, its history and attachments will be permanently deleted. This cannot be undone.' },
-  { re: /^تم التوليد: (.+) · التاريخ: (.+)$/, en: 'Generated: $1 · Date: $2' },
-  { re: /^(\S+) متأخر$/, en: '$1 overdue' },
-  { re: /^(\S+) سجل$/, en: '$1 record(s)' },
-  { re: /^(\S+) ملف مرفق$/, en: '$1 attachment(s)' },
-  { re: /^(\S+) يوم$/, en: '$1 day(s)' },
-  { re: /^مقاول #(.+)$/, en: 'Contractor #$1' },
-  { re: /^حذف (\S+) سجل$/, en: 'Deleted $1 record(s)' },
-  { re: /^سجل #(.+)$/, en: 'Record #$1' },
-  { re: /^(.+) \(إعادة تعيين كلمة المرور\)$/, en: '$1 (password reset)' },
-  { re: /^تمت الموافقة على حذف أمر بناءً على طلب من (.+)$/, en: 'Deletion approved at the request of $1' },
-  { re: /^استحقاق: (.+)$/, en: 'Due: $1' },
-  { re: /^المستخدم: (.+)$/, en: 'User: $1' },
-  { re: /^النوع: (.+)$/, en: 'Type: $1' },
-  { re: /^من (\d{4}-\d{2}-\d{2})$/, en: 'From $1' },
-  { re: /^إلى (\d{4}-\d{2}-\d{2})$/, en: 'To $1' },
-  { re: /^بحث: (.+)$/, en: 'Search: $1' },
-  { re: /^سيتم حذف (\S+) سجل نهائياً من سجل النشاط\. هل تريد المتابعة؟$/, en: '$1 record(s) will be permanently deleted from the activity log. Continue?' },
-  { re: /^سيتم حذف العقد «(.+)» وكل مستنداته نهائياً\. لا يمكن حذف عقد مرتبط بأوامر عمل\.$/, en: 'Contract “$1” and all its documents will be permanently deleted. A contract linked to work orders cannot be deleted.' },
-  { re: /^سيتم حذف العقد «(.+)» ومرفقاته نهائياً\. لا يمكن حذف عقد مرتبط بأوامر عمل — يمكنك أرشفته بدلاً من ذلك\.$/, en: 'Contract “$1” and its attachments will be permanently deleted. A contract linked to work orders cannot be deleted — you can archive it instead.' },
-  { re: /^سيتم حذف ملف «(.+)» نهائياً\. لا يمكن الحذف إذا كان مرتبطاً بعقود أو زيارات أو أوامر عمل — يمكنك أرشفته بدلاً من ذلك\.$/, en: 'The file “$1” will be permanently deleted. It cannot be deleted if linked to contracts, visits or work orders — you can archive it instead.' },
-  { re: /^سيتم إدخال بيانات «(.+)» في قاعدة البيانات\. المكرر سيُتجاوز تلقائياً\. هل تريد المتابعة؟$/, en: 'Data for “$1” will be imported. Duplicate records are skipped automatically. Continue?' },
-  { re: /^سيتم حذف جدول «(.+)» نهائياً\.$/, en: 'The schedule for “$1” will be permanently deleted.' },
-  { re: /^سيتم تعطيل حساب «(.+)» وإنهاء جلساته الحالية\.$/, en: 'The account “$1” will be deactivated and its active sessions ended.' },
-  { test: (s) => s.startsWith('القسم: ') && s.includes(' — سُلِّم إلى: '), en: deliveredDetail },
-  { test: (s) => s.includes(' — سُلِّم إلى: ') && / — (تسليم أمر العمل|تم الإغلاق عبر تغيير حالة أمر العمل)$/.test(s), en: deliveredDetailRaw },
-  { test: (s) => /^(.+): [\d,]+$/.test(s) && !!DICT[/^(.+): [\d,]+$/.exec(s)[1]], en: (s) => { const m = /^(.+): ([\d,]+)$/.exec(s); return `${DICT[m[1]]}: ${m[2]}`; } },
-  { test: (s) => /^(.+):$/.test(s) && !!DICT[/^(.+):$/.exec(s)[1]], en: (s) => `${DICT[/^(.+):$/.exec(s)[1]]}:` },
-  { re: /^(.+) · أمر #(.+)$/, en: '$1 · Order #$2' },
-  { test: (s) => s.includes(' · ') && s.includes(' - '), en: siteDept },
-  { test: (s) => s.includes(' · '), en: (s) => composeParts(s, ' · ') },
-  { test: (s) => deptList(s) !== null, en: deptList },
+  { re: /^مرحباً (.+)\.$/, en: 'Welcome, $1.', ur: 'خوش آمدید، $1۔' },
+  { re: /^جارٍ رفع (\S+) ملف…$/, en: 'Uploading $1 file(s)…', ur: '$1 فائل اپ لوڈ ہو رہی ہے…' },
+  { re: /^جارٍ رفع (\S+) ملفات…$/, en: 'Uploading $1 files…', ur: '$1 فائلیں اپ لوڈ ہو رہی ہیں…' },
+  { re: /^سيتم حذف الملف «(.+)» نهائياً\. هل تريد المتابعة؟$/, en: 'The file “$1” will be permanently deleted. Continue?', ur: 'فائل «$1» مستقل طور پر حذف ہو جائے گی۔ کیا آپ جاری رکھنا چاہتے ہیں؟' },
+  { re: /^تعذر إتمام العملية \((\d+)\)\.$/, en: 'The operation could not be completed ($1).', ur: 'کارروائی مکمل نہیں ہو سکی ($1)۔' },
+  { re: /^قبل (.+) دقيقة$/, en: '$1 minutes ago', ur: '$1 منٹ پہلے' },
+  { re: /^قبل (.+) ساعة$/, en: '$1 hours ago', ur: '$1 گھنٹے پہلے' },
+  { re: /^قبل (.+) يوم$/, en: '$1 days ago', ur: '$1 دن پہلے' },
+  { re: /^قبل (.+) شهر$/, en: '$1 months ago', ur: '$1 ماہ پہلے' },
+  { re: /^كل (\S+) أشهر$/, en: 'Every $1 months', ur: 'ہر $1 ماہ' },
+  { re: /^([\d,]+) من ([\d,]+)$/, en: '$1 of $2', ur: '$1 از $2' },
+  { re: /^عقد (#?[A-Za-z0-9][A-Za-z0-9/_.-]*)$/, en: 'Contract $1', ur: 'معاہدہ $1' },
+  { re: /^العقد #(.+)$/, en: 'Contract #$1', ur: 'معاہدہ #$1' },
+  { re: /^الموقع: (.+)$/, en: 'Site: $1', ur: 'سائٹ: $1' },
+  { test: (s) => s.startsWith('القسم: ') && s.includes(' — سُلِّم إلى: '), en: (s) => deliveredDetailFor(s, 'en'), ur: (s) => deliveredDetailFor(s, 'ur') },
+  { test: (s) => s.includes(' — سُلِّم إلى: ') && / — (تسليم أمر العمل|تم الإغلاق عبر تغيير حالة أمر العمل)$/.test(s), en: (s) => deliveredDetailRawFor(s, 'en'), ur: (s) => deliveredDetailRawFor(s, 'ur') },
+  // Audit details like "WO-12 — سباك": translate the department part only.
+  {
+    test: (s) => s.includes(' — ') && deptListFor(s.slice(s.lastIndexOf(' — ') + 3), 'en') !== null,
+    en: (s) => { const i = s.lastIndexOf(' — '); return `${s.slice(0, i)} — ${deptListFor(s.slice(i + 3), 'en')}`; },
+    ur: (s) => { const i = s.lastIndexOf(' — '); return `${s.slice(0, i)} — ${deptListFor(s.slice(i + 3), 'ur')}`; },
+  },
+  { test: (s) => s.startsWith('القسم: '), en: (s) => { const v = s.slice(7); return `Department: ${deptListFor(v, 'en') || v}`; }, ur: (s) => { const v = s.slice(7); return `شعبہ: ${deptListFor(v, 'ur') || v}`; } },
+  { re: /^المقاول: (.+)$/, en: 'Contractor: $1', ur: 'کنٹریکٹر: $1' },
+  { re: /^من: (.+)$/, en: 'From: $1', ur: 'از: $1' },
+  { re: /^إلى: (.+)$/, en: 'To: $1', ur: 'تا: $1' },
+  { re: /^عرض (\S+) من (\S+)$/, en: 'Showing $1 of $2', ur: '$2 میں سے $1 دکھائے جا رہے ہیں' },
+  { re: /^أهلاً، (.+)$/, en: 'Hello, $1', ur: 'سلام، $1' },
+  { re: /^أُضيف (.+)$/, en: 'Added $1', ur: '$1 شامل کیا گیا' },
+  { re: /^آخر زيارة: (.+)$/, en: 'Last visit: $1', ur: 'آخری وزٹ: $1' },
+  { re: /^حتى (.+)$/, en: 'Until $1', ur: '$1 تک' },
+  { re: /^الحالة الحالية: (.+)$/, en: 'Current status: $1', ur: 'موجودہ حیثیت: $1' },
+  { re: /^الحالة الجديدة: (.+)$/, en: 'New status: $1', ur: 'نئی حیثیت: $1' },
+  { re: /^تحديث بيانات الأمر رقم (.+)$/, en: 'Update work order $1', ur: 'ورک آرڈر $1 کی تفصیلات اپ ڈیٹ کریں' },
+  { re: /^سيتم حذف الأمر رقم (.+) وجميع سجله ومرفقاته نهائياً\. لا يمكن التراجع\.$/, en: 'Work order $1, its history and attachments will be permanently deleted. This cannot be undone.', ur: 'ورک آرڈر $1، اس کا تمام ریکارڈ اور اٹیچمنٹس مستقل طور پر حذف ہو جائیں گے۔ واپسی ممکن نہیں۔' },
+  { re: /^تم التوليد: (.+) · التاريخ: (.+)$/, en: 'Generated: $1 · Date: $2', ur: 'تخلیق: $1 · تاریخ: $2' },
+  { re: /^(\S+) متأخر$/, en: '$1 overdue', ur: '$1 متاخر' },
+  { re: /^(\S+) سجل$/, en: '$1 record(s)', ur: '$1 ریکارڈ' },
+  { re: /^(\S+) ملف مرفق$/, en: '$1 attachment(s)', ur: '$1 اٹیچمنٹ' },
+  { re: /^(\S+) يوم$/, en: '$1 day(s)', ur: '$1 دن' },
+  { re: /^مقاول #(.+)$/, en: 'Contractor #$1', ur: 'کنٹریکٹر #$1' },
+  { re: /^حذف (\S+) سجل$/, en: 'Deleted $1 record(s)', ur: '$1 ریکارڈ حذف کیا گیا' },
+  { re: /^سجل #(.+)$/, en: 'Record #$1', ur: 'ریکارڈ #$1' },
+  { re: /^(.+) \(إعادة تعيين كلمة المرور\)$/, en: '$1 (password reset)', ur: '$1 (پاس ورڈ ری سیٹ)' },
+  { re: /^تمت الموافقة على حذف أمر بناءً على طلب من (.+)$/, en: 'Deletion approved at the request of $1', ur: '$1 کی درخواست پر حذف کی منظوری دی گئی' },
+  { re: /^استحقاق: (.+)$/, en: 'Due: $1', ur: 'مقررہ: $1' },
+  { re: /^المستخدم: (.+)$/, en: 'User: $1', ur: 'صارف: $1' },
+  { re: /^النوع: (.+)$/, en: 'Type: $1', ur: 'قسم: $1' },
+  { re: /^من (\d{4}-\d{2}-\d{2})$/, en: 'From $1', ur: 'از $1' },
+  { re: /^إلى (\d{4}-\d{2}-\d{2})$/, en: 'To $1', ur: 'تا $1' },
+  { re: /^بحث: (.+)$/, en: 'Search: $1', ur: 'تلاش: $1' },
+  { re: /^سيتم حذف (\S+) سجل نهائياً من سجل النشاط\. هل تريد المتابعة؟$/, en: '$1 record(s) will be permanently deleted from the activity log. Continue?', ur: '$1 ریکارڈ سرگرمی لاگ سے مستقل طور پر حذف ہو جائے گا۔ کیا آپ جاری رکھنا چاہتے ہیں؟' },
+  { re: /^سيتم حذف العقد «(.+)» وكل مستنداته نهائياً\. لا يمكن حذف عقد مرتبط بأوامر عمل\.$/, en: 'Contract “$1” and all its documents will be permanently deleted. A contract linked to work orders cannot be deleted.', ur: 'معاہدہ «$1» اور اس کی تمام دستاویزات مستقل طور پر حذف ہو جائیں گی۔ ورک آرڈرز سے منسلک معاہدہ حذف نہیں کیا جا سکتا۔' },
+  { re: /^سيتم حذف العقد «(.+)» ومرفقاته نهائياً\. لا يمكن حذف عقد مرتبط بأوامر عمل — يمكنك أرشفته بدلاً من ذلك\.$/, en: 'Contract “$1” and its attachments will be permanently deleted. A contract linked to work orders cannot be deleted — you can archive it instead.', ur: 'معاہدہ «$1» اور اس کے اٹیچمنٹس مستقل طور پر حذف ہو جائیں گے۔ ورک آرڈرز سے منسلک معاہدہ حذف نہیں کیا جا سکتا — اس کے بجائے آپ اسے آرکائیو کر سکتے ہیں۔' },
+  { re: /^سيتم حذف ملف «(.+)» نهائياً\. لا يمكن الحذف إذا كان مرتبطاً بعقود أو زيارات أو أوامر عمل — يمكنك أرشفته بدلاً من ذلك\.$/, en: 'The file “$1” will be permanently deleted. It cannot be deleted if linked to contracts, visits or work orders — you can archive it instead.', ur: 'فائل «$1» مستقل طور پر حذف ہو جائے گی۔ اگر یہ معاہدوں، وزٹس یا ورک آرڈرز سے منسلک ہو تو حذف نہیں کی جا سکتی — اس کے بجائے آپ اسے آرکائیو کر سکتے ہیں۔' },
+  { re: /^سيتم إدخال بيانات «(.+)» في قاعدة البيانات\. المكرر سيُتجاوز تلقائياً\. هل تريد المتابعة؟$/, en: 'Data for “$1” will be imported. Duplicate records are skipped automatically. Continue?', ur: '«$1» کا ڈیٹا ڈیٹا بیس میں درج کیا جائے گا۔ مکرر ریکارڈز خودکار طور پر نظر انداز ہوں گے۔ کیا آپ جاری رکھنا چاہتے ہیں؟' },
+  { re: /^سيتم حذف جدول «(.+)» نهائياً\.$/, en: 'The schedule for “$1” will be permanently deleted.', ur: '«$1» کا شیڈول مستقل طور پر حذف ہو جائے گا۔' },
+  { re: /^سيتم تعطيل حساب «(.+)» وإنهاء جلساته الحالية\.$/, en: 'The account “$1” will be deactivated and its active sessions ended.', ur: 'اکاؤنٹ «$1» غیر فعال کر دیا جائے گا اور اس کے موجودہ سیشن ختم ہو جائیں گے۔' },
+  { test: (s) => /^(.+): [\d,]+$/.test(s) && !!DICT[/^(.+): [\d,]+$/.exec(s)[1]], en: (s) => dictNum(s, 'en'), ur: (s) => dictNum(s, 'ur') },
+  { test: (s) => /^(.+):$/.test(s) && !!DICT[/^(.+):$/.exec(s)[1]], en: (s) => dictColon(s, 'en'), ur: (s) => dictColon(s, 'ur') },
+  { re: /^(.+) · أمر #(.+)$/, en: '$1 · Order #$2', ur: '$1 · آرڈر #$2' },
+  { test: (s) => s.includes(' · ') && s.includes(' - '), en: (s) => siteDeptFor(s, 'en'), ur: (s) => siteDeptFor(s, 'ur') },
+  { test: (s) => s.includes(' · '), en: (s) => composeParts(s, ' · ', 'en'), ur: (s) => composeParts(s, ' · ', 'ur') },
+  { test: (s) => deptList(s) !== null, en: deptList, ur: (s) => deptListFor(s, 'ur') },
 ];

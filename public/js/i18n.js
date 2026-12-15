@@ -1,83 +1,281 @@
 import { DICT, PATTERNS } from './i18n-dict.js';
+import { DICT_UR } from './i18n-ur.js';
+import { SERVER_EN, SERVER_UR } from './i18n-server.js';
 
 const LANG_KEY = 'sraco-lang';
+export const LANGS = ['ar', 'en', 'ur'];
 const AR_RE = /[\u0600-\u06FF]/;
+// Arabic-only letters (Urdu uses ک ی ہ ے etc. instead) — used to spot untranslated Arabic inside Urdu output
+const AR_ONLY_RE = /[\u0629\u0643\u0647\u0649\u064A]/;
+// Urdu-specific letters — text containing them is already Urdu and must not be re-translated
+const URD_RE = /[\u0679\u067E\u0686\u0688\u0691\u0698\u06AF\u06A9\u06BA\u06BE\u06C1\u06CC\u06D2\u06D3]/;
+const LATIN_RE = /[A-Za-z]/;
 const SKIP = 'script,style,textarea,code,pre,kbd,[data-no-translate]';
 const ATTRS = ['placeholder', 'title', 'aria-label'];
+const EN_ALL = { ...SERVER_EN, ...DICT };
+const UR_ALL = { ...SERVER_UR, ...DICT_UR };
+const DICTS = { en: EN_ALL, ur: UR_ALL };
 
 export function getLang() {
-  return document.documentElement.lang === 'en' ? 'en' : 'ar';
+  const l = document.documentElement.lang;
+  return l === 'en' ? 'en' : l === 'ur' ? 'ur' : 'ar';
 }
 
 export function isEn() {
   return getLang() === 'en';
 }
 
+export function isUr() {
+  return getLang() === 'ur';
+}
+
 export function setLang(lang) {
-  try { localStorage.setItem(LANG_KEY, lang === 'en' ? 'en' : 'ar'); } catch (_) { /* ignore */ }
+  const next = LANGS.includes(lang) ? lang : 'ar';
+  try { localStorage.setItem(LANG_KEY, next); } catch (_) { /* ignore */ }
   location.reload();
+}
+
+export function L(ar, en, ur) {
+  const l = getLang();
+  return l === 'en' ? en : l === 'ur' ? ur : ar;
+}
+
+export function dataText(ar, en) {
+  return getLang() === 'en' ? (en || ar || '') : (ar || '');
 }
 
 function norm(s) {
   return String(s).replace(/\s+/g, ' ').trim();
 }
 
-export function translateText(text) {
-  if (!isEn() || !text || !AR_RE.test(text)) return text;
+function applyPatterns(core, lang) {
+  for (const p of PATTERNS) {
+    const tr = p[lang];
+    if (!tr) continue;
+    if (typeof tr === 'function') {
+      if (p.test && p.test(core)) { const v = tr(core); if (v) return v; }
+    } else if (p.re.test(core)) {
+      return core.replace(p.re, tr);
+    }
+  }
+  return null;
+}
+
+export function translateTo(text, lang) {
+  if (lang === 'ar' || !text || !AR_RE.test(text)) return text;
   const lead = /^\s*/.exec(text)[0];
   const trail = /\s*$/.exec(text)[0];
   const core = norm(text);
-  let out = DICT[core];
-  if (!out) out = applyPatterns(core);
+  if (!core) return text;
+  let out = (DICTS[lang] && DICTS[lang][core]) || (lang === 'ur' ? EN_ALL[core] : null);
+  if (!out) out = applyPatterns(core, lang);
+  if (!out && lang === 'ur') out = applyPatterns(core, 'en');
   if (!out) return text;
   return lead + out + trail;
+}
+
+export function translateText(text) {
+  return translateTo(text, getLang());
 }
 
 export function t(text) {
   return translateText(text);
 }
 
-function applyPatterns(core) {
-  for (const p of PATTERNS) {
-    if (p.test) {
-      if (p.test(core)) { const v = p.en(core); if (v) return v; }
-    } else if (p.re.test(core)) {
-      return core.replace(p.re, p.en);
-    }
-  }
-  return null;
+/* ---------------- Automatic fallback translation (any text, any language) ---------------- */
+
+const AUTO_KEY = 'sraco-auto-tr';
+let autoCache = null;
+let saveTimer = null;
+
+function autoMap() {
+  if (autoCache) return autoCache;
+  try { autoCache = JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') || {}; } catch (_) { autoCache = {}; }
+  return autoCache;
 }
 
-function translateAttrValue(v) {
+function autoKey(lang, core) {
+  return `${lang}|${core}`;
+}
+
+function persistAuto() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      const map = autoMap();
+      const keys = Object.keys(map);
+      if (keys.length > 4000) for (const k of keys.slice(0, keys.length - 4000)) delete map[k];
+      localStorage.setItem(AUTO_KEY, JSON.stringify(map));
+    } catch (_) { /* ignore */ }
+  }, 600);
+}
+
+function autoEligible(raw, lang) {
+  if (lang === 'ar' || !AR_RE.test(raw)) {
+    if (AR_RE.test(raw) || !LATIN_RE.test(raw)) return false;
+    const trimmed = raw.trim();
+    return trimmed.split(/\s+/).filter(Boolean).length >= 3 || trimmed.length >= 20;
+  }
+  return true;
+}
+
+const autoPending = new Map();
+let autoTimer = null;
+let autoInflight = false;
+
+function queueAuto(node, lang, core, lead, trail) {
+  const key = autoKey(lang, core);
+  let entry = autoPending.get(key);
+  if (!entry) { entry = { lang, core, items: [] }; autoPending.set(key, entry); }
+  if (!entry.items.some((it) => it.node === node)) entry.items.push({ node, lead, trail });
+  if (!autoTimer) autoTimer = setTimeout(flushAuto, 80);
+}
+
+function applyAuto(it, core, translated) {
+  const node = it.node;
+  if (!node.isConnected) return;
+  if (norm(node.nodeValue) !== core) return;
+  node.nodeValue = it.lead + translated + it.trail;
+}
+
+function flushAuto() {
+  autoTimer = null;
+  if (autoInflight || !autoPending.size) return;
+  const batch = Array.from(autoPending.values()).slice(0, 40);
+  for (const e of batch) autoPending.delete(autoKey(e.lang, e.core));
+
+  const groups = new Map();
+  for (const e of batch) {
+    if (!groups.has(e.lang)) groups.set(e.lang, []);
+    groups.get(e.lang).push(e);
+  }
+
+  autoInflight = true;
+  const tasks = [];
+  for (const [lang, entries] of groups) {
+    const texts = entries.map((e) => e.core);
+    tasks.push(
+      fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ texts, to: lang }),
+      })
+        .then((res) => {
+          if (!res.ok) return { error: res.status };
+          return res.json();
+        })
+        .then((data) => {
+          const map = autoMap();
+          const list = Array.isArray(data?.translations) ? data.translations : null;
+          if (!list) {
+            // 401/403 (e.g. expired session or unauthenticated login screen): don't cache a failure, retry once signed in
+            return;
+          }
+          entries.forEach((e, i) => {
+            const tr = typeof list[i] === 'string' ? list[i].trim() : '';
+            if (tr && tr !== e.core) {
+              map[autoKey(lang, e.core)] = tr;
+              for (const it of e.items) applyAuto(it, e.core, tr);
+            } else {
+              map[autoKey(lang, e.core)] = '';
+            }
+          });
+          persistAuto();
+        })
+        .catch(() => { /* network error: will retry when node re-rendered */ })
+    );
+  }
+  Promise.allSettled(tasks).then(() => {
+    autoInflight = false;
+    if (autoPending.size && !autoTimer) autoTimer = setTimeout(flushAuto, 60);
+  });
+}
+
+/* ---------------- DOM walking ---------------- */
+
+function translateAttrValue(v, lang) {
+  if (lang === 'ar') return v;
   const core = norm(v);
-  const out = DICT[core] || applyPatterns(core);
+  const out = (DICTS[lang] && DICTS[lang][core]) || (lang === 'ur' ? EN_ALL[core] : null) || applyPatterns(core, lang) || (lang === 'ur' ? applyPatterns(core, 'en') : null);
   return out || v;
 }
 
-function translateElementAttrs(el) {
+function translateElementAttrs(el, lang) {
+  if (lang === 'ar') return;
   for (const attr of ATTRS) {
     const v = el.getAttribute(attr);
     if (!v || !AR_RE.test(v)) continue;
-    const en = translateAttrValue(v);
-    if (en !== v) el.setAttribute(attr, en);
+    const out = translateAttrValue(v, lang);
+    if (out !== v) el.setAttribute(attr, out);
   }
 }
 
-function translateTree(root) {
-  if (!isEn() || !root) return;
-  if (root.nodeType === Node.TEXT_NODE) {
-    const p = root.parentElement;
-    if (!p || p.closest(SKIP)) return;
-    const en = translateText(root.nodeValue);
-    if (en !== root.nodeValue) root.nodeValue = en;
+function processTextNode(node, lang) {
+  if (!node || !node.isConnected) return;
+  const p = node.parentElement;
+  if (!p || p.closest(SKIP)) return;
+  const raw = node.nodeValue;
+  if (!raw || !autoEligible(raw, lang)) return;
+  if (lang === 'ur' && URD_RE.test(raw)) return;
+  const lead = /^\s*/.exec(raw)[0];
+  const trail = /\s*$/.exec(raw)[0];
+  const core = norm(raw);
+  if (!core) return;
+
+  if (lang !== 'ar') {
+    const out = translateTo(raw, lang);
+    if (out !== raw) {
+      node.nodeValue = out;
+      if (lang === 'ur' ? !AR_ONLY_RE.test(out) : !AR_RE.test(out)) return;
+      // residual Arabic left in a translated string (e.g., a person's name) — hand it to auto translation
+      const olead = /^\s*/.exec(out)[0];
+      const otrail = /\s*$/.exec(out)[0];
+      const ocore = norm(out);
+      if (!ocore) return;
+      const okey = autoKey(lang, ocore);
+      const omap = autoMap();
+      if (okey in omap) {
+        if (omap[okey]) node.nodeValue = olead + omap[okey] + otrail;
+      } else {
+        queueAuto(node, lang, ocore, olead, otrail);
+      }
+      return;
+    }
+  }
+
+  const key = autoKey(lang, core);
+  const map = autoMap();
+  if (key in map) {
+    const hit = map[key];
+    if (hit) node.nodeValue = lead + hit + trail;
     return;
   }
+  queueAuto(node, lang, core, lead, trail);
+}
+
+function translateTree(root) {
+  if (!root) return;
+  const lang = getLang();
+  if (lang === 'ar' && root.nodeType === Node.ELEMENT_NODE && root.matches?.(SKIP)) return;
+  if (root.nodeType === Node.TEXT_NODE) { processTextNode(root, lang); return; }
   if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
-  if (root.nodeType === Node.ELEMENT_NODE && (root.matches?.(SKIP))) return;
+  if (root.nodeType === Node.ELEMENT_NODE && root.matches?.(SKIP)) return;
+
+  const acceptTest = (v) => {
+    if (!v) return false;
+    if (lang === 'ar') return !AR_RE.test(v) && LATIN_RE.test(v);
+    if (lang === 'ur') {
+      if (URD_RE.test(v)) return false;
+      return AR_RE.test(v) || autoEligible(v, 'ur');
+    }
+    return AR_RE.test(v);
+  };
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
-      if (!node.nodeValue || !AR_RE.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+      if (!acceptTest(node.nodeValue)) return NodeFilter.FILTER_REJECT;
       const p = node.parentElement;
       if (!p || p.closest(SKIP)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
@@ -85,13 +283,12 @@ function translateTree(root) {
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const n of nodes) {
-    const en = translateText(n.nodeValue);
-    if (en !== n.nodeValue) n.nodeValue = en;
-  }
+  for (const n of nodes) processTextNode(n, lang);
 
-  const els = [root, ...root.querySelectorAll?.('[placeholder],[title],[aria-label]') || []];
-  for (const el of els) if (el.nodeType === Node.ELEMENT_NODE) translateElementAttrs(el);
+  if (lang !== 'ar') {
+    const els = [root, ...(root.querySelectorAll?.('[placeholder],[title],[aria-label]') || [])];
+    for (const el of els) if (el.nodeType === Node.ELEMENT_NODE) translateElementAttrs(el, lang);
+  }
 }
 
 let observer = null;
@@ -112,7 +309,7 @@ export function translateDom(root = document.body) {
 }
 
 function observe() {
-  if (observer || !isEn()) return;
+  if (observer) return;
   observer = new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === 'childList') {
@@ -135,6 +332,14 @@ export function initI18n() {
   translateDom(document.documentElement);
   observe();
 
+  for (const btn of document.querySelectorAll('[data-lang-set]')) {
+    const active = btn.dataset.langSet === lang;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      if (btn.dataset.langSet !== getLang()) setLang(btn.dataset.langSet);
+    });
+  }
   for (const btn of document.querySelectorAll('[data-lang-toggle]')) {
     btn.addEventListener('click', () => setLang(isEn() ? 'ar' : 'en'));
   }

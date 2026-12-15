@@ -103,10 +103,13 @@ html[data-theme="dark"] {
 
 html[dir="rtl"] { direction: rtl; }
 
-html[lang="ar"] .when-en { display: none; }
-html[lang="en"] .when-ar { display: none; }
 .login-lang-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
-.lang-btn { font-weight: 700; font-size: 12px; letter-spacing: 0.02em; }
+.lang-switch { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.lang-switch .lang-opt { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 7px; cursor: pointer; line-height: 1.4; white-space: nowrap; transition: background var(--transition), color var(--transition); }
+.lang-switch .lang-opt:hover { color: var(--text); }
+.lang-switch .lang-opt.active { background: var(--primary); color: #fff; }
+.lang-switch-sm { padding: 2px; border-radius: 9px; }
+.lang-switch-sm .lang-opt { font-size: 11px; padding: 4px 7px; }
 
 body {
   margin: 0;

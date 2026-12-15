@@ -1,5 +1,5 @@
 import { api, loadLookups, qstring, download } from '../api.js';
-import { isEn } from '../i18n.js';
+import { dataText } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../utils.js';
 import {
@@ -212,8 +212,8 @@ export async function render(el, ctx) {
               <div class="cell-sub">${esc(siteShort(r.site_id))}${r.archived ? ' · مؤرشف' : ''}</div>
             </td>
             <td>
-              <div class="cell-desc" title="${esc((isEn() && r.description_en) || r.description)}">${esc((isEn() && r.description_en) || r.description)}</div>
-              <div class="cell-sub">${esc((isEn() && r.department_en) || r.department || '')}${(() => { const loc = (isEn() && r.location_en) || r.location; return loc ? ' · ' + esc(loc) : ''; })()}</div>
+              <div class="cell-desc" title="${esc(dataText(r.description, r.description_en) || '')}">${esc(dataText(r.description, r.description_en) || '')}</div>
+              <div class="cell-sub">${esc(dataText(r.department, r.department_en))}${(() => { const loc = dataText(r.location, r.location_en); return loc ? ' · ' + esc(loc) : ''; })()}</div>
             </td>
             <td>
               ${statusBadge(r.status)}
