@@ -552,9 +552,13 @@ table.data td.num { font-variant-numeric: tabular-nums; }
 .search-field input { height: 40px; padding-inline-start: 38px; padding-inline-end: 32px; background: var(--surface); }
 .search-field .icon { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .search-field .clear { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); }
-.filters-bar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
-.filters-bar .field { min-width: 150px; }
-.filters-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; box-shadow: var(--shadow-sm); }
+.filters-bar { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.filters-bar .field { min-width: 118px; flex: 1 1 118px; max-width: 220px; gap: 3px; }
+.filters-bar .field > label { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.filters-bar select, .filters-bar input[type="date"] { height: 31px; padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+.filters-bar select { padding-inline-end: 26px; }
+.filters-bar .btn-sm { height: 31px; padding: 0 10px; font-size: 11.5px; }
+.filters-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 11px; margin-bottom: 10px; box-shadow: var(--shadow-sm); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
