@@ -1,9 +1,10 @@
 import { DICT, PATTERNS } from './i18n-dict.js';
 import { DICT_UR } from './i18n-ur.js';
-import { SERVER_EN, SERVER_UR } from './i18n-server.js';
+import { SERVER_EN, SERVER_UR, SERVER_HI } from './i18n-server.js';
+import { DICT_HI } from './i18n-hi.js';
 
 const LANG_KEY = 'sraco-lang';
-export const LANGS = ['ar', 'en', 'ur'];
+export const LANGS = ['ar', 'en', 'ur', 'hi'];
 const AR_RE = /[\u0600-\u06FF]/;
 // Arabic-only letters (Urdu uses ک ی ہ ے etc. instead) — used to spot untranslated Arabic inside Urdu output
 const AR_ONLY_RE = /[\u0629\u0643\u0647\u0649\u064A]/;
@@ -14,11 +15,12 @@ const SKIP = 'script,style,textarea,code,pre,kbd,[data-no-translate]';
 const ATTRS = ['placeholder', 'title', 'aria-label'];
 const EN_ALL = { ...SERVER_EN, ...DICT };
 const UR_ALL = { ...SERVER_UR, ...DICT_UR };
-const DICTS = { en: EN_ALL, ur: UR_ALL };
+const HI_ALL = { ...SERVER_HI, ...DICT_HI };
+const DICTS = { en: EN_ALL, ur: UR_ALL, hi: HI_ALL };
 
 export function getLang() {
   const l = document.documentElement.lang;
-  return l === 'en' ? 'en' : l === 'ur' ? 'ur' : 'ar';
+  return l === 'en' ? 'en' : l === 'ur' ? 'ur' : l === 'hi' ? 'hi' : 'ar';
 }
 
 export function isEn() {
@@ -29,15 +31,19 @@ export function isUr() {
   return getLang() === 'ur';
 }
 
+export function isHi() {
+  return getLang() === 'hi';
+}
+
 export function setLang(lang) {
   const next = LANGS.includes(lang) ? lang : 'ar';
   try { localStorage.setItem(LANG_KEY, next); } catch (_) { /* ignore */ }
   location.reload();
 }
 
-export function L(ar, en, ur) {
+export function L(ar, en, ur, hi) {
   const l = getLang();
-  return l === 'en' ? en : l === 'ur' ? ur : ar;
+  return l === 'en' ? en : l === 'ur' ? ur : l === 'hi' ? (hi != null ? hi : ar) : ar;
 }
 
 export function dataText(ar, en) {
@@ -117,6 +123,7 @@ function autoEligible(raw, lang) {
     if (lang === 'en') return true; // Arabic or Urdu → English
     if (lang === 'ar') return URD_RE.test(raw); // Urdu → Arabic (Arabic text stays as typed)
     if (lang === 'ur') return !URD_RE.test(raw); // Arabic → Urdu (Urdu text stays as typed)
+    if (lang === 'hi') return true; // Arabic → Hindi
     return false;
   }
   if (lang === 'en') return false; // Latin text is already English
@@ -409,7 +416,7 @@ function observe() {
 export function initI18n() {
   const lang = getLang();
   document.documentElement.lang = lang;
-  document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+  document.documentElement.dir = (lang === 'en' || lang === 'hi') ? 'ltr' : 'rtl';
   document.title = translateText(document.title);
   translateDom(document.documentElement);
   observe();

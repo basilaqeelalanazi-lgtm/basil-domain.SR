@@ -51,7 +51,7 @@ export function siteName(id) {
   const s = (state.meta.sites || []).find((x) => x.id === id);
   if (!s) return id || '—';
   if (isEn()) return (s.nameEn ? s.nameEn : s.nameAr);
-  if (getLang() === 'ur') return translateTo(s.nameAr, 'ur');
+  if (getLang() === 'ur' || getLang() === 'hi') return translateTo(s.nameAr, getLang());
   return s.nameAr;
 }
 
@@ -64,6 +64,11 @@ export function siteShort(id) {
     if (id === 'Eye') return 'العیون';
     if (id === 'Dhahran') return 'الظہران';
     return translateTo(s.nameAr, 'ur');
+  }
+  if (lang === 'hi') {
+    if (id === 'Eye') return 'अल-ऐन';
+    if (id === 'Dhahran') return 'धहरान';
+    return translateTo(s.nameAr, 'hi');
   }
   return id === 'Eye' ? 'العيون' : id === 'Dhahran' ? 'الظهران' : s.nameAr;
 }

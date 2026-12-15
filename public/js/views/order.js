@@ -333,7 +333,7 @@ export async function renderDetail(el, ctx) {
         <div class="detail-head">
           <div class="detail-title" style="min-width:0">
             <span class="badge badge-soft mono" style="font-size:13px">#${esc(o.wo_number)}</span>
-            <h2 style="font-size:19px;max-width:720px">${esc(dataText(o.description, o.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں'))}</h2>
+            <h2 style="font-size:19px;max-width:720px">${esc(dataText(o.description, o.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں', 'कोई विवरण नहीं'))}</h2>
             <div class="flex-center gap-2" style="flex-wrap:wrap">
               ${statusBadge(o.status)}
               ${priorityBadge(o.priority)}

@@ -18,7 +18,7 @@ function orderRow(r) {
   return `<div class="list-row" data-order="${r.id}">
     <div class="avatar sm mono" style="border-radius:9px">#${esc(r.wo_number)}</div>
     <div class="lr-main">
-      <div class="lr-title">${esc(dataText(r.description, r.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں'))}</div>
+      <div class="lr-title">${esc(dataText(r.description, r.description_en) || L('بدون وصف', 'No description', 'کوئی تفصیل نہیں', 'कोई विवरण नहीं'))}</div>
       <div class="lr-sub">${esc(siteShort(r.site_id))} · ${esc(dataText(r.department, r.department_en))}${r.contractor_name ? ' · ' + esc(r.contractor_name) : ''}</div>
     </div>
     <div class="lr-end">

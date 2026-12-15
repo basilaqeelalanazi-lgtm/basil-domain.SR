@@ -54,7 +54,8 @@ async function request(path, { method = 'GET', body } = {}) {
     const fallback = L(
       `تعذر إتمام العملية (${res.status}).`,
       `The operation could not be completed (${res.status}).`,
-      `کارروائی مکمل نہیں ہو سکی (${res.status})۔`
+      `کارروائی مکمل نہیں ہو سکی (${res.status})۔`,
+      `कार्रवाई पूरी नहीं हो सकी (${res.status})।`
     );
     throw new ApiError(translateText(data?.error?.message || fallback), res.status, data?.error?.code || 'error', data);
   }

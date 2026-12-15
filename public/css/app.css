@@ -6,7 +6,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 :root {
-  --font: "Segoe UI", "Tahoma", "Arial", system-ui, sans-serif;
+  --font: "Segoe UI", "Nirmala UI", "Tahoma", "Arial", system-ui, sans-serif;
   --bg: #f2f5f8;
   --bg-soft: #e9eef4;
   --surface: #ffffff;

@@ -10,7 +10,7 @@ function syncFormatters() {
   const lang = getLang();
   if (lang === cachedLang && NUM_FMT) return;
   cachedLang = lang;
-  const loc = lang === 'en' ? 'en-GB' : lang === 'ur' ? 'ur-u-nu-latn' : 'ar-EG-u-nu-latn';
+  const loc = lang === 'en' ? 'en-GB' : lang === 'ur' ? 'ur-u-nu-latn' : lang === 'hi' ? 'hi-IN-u-nu-latn' : 'ar-EG-u-nu-latn';
   NUM_FMT = new Intl.NumberFormat(loc);
   DATE_FMT = new Intl.DateTimeFormat(loc, { day: '2-digit', month: 'short', year: 'numeric' });
   DATETIME_FMT = new Intl.DateTimeFormat(loc, {
@@ -72,19 +72,20 @@ export function timeAgo(ms) {
   const n = NUM_FMT.format.bind(NUM_FMT);
   const diff = Date.now() - ms;
   const mins = Math.round(diff / 60000);
-  if (mins < 1) return L('الآن', 'Just now', 'ابھی');
-  if (mins < 60) return L(`قبل ${n(mins)} دقيقة`, `${n(mins)} min ago`, `${n(mins)} منٹ پہلے`);
+  if (mins < 1) return L('الآن', 'Just now', 'ابھی', 'अभी');
+  if (mins < 60) return L(`قبل ${n(mins)} دقيقة`, `${n(mins)} min ago`, `${n(mins)} منٹ پہلے`, `${n(mins)} मिनट पहले`);
   const hours = Math.round(mins / 60);
-  if (hours < 24) return L(`قبل ${n(hours)} ساعة`, `${n(hours)} hr ago`, `${n(hours)} گھنٹے پہلے`);
+  if (hours < 24) return L(`قبل ${n(hours)} ساعة`, `${n(hours)} hr ago`, `${n(hours)} گھنٹے پہلے`, `${n(hours)} घंटे पहले`);
   const days = Math.round(hours / 24);
-  if (days === 1) return L('أمس', 'Yesterday', 'کل');
-  if (days < 30) return L(`قبل ${n(days)} يوم`, `${n(days)} days ago`, `${n(days)} دن پہلے`);
+  if (days === 1) return L('أمس', 'Yesterday', 'کل', 'कल');
+  if (days < 30) return L(`قبل ${n(days)} يوم`, `${n(days)} days ago`, `${n(days)} دن پہلے`, `${n(days)} दिन पहले`);
   const months = Math.round(days / 30);
   if (months < 12) {
     return L(
       `قبل ${n(months)} شهر`,
       `${n(months)} ${months === 1 ? 'month' : 'months'} ago`,
-      `${n(months)} ماہ پہلے`
+      `${n(months)} ماہ پہلے`,
+      `${n(months)} महीने पहले`
     );
   }
   return fmtDate(ms);
@@ -100,30 +101,32 @@ export function fmtMoney(n) {
   if (n === null || n === undefined || n === '') return '—';
   syncFormatters();
   const v = NUM_FMT.format(Number(n));
-  return L(`${v} ر.س`, `SAR ${v}`, `${v} ریال`);
+  return L(`${v} ر.س`, `SAR ${v}`, `${v} ریال`, `SAR ${v}`);
 }
 
 export function fmtBytes(n) {
   if (!n && n !== 0) return '';
   syncFormatters();
-  if (n < 1024) return L(`${NUM_FMT.format(n)} بايت`, `${NUM_FMT.format(n)} B`, `${NUM_FMT.format(n)} بائٹ`);
+  if (n < 1024) return L(`${NUM_FMT.format(n)} بايت`, `${NUM_FMT.format(n)} B`, `${NUM_FMT.format(n)} بائٹ`, `${NUM_FMT.format(n)} B`);
   if (n < 1024 * 1024) {
     return L(
       `${(n / 1024).toFixed(0)} كيلوبايت`,
       `${NUM_FMT.format(Math.round(n / 1024))} KB`,
-      `${(n / 1024).toFixed(0)} کیلوبائٹ`
+      `${(n / 1024).toFixed(0)} کیلوبائٹ`,
+      `${NUM_FMT.format(Math.round(n / 1024))} KB`
     );
   }
   return L(
     `${(n / 1024 / 1024).toFixed(1)} ميجابايت`,
     `${(n / 1024 / 1024).toFixed(1)} MB`,
-    `${(n / 1024 / 1024).toFixed(1)} میگابائٹ`
+    `${(n / 1024 / 1024).toFixed(1)} میگابائٹ`,
+    `${(n / 1024 / 1024).toFixed(1)} MB`
   );
 }
 
 export function initials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return L('؟', '?', '؟');
+  if (!parts.length) return L('؟', '?', '؟', '?');
   return (parts[0][0] || '') + (parts[1]?.[0] || '');
 }
 

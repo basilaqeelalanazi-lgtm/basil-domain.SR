@@ -105,7 +105,7 @@ export function visitsChart(container, data) {
     const bx = padSide + i * slot + (slot - bw) / 2;
     const by = padTop + innerH - h;
     return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 1.5).toFixed(1)}" rx="4"
-      fill="${p.a}" opacity="${0.42 + 0.58 * ((d.count || 0) / max)}"><title>${esc(fmtDayKey(d.weekStart))}: ${fmtNum(d.count)} ${L('زيارة', 'visits', 'وزٹس')}</title></rect>
+      fill="${p.a}" opacity="${0.42 + 0.58 * ((d.count || 0) / max)}"><title>${esc(fmtDayKey(d.weekStart))}: ${fmtNum(d.count)} ${L('زيارة', 'visits', 'وزٹس', 'विज़िट')}</title></rect>
       <text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" font-size="9.5" fill="${p.text}" text-anchor="middle">${d.count || ''}</text>
       <text x="${(bx + bw / 2).toFixed(1)}" y="${H - 10}" font-size="9" fill="${p.text}" text-anchor="middle">${esc(fmtDayKey(d.weekStart).replace(/ \d{4}$/, ''))}</text>`;
   }).join('');

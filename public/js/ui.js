@@ -133,19 +133,19 @@ export function contractStatusBadge(key) {
 
 export function expiryBadge(row) {
   const days = row.days_left;
-  if (row.status === 'archived') return `<span class="badge badge-slate">${L('مؤرشف', 'Archived', 'آرکائیو شدہ')}</span>`;
-  if (row.status === 'draft') return `<span class="badge badge-slate">${L('مسودة', 'Draft', 'ڈرافٹ')}</span>`;
-  if (days === null || days === undefined) return `<span class="badge badge-slate">${L('بدون تاريخ انتهاء', 'No end date', 'اختتامی تاریخ نہیں')}</span>`;
+  if (row.status === 'archived') return `<span class="badge badge-slate">${L('مؤرشف', 'Archived', 'آرکائیو شدہ', 'संग्रहीत')}</span>`;
+  if (row.status === 'draft') return `<span class="badge badge-slate">${L('مسودة', 'Draft', 'ڈرافٹ', 'ड्राफ़्ट')}</span>`;
+  if (days === null || days === undefined) return `<span class="badge badge-slate">${L('بدون تاريخ انتهاء', 'No end date', 'اختتامی تاریخ نہیں', 'कोई समाप्ति तिथि नहीं')}</span>`;
   if (days < 0) {
     const n = fmtNum(Math.abs(days));
-    return `<span class="badge badge-rose">${L('منتهي منذ ' + n + ' يوم', 'Expired ' + n + ' day(s) ago', n + ' دن پہلے ختم ہوا')}</span>`;
+    return `<span class="badge badge-rose">${L('منتهي منذ ' + n + ' يوم', 'Expired ' + n + ' day(s) ago', n + ' دن پہلے ختم ہوا', n + ' दिन पहले समाप्त')}</span>`;
   }
   if (days <= (state.meta.contractWarnDays || 30)) {
     const n = fmtNum(days);
-    return `<span class="badge badge-amber">${days === 0 ? L('ينتهي اليوم', 'Expires today', 'آج ختم ہو رہا ہے') : L('ينتهي خلال ' + n + ' يوم', 'Expires in ' + n + ' day(s)', n + ' دن میں ختم ہو گا')}</span>`;
+    return `<span class="badge badge-amber">${days === 0 ? L('ينتهي اليوم', 'Expires today', 'آج ختم ہو رہا ہے', 'आज समाप्त हो रहा है') : L('ينتهي خلال ' + n + ' يوم', 'Expires in ' + n + ' day(s)', n + ' دن میں ختم ہو گا', n + ' दिनों में समाप्त होगा')}</span>`;
   }
   const n = fmtNum(days);
-  return `<span class="badge badge-emerald">${L('متبقي ' + n + ' يوم', n + ' day(s) left', n + ' دن باقی')}</span>`;
+  return `<span class="badge badge-emerald">${L('متبقي ' + n + ' يوم', n + ' day(s) left', n + ' دن باقی', n + ' दिन शेष')}</span>`;
 }
 
 /* ---------------- Empty / skeleton ---------------- */
@@ -392,18 +392,18 @@ export function attachmentsSection(container, opts) {
 
   container.innerHTML = `
     <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px">
-      <div class="fs-12 text-muted">${fmtNum(items.length)}${limit ? ` / ${fmtNum(limit)}` : ''} ${L('ملف مرفق', 'attachment(s)', 'اٹیچمنٹ')}</div>
+      <div class="fs-12 text-muted">${fmtNum(items.length)}${limit ? ` / ${fmtNum(limit)}` : ''} ${L('ملف مرفق', 'attachment(s)', 'اٹیچمنٹ', 'अटैचमेंट')}</div>
       ${canUploadNow ? `<div class="flex-center" style="gap:6px">
-        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${L('التقاط صورة', 'Take photo', 'تصویر لیں')}</button>
-        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${L('رفع ملفات', 'Upload files', 'فائلیں اپ لوڈ کریں')}</button>
+        <button type="button" class="btn btn-sm" data-att-cam>${icon('camera')} ${L('التقاط صورة', 'Take photo', 'تصویر لیں', 'फ़ोटो लें')}</button>
+        <button type="button" class="btn btn-sm" data-att-pick>${icon('plus')} ${L('رفع ملفات', 'Upload files', 'فائلیں اپ لوڈ کریں', 'फ़ाइलें अपलोड करें')}</button>
       </div>` : ''}
     </div>
     ${canUploadNow ? `<div class="dropzone" data-drop>${icon('paperclip')}
-        <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں')}</div>
-        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔')}${limit ? ' ' + L('الحد الأقصى 4 مرفقات لكل أمر عمل.', 'Maximum 4 attachments per work order.', 'ہر ورک آرڈر کے لیے زیادہ سے زیادہ 4 اٹیچمنٹس۔') : ''}</div>
+        <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں', 'फ़ाइलें यहाँ खींचें या चुनने के लिए क्लिक करें')}</div>
+        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔', 'छवियाँ, PDF, Word, Excel, टेक्स्ट या ZIP — प्रति फ़ाइल अधिकतम 20 MB।')}${limit ? ' ' + L('الحد الأقصى 4 مرفقات لكل أمر عمل.', 'Maximum 4 attachments per work order.', 'ہر ورک آرڈر کے لیے زیادہ سے زیادہ 4 اٹیچمنٹس۔', 'प्रति वर्क ऑर्डर अधिकतम 4 अटैचमेंट।') : ''}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
-    ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L('بلغت الحد الأقصى للمرفقات (4).', 'Attachment limit reached (4).', 'اٹیچمنٹ کی حد مکمل (4)۔')}</div>` : ''}
+    ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L('بلغت الحد الأقصى للمرفقات (4).', 'Attachment limit reached (4).', 'اٹیچمنٹ کی حد مکمل (4)۔', 'अटैचमेंट सीमा पूरी (4)।')}</div>` : ''}
     ${attachmentList(items, entityType)}
     ${canUploadNow ? '<input type="file" multiple hidden data-att-input><input type="file" accept="image/*" capture="environment" hidden data-att-cam-input>' : ''}`;
 
@@ -436,7 +436,8 @@ export function attachmentsSection(container, opts) {
       if (limit && files.length > remaining) {
         const msg = L(`الحد الأقصى لمرفقات أمر العمل ${limit} مرفقات. يمكنك إضافة ${remaining} ملف فقط.`,
           `Maximum ${limit} attachments per work order. You can add ${remaining} more file(s).`,
-          `ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔ آپ صرف ${remaining} فائل مزید شامل کر سکتے ہیں۔`);
+          `ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔ آپ صرف ${remaining} فائل مزید شامل کر سکتے ہیں۔`,
+          `वर्क ऑर्डर के लिए अधिकतम ${limit} अटैचमेंट। आप केवल ${remaining} फ़ाइलें और जोड़ सकते हैं।`);
         toast(msg, 'error');
         return;
       }
@@ -447,7 +448,7 @@ export function attachmentsSection(container, opts) {
         files = await Promise.all(files.map((f) => compressImage(f)));
       }
       const n = files.length;
-      statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`);
+      statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`, `${n} फ़ाइलें अपलोड हो रही हैं…`);
       try {
         const res = await uploadAttachments(entityType, entityId, files);
         toast(res.message || 'تم رفع الملفات.', 'success');
