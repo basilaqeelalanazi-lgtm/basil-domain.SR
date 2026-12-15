@@ -13,6 +13,7 @@ const ROLE_LABELS = {
 };
 
 const MAX_WO_ATTACHMENTS = 4;
+const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
 const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 const SECTION_APIS = [
@@ -46,17 +47,22 @@ const ADMIN_ACTIONS = new Set([
   'user.manage', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
 ]);
 
-const TECHNICIAN_ACTIONS = new Set(['attach.upload', 'attach.delete']);
+const TECHNICIAN_ACTIONS = new Set(['attach.upload']);
 
 function actionSet(user) {
   if (!user) return null;
   if (user.role === ROLES.ADMIN) return ADMIN_ACTIONS;
-  if (user.role === ROLES.TECHNICIAN) return TECHNICIAN_ACTIONS;
+  if (user.role === ROLES.TECHNICIAN) {
+    const set = new Set(TECHNICIAN_ACTIONS);
+    if (user.canDeleteWoAttachments) set.add('attach.delete');
+    return set;
+  }
   if (user.role === ROLES.STAFF) {
-    const set = new Set(['wo.status', 'wo.note', 'attach.upload', 'attach.delete']);
+    const set = new Set(['wo.status', 'wo.note', 'attach.upload']);
     if (user.canCreateWo) set.add('wo.create');
     if (user.canEditWo) set.add('wo.edit');
     if (user.canDeliverWo) set.add('wo.deliver');
+    if (user.canDeleteWoAttachments) set.add('attach.delete');
     if (user.showAdmin) set.add('activity.view');
     return set;
   }
@@ -89,6 +95,14 @@ function canCloseWo(user) {
   return false;
 }
 
+function workOrderAttachmentLimit(user) {
+  if (!user) return 0;
+  if (user.role === ROLES.ADMIN) return 0;
+  const n = Number(user.maxWoAttachments);
+  if (!Number.isInteger(n) || n < 1) return MAX_WO_ATTACHMENTS;
+  return Math.min(n, MAX_WO_ATTACHMENTS_LIMIT);
+}
+
 function canReopenWo(user) {
   if (!user) return false;
   if (user.role === ROLES.ADMIN) return true;
@@ -119,12 +133,13 @@ function permissionsPayload(user) {
     canExport: can(user, 'export'),
     canBackup: can(user, 'backup'),
     canUploadAttachments: can(user, 'attach.upload'),
+    canDeleteAttachments: can(user, 'attach.delete'),
     woOnly: user.role === ROLES.TECHNICIAN,
     showDashboard: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showDashboard),
     showContractors: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showContractors),
     showAdmin: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showAdmin),
     hiddenSections: user.isOwner ? [] : (Array.isArray(user.hiddenSections) ? user.hiddenSections : []),
-    attachLimit: user.role === ROLES.ADMIN ? 0 : MAX_WO_ATTACHMENTS,
+    attachLimit: workOrderAttachmentLimit(user),
   };
 }
 
@@ -161,5 +176,5 @@ function canAccess(user, method, pathname) {
 }
 
 module.exports = {
-  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, SECTION_KEYS, can, canSite, allowedSites, canCloseWo, canReopenWo, canAccess, permissionsPayload,
+  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, MAX_WO_ATTACHMENTS_LIMIT, SECTION_KEYS, can, canSite, allowedSites, canCloseWo, canReopenWo, workOrderAttachmentLimit, canAccess, permissionsPayload,
 };

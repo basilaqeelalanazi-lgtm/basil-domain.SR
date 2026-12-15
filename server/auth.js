@@ -51,6 +51,8 @@ function publicUser(row) {
     canEditWo: !!row.can_edit_wo,
     canCloseWo: !!row.can_close_wo,
     canDeliverWo: !!row.can_deliver_wo,
+    maxWoAttachments: Number(row.max_wo_attachments) || 4,
+    canDeleteWoAttachments: !!row.can_delete_wo_attachments,
     showDashboard: !!row.show_dashboard,
     showContractors: !!row.show_contractors,
     showAdmin: !!row.show_admin,

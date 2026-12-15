@@ -751,6 +751,191 @@ test('non-admins are limited to 4 attachments per work order', async () => {
   assert.equal(adminOver.data.error.code, 'drive_not_configured');
 });
 
+test('per-user attachment limits and delete permission are enforced', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const badLimit = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'bad.limit', name: 'حد خاطئ', role: 'staff', password: 'BadLimit@12345',
+      allowedSites: ['Eye'], maxWoAttachments: 0,
+    },
+  });
+  assert.equal(badLimit.status, 400);
+
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'staff.attach',
+      name: 'موظف مرفقات',
+      role: 'staff',
+      password: 'Attach@12345',
+      allowedSites: ['Eye'],
+      canCreateWo: true,
+      canCloseWo: true,
+      canEditWo: true,
+      canDeliverWo: true,
+      maxWoAttachments: 2,
+      canDeleteWoAttachments: false,
+      showDashboard: false,
+      showContractors: false,
+      showAdmin: false,
+    },
+  });
+  assert.equal(created.status, 200);
+  const userId = created.data.id;
+
+  let staff = await login('staff.attach', 'Attach@12345');
+  assert.equal(staff.status, 200);
+  assert.equal(staff.data.permissions.attachLimit, 2);
+  assert.equal(staff.data.permissions.canDeleteAttachments, false);
+  assert.equal(staff.data.user.maxWoAttachments, 2);
+  assert.equal(staff.data.user.canDeleteWoAttachments, false);
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    body: { siteId: 'Eye', woNumber: 'ATT-5001', department: 'تكييف - AC', description: 'أمر صلاحيات المرفقات' },
+  });
+  assert.equal(wo.status, 200);
+  const woId = wo.data.order.id;
+
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  let ownId;
+  let adminAttId;
+  try {
+    const insert = sqlite.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('work_order', ?, ?, ?, 'text/plain', 4, ?, ?, ?)
+    `);
+    ownId = Number(insert.run(woId, 'staff-own.txt', 'staff-own.txt', 'staff.attach', Date.now(), Buffer.from('data')).lastInsertRowid);
+    adminAttId = Number(insert.run(woId, 'admin-file.txt', 'admin-file.txt', 'admin', Date.now() + 1, Buffer.from('data')).lastInsertRowid);
+  } finally {
+    sqlite.close();
+  }
+
+  async function upload(cookie, count) {
+    const fd = new FormData();
+    fd.append('entityType', 'work_order');
+    fd.append('entityId', String(woId));
+    for (let i = 0; i < count; i++) {
+      fd.append('files', new Blob([Buffer.from('new file')], { type: 'text/plain' }), `new-${i}.txt`);
+    }
+    const res = await fetch(`${BASE}/api/attachments`, {
+      method: 'POST',
+      headers: { 'x-csrf': '1', Cookie: cookie },
+      body: fd,
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
+
+  const limited = await upload(staff.cookie, 1);
+  assert.equal(limited.status, 400);
+  assert.match(limited.data.error.message, /الحد الأقصى لمرفقات أمر العمل 2 مرفقات/);
+
+  const deniedOwn = await req(`/api/attachments/${ownId}`, { method: 'DELETE', cookie: staff.cookie });
+  assert.equal(deniedOwn.status, 403);
+  assert.match(deniedOwn.data.error.message, /ليست لديك صلاحية حذف الصور على أوامر العمل/);
+
+  const invalidPatch = await req(`/api/users/${userId}`, { method: 'PATCH', body: { maxWoAttachments: 51 } });
+  assert.equal(invalidPatch.status, 400);
+
+  const patched = await req(`/api/users/${userId}`, {
+    method: 'PATCH',
+    body: { maxWoAttachments: 3, canDeleteWoAttachments: true },
+  });
+  assert.equal(patched.status, 200);
+
+  staff = await login('staff.attach', 'Attach@12345');
+  assert.equal(staff.data.permissions.attachLimit, 3);
+  assert.equal(staff.data.permissions.canDeleteAttachments, true);
+
+  const deniedNotOwn = await req(`/api/attachments/${adminAttId}`, { method: 'DELETE', cookie: staff.cookie });
+  assert.equal(deniedNotOwn.status, 403);
+  assert.match(deniedNotOwn.data.error.message, /يمكنك حذف الملفات التي رفعتها فقط/);
+
+  const allowedOwn = await req(`/api/attachments/${ownId}`, { method: 'DELETE', cookie: staff.cookie });
+  assert.equal(allowedOwn.status, 200);
+
+  // One attachment remains; two more reach the user's limit of 3 and pass to the Drive check.
+  const fits = await upload(staff.cookie, 2);
+  assert.equal(fits.status, 503);
+  assert.equal(fits.data.error.code, 'drive_not_configured');
+
+  const over = await upload(staff.cookie, 3);
+  assert.equal(over.status, 400);
+  assert.match(over.data.error.message, /الحد الأقصى لمرفقات أمر العمل 3 مرفقات/);
+
+  const adminDelete = await req(`/api/attachments/${adminAttId}`, { method: 'DELETE' });
+  assert.equal(adminDelete.status, 200);
+});
+
+test('technician attachment limit and delete permission are configurable', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const created = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'tech.attach', name: 'فني مرفقات', role: 'technician', password: 'TechAttach@12345',
+      allowedSites: ['Eye'], maxWoAttachments: 1, canDeleteWoAttachments: false,
+    },
+  });
+  assert.equal(created.status, 200);
+  const userId = created.data.id;
+
+  let tech = await login('tech.attach', 'TechAttach@12345');
+  assert.equal(tech.status, 200);
+  assert.equal(tech.data.permissions.attachLimit, 1);
+  assert.equal(tech.data.permissions.canDeleteAttachments, false);
+  assert.equal(tech.data.user.maxWoAttachments, 1);
+  assert.equal(tech.data.user.canDeleteWoAttachments, false);
+
+  const wo = await req('/api/work-orders', {
+    method: 'POST',
+    body: { siteId: 'Eye', woNumber: 'ATT-6001', department: 'تكييف - AC', description: 'أمر مرفقات الفني' },
+  });
+  assert.equal(wo.status, 200);
+  const woId = wo.data.order.id;
+
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  let ownId;
+  try {
+    const info = sqlite.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('work_order', ?, 'tech-own.txt', 'tech-own.txt', 'text/plain', 4, 'tech.attach', ?, ?)
+    `).run(woId, Date.now(), Buffer.from('data'));
+    ownId = Number(info.lastInsertRowid);
+  } finally {
+    sqlite.close();
+  }
+
+  const fd = new FormData();
+  fd.append('entityType', 'work_order');
+  fd.append('entityId', String(woId));
+  fd.append('files', new Blob([Buffer.from('new file')], { type: 'text/plain' }), 'new.txt');
+  const over = await fetch(`${BASE}/api/attachments`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: tech.cookie },
+    body: fd,
+  });
+  assert.equal(over.status, 400);
+  assert.match((await over.json()).error.message, /الحد الأقصى لمرفقات أمر العمل 1 مرفقات/);
+
+  const denied = await req(`/api/attachments/${ownId}`, { method: 'DELETE', cookie: tech.cookie });
+  assert.equal(denied.status, 403);
+  assert.match(denied.data.error.message, /ليست لديك صلاحية حذف الصور على أوامر العمل/);
+
+  const patched = await req(`/api/users/${userId}`, {
+    method: 'PATCH',
+    body: { maxWoAttachments: 5, canDeleteWoAttachments: true },
+  });
+  assert.equal(patched.status, 200);
+
+  tech = await login('tech.attach', 'TechAttach@12345');
+  assert.equal(tech.data.permissions.attachLimit, 5);
+  assert.equal(tech.data.permissions.canDeleteAttachments, true);
+
+  const allowed = await req(`/api/attachments/${ownId}`, { method: 'DELETE', cookie: tech.cookie });
+  assert.equal(allowed.status, 200);
+});
+
 test('paginates closed orders server-side', async () => {
   for (let i = 0; i < 14; i++) {
     const res = await req('/api/work-orders', {

@@ -233,10 +233,15 @@ export function attachmentList(items, entityType) {
     return `<div class="empty" style="padding:18px"><div class="s">لا توجد مرفقات بعد.</div></div>`;
   }
   const canDeleteAny = canUploadFor(entityType);
+  const isAdmin = state.user?.role === 'admin';
   return `<div class="file-list">${items.map((a) => {
     const isImg = (a.mime || '').startsWith('image/');
     const isPdf = a.mime === 'application/pdf';
-    const mayDelete = can('canDeleteWo') && state.user?.role === 'admin' || (canDeleteAny && a.uploaded_by === state.user?.username);
+    const mayDelete = isAdmin || (
+      canDeleteAny &&
+      a.uploaded_by === state.user?.username &&
+      (entityType !== 'work_order' || can('canDeleteAttachments'))
+    );
     return `<div class="file-row">
       <div class="file-icon">${icon(fileIcon(a))}</div>
       <div style="min-width:0;flex:1">
@@ -400,10 +405,10 @@ export function attachmentsSection(container, opts) {
     </div>
     ${canUploadNow ? `<div class="dropzone" data-drop>${icon('paperclip')}
         <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں', 'फ़ाइलें यहाँ खींचें या चुनने के लिए क्लिक करें')}</div>
-        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔', 'छवियाँ, PDF, Word, Excel, टेक्स्ट या ZIP — प्रति फ़ाइल अधिकतम 20 MB।')}${limit ? ' ' + L('الحد الأقصى 4 مرفقات لكل أمر عمل.', 'Maximum 4 attachments per work order.', 'ہر ورک آرڈر کے لیے زیادہ سے زیادہ 4 اٹیچمنٹس۔', 'प्रति वर्क ऑर्डर अधिकतम 4 अटैचमेंट।') : ''}</div>
+        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بحد أقصى 20 ميجابايت للملف.', 'Images, PDF, Word, Excel, text or ZIP — maximum 20 MB per file.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — فی فائل زیادہ سے زیادہ 20 MB۔', 'छवियाँ, PDF, Word, Excel, टेक्स्ट या ZIP — प्रति फ़ाइल अधिकतम 20 MB।')}${limit ? ' ' + L(`الحد الأقصى ${limit} مرفقات لكل أمر عمل.`, `Maximum ${limit} attachments per work order.`, `ہر ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔`, `प्रति वर्क ऑर्डर अधिकतम ${limit} अटैचमेंट।`) : ''}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
-    ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L('بلغت الحد الأقصى للمرفقات (4).', 'Attachment limit reached (4).', 'اٹیچمنٹ کی حد مکمل (4)۔', 'अटैचमेंट सीमा पूरी (4)।')}</div>` : ''}
+    ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L(`بلغت الحد الأقصى للمرفقات (${limit}).`, `Attachment limit reached (${limit}).`, `اٹیچمنٹ کی حد مکمل (${limit})۔`, `अटैचमेंट सीमा पूरी (${limit})।`)}</div>` : ''}
     ${attachmentList(items, entityType)}
     ${canUploadNow ? '<input type="file" multiple hidden data-att-input><input type="file" accept="image/*" capture="environment" hidden data-att-cam-input>' : ''}`;
 

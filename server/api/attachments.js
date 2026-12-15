@@ -102,9 +102,10 @@ module.exports = (route) => {
     if (!pending.length) throw util.badRequest('الملفات المرفوعة فارغة.');
 
     if (type === 'work_order' && ctx.user.role !== perms.ROLES.ADMIN) {
+      const limit = perms.workOrderAttachmentLimit(ctx.user);
       const existing = (await db.prepare(`SELECT COUNT(*) AS c FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).get(entityId)).c;
-      if (existing + pending.length > perms.MAX_WO_ATTACHMENTS) {
-        throw util.badRequest(`الحد الأقصى لمرفقات أمر العمل ${perms.MAX_WO_ATTACHMENTS} مرفقات.`);
+      if (limit > 0 && existing + pending.length > limit) {
+        throw util.badRequest(`الحد الأقصى لمرفقات أمر العمل ${limit} مرفقات.`);
       }
     }
 
@@ -198,12 +199,15 @@ module.exports = (route) => {
     ctx.res.end(buf);
   });
 
-  route('DELETE', '/api/attachments/:id', { action: 'attach.delete' }, async (ctx) => {
+  route('DELETE', '/api/attachments/:id', {}, async (ctx) => {
     const row = (await db.prepare('SELECT * FROM attachments WHERE id = ?').get(util.toInt(ctx.params.id)));
     if (!row) throw util.notFound('الملف غير موجود.');
     await loadEntity(row.entity_type, row.entity_id, ctx.user);
 
     const isAdmin = ctx.user.role === perms.ROLES.ADMIN;
+    if (row.entity_type === 'work_order' && !isAdmin && !ctx.user.canDeleteWoAttachments) {
+      throw util.forbidden('ليست لديك صلاحية حذف الصور على أوامر العمل.');
+    }
     if (!isAdmin && row.uploaded_by !== ctx.user.username) {
       throw util.forbidden('يمكنك حذف الملفات التي رفعتها فقط.');
     }

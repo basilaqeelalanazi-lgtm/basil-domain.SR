@@ -10,24 +10,29 @@ import {
 
 const ROLE_HINTS = {
   admin: 'مدير النظام يرى جميع الأقسام ويملك كافة الصلاحيات.',
-  technician: 'الفني يرى أوامر العمل فقط، ويستطيع إضافة مرفقات بحد أقصى 4 مرفقات لكل أمر عمل.',
+  technician: 'الفني يرى أوامر العمل فقط، ويمكنك تحديد عدد الصور وصلاحية الحذف له.',
   staff: 'اختر ما يظهر للموظف وما يُسمح له به.',
 };
 
-const STAFF_FLAGS = [
+const STAFF_ACTION_FLAGS = [
   ['canCreateWo', 'إضافة أوامر العمل', true],
   ['canCloseWo', 'إغلاق أوامر العمل', true],
   ['canEditWo', 'تعديل أمر العمل وإعادة فتحها', true],
   ['canDeliverWo', 'تسليم أوامر العمل', true],
+];
+
+const STAFF_VISIBILITY_FLAGS = [
   ['showDashboard', 'إظهار الرئيسية (لوحة التحكم)', false],
   ['showContractors', 'إظهار المقاولات (المقاولون، العقود، الزيارات)', false],
   ['showAdmin', 'إظهار الإدارة والتحليلات (التقارير وسجل العمليات)', false],
 ];
 
+const STAFF_LIMIT_MAX = 50;
+
 const FLAG_COLS = {
   canCreateWo: 'can_create_wo', canCloseWo: 'can_close_wo', canEditWo: 'can_edit_wo',
-  canDeliverWo: 'can_deliver_wo', showDashboard: 'show_dashboard',
-  showContractors: 'show_contractors', showAdmin: 'show_admin',
+  canDeliverWo: 'can_deliver_wo', canDeleteWoAttachments: 'can_delete_wo_attachments',
+  showDashboard: 'show_dashboard', showContractors: 'show_contractors', showAdmin: 'show_admin',
 };
 
 function sitesText(raw) {
@@ -154,7 +159,15 @@ export async function render(el, ctx) {
 
   function paint() {
     const term = q.toLowerCase();
-    const list = items.filter((u) => !term || u.name.toLowerCase().includes(term) || u.username.toLowerCase().includes(term));
+    const list = items.filter((u) => {
+      if (!term) return true;
+      const hay = [
+        u.name, u.username, u.position, u.phone, u.email,
+        roleLabel(u.role, u.is_owner), sitesText(u.allowed_sites),
+        u.active ? 'نشط active' : 'معطل disabled',
+      ].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(term);
+    });
     count.textContent = `${list.length} من ${items.length}`;
     if (!list.length) {
       body.innerHTML = `<tr><td colspan="7">${emptyState({ iconName: 'users-cog', title: 'لا يوجد مستخدمون مطابقون' })}</td></tr>`;
@@ -275,10 +288,31 @@ export function openForm(user, onDone) {
       })}
     </div>
     <div id="uf-staff-box" style="display:none;margin-top:6px">
-      <div class="field">
-        <label>صلاحيات وإظهار أقسام الموظف</label>
-        <div style="display:grid;gap:8px" id="uf-flags">
-          ${STAFF_FLAGS.map(([k, label, dflt]) => {
+      <div class="field" id="uf-staff-actions">
+        <label>صلاحيات أوامر العمل</label>
+        <div style="display:grid;gap:8px" id="uf-action-flags">
+          ${STAFF_ACTION_FLAGS.map(([k, label, dflt]) => {
+            const checked = isNew ? dflt : !!user[FLAG_COLS[k]];
+            return `<label class="checkbox"><input type="checkbox" name="${k}" ${checked ? 'checked' : ''}> ${label}</label>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="field" id="uf-staff-images" style="margin-top:10px">
+        <label>الصور والمرفقات على أمر العمل</label>
+        <div class="form-grid" style="align-items:start">
+          ${field('حد الصور على أمر العمل الواحد', `<input class="input" type="number" name="maxWoAttachments" min="1" max="${STAFF_LIMIT_MAX}" step="1" dir="ltr" value="${esc(String(user?.max_wo_attachments ?? 4))}">`, { hint: `اختر عدد الصور/المرفقات المسموح بها لكل أمر عمل (من 1 إلى ${STAFF_LIMIT_MAX}).` })}
+          <div class="field">
+            <label>حذف الصور على أمر العمل</label>
+            <label class="checkbox"><input type="checkbox" name="canDeleteWoAttachments" ${(isNew ? true : !!user?.can_delete_wo_attachments) ? 'checked' : ''}> السماح للموظف بحذف الصور والمرفقات</label>
+            <div class="hint">إذا لم يتم التحديد لا يستطيع الموظف حذف أي صورة/مرفق على أمر العمل حتى التي رفعها.</div>
+          </div>
+        </div>
+      </div>
+      <div class="field" id="uf-staff-visibility" style="margin-top:10px">
+        <label>إظهار الأقسام</label>
+        <div class="hint" style="margin-bottom:6px">إذا لم يتم تحديد «إظهار» يُحجب القسم عن الموظف.</div>
+        <div style="display:grid;gap:8px" id="uf-visibility-flags">
+          ${STAFF_VISIBILITY_FLAGS.map(([k, label, dflt]) => {
             const checked = isNew ? dflt : !!user[FLAG_COLS[k]];
             return `<label class="checkbox"><input type="checkbox" name="${k}" ${checked ? 'checked' : ''}> ${label}</label>`;
           }).join('')}
@@ -334,7 +368,10 @@ export function openForm(user, onDone) {
     const role = roleSel.value;
     roleHint.textContent = ROLE_HINTS[role] || '';
     translateDom(roleHint);
-    staffBox.style.display = role === 'staff' ? '' : 'none';
+    const showImages = role === 'staff' || role === 'technician';
+    staffBox.style.display = showImages ? '' : 'none';
+    form.querySelector('#uf-staff-actions').style.display = role === 'staff' ? '' : 'none';
+    form.querySelector('#uf-staff-visibility').style.display = role === 'staff' ? '' : 'none';
   }
   roleSel.addEventListener('change', applyRoleRule);
   applyRoleRule();
@@ -351,16 +388,29 @@ export function openForm(user, onDone) {
     if (isNew && password.length < 8) { err.textContent = 'كلمة المرور يجب ألا تقل عن 8 أحرف.'; err.classList.remove('hidden'); return; }
     if (!isNew && password && password.length < 8) { err.textContent = 'كلمة المرور يجب ألا تقل عن 8 أحرف.'; err.classList.remove('hidden'); return; }
 
+    const selectedRole = roleSel.value;
     const payload = {
       name,
       position: get('position').value.trim() || null,
-      role: roleSel.value,
+      role: selectedRole,
       phone: get('phone').value.trim() || null,
       email: get('email').value.trim() || null,
       allowedSites: siteBoxes.filter((c) => c.checked).map((c) => c.value),
     };
-    if (roleSel.value === 'staff') {
-      for (const [k] of STAFF_FLAGS) payload[k] = !!get(k).checked;
+    if (selectedRole === 'staff' || selectedRole === 'technician') {
+      if (selectedRole === 'staff') {
+        for (const [k] of STAFF_ACTION_FLAGS) payload[k] = !!get(k).checked;
+        for (const [k] of STAFF_VISIBILITY_FLAGS) payload[k] = !!get(k).checked;
+      }
+      payload.canDeleteWoAttachments = !!get('canDeleteWoAttachments').checked;
+      const maxRaw = String(get('maxWoAttachments').value).trim();
+      const maxVal = Number(maxRaw);
+      if (!maxRaw || !Number.isInteger(maxVal) || maxVal < 1 || maxVal > STAFF_LIMIT_MAX) {
+        err.textContent = `حد الصور على أمر العمل يجب أن يكون رقماً من 1 إلى ${STAFF_LIMIT_MAX}.`;
+        err.classList.remove('hidden');
+        return;
+      }
+      payload.maxWoAttachments = maxVal;
     }
     if (state.user?.isOwner && hideBoxes.length) {
       payload.hiddenSections = hideBoxes.filter((c) => c.checked).map((c) => c.value);
