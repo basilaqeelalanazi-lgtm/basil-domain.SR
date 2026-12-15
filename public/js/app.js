@@ -32,6 +32,8 @@ const userMenu = $('#user-menu');
 
 let renderSeq = 0;
 let entered = false;
+let activeHash = '';
+const mobileMq = window.matchMedia('(max-width: 900px)');
 
 const ROUTES = [
   { re: /^\/dashboard\/?$/, name: 'dashboard', nav: 'dashboard', section: 'home', title: 'لوحة التحكم', crumbs: 'نظرة عامة على العمليات', view: dashboardView },
@@ -250,6 +252,24 @@ function closeSidebar() {
   overlay.classList.add('hidden');
 }
 
+function toggleSidebar() {
+  if (mobileMq.matches) {
+    const open = !sidebar.classList.contains('open');
+    sidebar.classList.toggle('open', open);
+    overlay.classList.toggle('hidden', !open);
+    return;
+  }
+  const collapsed = shell.classList.toggle('sidebar-collapsed');
+  localStorage.setItem('sraco-sidebar', collapsed ? 'closed' : 'open');
+}
+
+if (localStorage.getItem('sraco-sidebar') === 'closed') shell.classList.add('sidebar-collapsed');
+
+history.replaceState = ((orig) => function (s, t, u) {
+  orig.call(history, s, t, u);
+  if (entered) activeHash = location.hash;
+})(history.replaceState);
+
 function errorPanel(message) {
   return `<div class="panel" style="padding:52px 22px;text-align:center">
     <div style="color:var(--danger)">${icon('alert', 'icon-lg')}</div>
@@ -341,6 +361,7 @@ async function renderRoute(opts = {}) {
   if (!state.user) return;
   const live = !!opts.live;
   const seq = ++renderSeq;
+  if (!live) activeHash = location.hash;
   const { path, query } = parseHash();
   const found = matchRoute(path);
 
@@ -408,6 +429,15 @@ async function renderRoute(opts = {}) {
     await found.view(viewEl, { params: found.params || {}, query });
     if (seq !== renderSeq) return;
     translateDom(viewEl);
+    if (!live) {
+      activeHash = location.hash;
+      const saved = sessionStorage.getItem('sraco-scroll:' + activeHash);
+      if (saved !== null) {
+        sessionStorage.removeItem('sraco-scroll:' + activeHash);
+        const y = Number(saved);
+        if (Number.isFinite(y) && y > 0) requestAnimationFrame(() => window.scrollTo(0, y));
+      }
+    }
     if (live) {
       restoreViewDrafts(drafts);
       for (const id of filtersOpen) {
@@ -466,7 +496,15 @@ function bindEvents() {
     if (t && t.closest && t.closest('#view')) liveTypingAt = Date.now();
   }, true);
 
-  window.addEventListener('hashchange', () => { if (entered) renderRoute(); });
+  window.addEventListener('hashchange', () => {
+    if (!entered) return;
+    if (activeHash && activeHash !== location.hash) {
+      sessionStorage.setItem('sraco-scroll:' + activeHash, String(Math.round(window.scrollY)));
+      history.replaceState({ from: activeHash }, '', location.href);
+    }
+    activeHash = location.hash;
+    renderRoute();
+  });
 
   document.querySelectorAll('.nav-item[data-route]').forEach((b) => {
     b.addEventListener('click', () => { location.hash = b.dataset.route; });
@@ -489,10 +527,7 @@ function bindEvents() {
   });
   userMenu.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => userMenu.classList.remove('open')));
 
-  $('#menu-btn').addEventListener('click', () => {
-    sidebar.classList.add('open');
-    overlay.classList.remove('hidden');
-  });
+  $('#menu-btn').addEventListener('click', toggleSidebar);
   overlay.addEventListener('click', closeSidebar);
 
   $('#global-search').addEventListener('submit', (e) => {

@@ -68,11 +68,10 @@ export async function render(el, ctx) {
         <button type="button" class="row-icon-btn clear ${F.q ? '' : 'hidden'}" id="wo-clear-search" title="مسح">${icon('x')}</button>
       </div>
       <div class="spacer"></div>
-      <button type="button" class="btn btn-sm" id="wo-toggle-filters">${icon('filter')} فلاتر</button>
     </div>
 
     <div class="segmented mb-3" id="wo-tabs"></div>
-    <div class="filters-panel hidden" id="wo-filters">
+    <div class="filters-panel" id="wo-filters">
       <div class="filters-bar">
         <div class="field"><label>الموقع</label>
           <select id="f-site">${optionList(allowedSites.map((s) => ({ value: s.id, label: s.nameAr })), F.site, 'كل المواقع')}</select>
@@ -113,7 +112,6 @@ export async function render(el, ctx) {
   const pagerEl = el.querySelector('#wo-pager');
   const loadingEl = el.querySelector('#wo-loading');
   const chipsEl = el.querySelector('#wo-chips');
-  const filtersEl = el.querySelector('#wo-filters');
   const searchEl = el.querySelector('#wo-search');
   const clearSearchBtn = el.querySelector('#wo-clear-search');
 
@@ -322,7 +320,6 @@ export async function render(el, ctx) {
     searchEl.focus();
   });
 
-  el.querySelector('#wo-toggle-filters').addEventListener('click', () => filtersEl.classList.toggle('hidden'));
   el.querySelector('#f-site').addEventListener('change', (e) => { F.site = e.target.value; F.page = 1; load(); });
   el.querySelector('#f-dept').addEventListener('change', (e) => { F.department = e.target.value; F.page = 1; load(); });
   el.querySelector('#f-contractor').addEventListener('change', (e) => { F.contractorId = e.target.value; F.page = 1; load(); });

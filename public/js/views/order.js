@@ -205,6 +205,11 @@ export async function renderForm(el, ctx) {
         ? await api.patch(`/api/work-orders/${id}`, body)
         : await api.post('/api/work-orders', body);
       toast(res.message || 'تم الحفظ.', 'success');
+      const from = history.state && history.state.from;
+      if (id && typeof from === 'string' && from.startsWith('#/work-orders')) {
+        history.back();
+        return;
+      }
       location.hash = `#/work-orders/${res.order.id}`;
     } catch (err) {
       errBox.textContent = err.message;
