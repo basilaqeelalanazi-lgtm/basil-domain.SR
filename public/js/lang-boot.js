@@ -1,6 +1,6 @@
 (function () {
   try {
-    var lang = localStorage.getItem('sraco-lang');
+    var lang = localStorage.getItem('sraco-lang-v2');
     if (lang === 'en') {
       document.documentElement.lang = 'en';
       document.documentElement.dir = 'ltr';
