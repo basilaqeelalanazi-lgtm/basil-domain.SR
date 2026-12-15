@@ -24,7 +24,16 @@ const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
 };
 
+const ENTITY_SECTIONS = {
+  work_order: 'work-orders', visit: 'visits', contract: 'contracts', contractor: 'contractors',
+};
+
 async function loadEntity(type, id, user) {
+  const sec = ENTITY_SECTIONS[type];
+  if (!sec) throw util.badRequest('نوع السجل غير صحيح.');
+  if (!perms.canSection(user, sec)) {
+    throw util.forbidden('ليس لديك صلاحية الوصول لهذا الملف.');
+  }
   if (user.role === perms.ROLES.TECHNICIAN && type !== 'work_order') {
     throw util.forbidden('ليس لديك صلاحية الوصول لهذا الملف.');
   }

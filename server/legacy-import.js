@@ -264,8 +264,8 @@ async function importUsers({ header, body, dryRun }) {
   const exists = db.prepare('SELECT id FROM users WHERE username = ?');
   const ins = db.prepare(`INSERT INTO users
     (username, password_hash, name, position, role, active, allowed_sites, must_change_password, created_at, updated_at,
-     can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo, show_dashboard, show_contractors, show_admin)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+     can_create_wo, can_edit_wo, can_close_wo, can_deliver_wo, show_dashboard, show_contractors, show_admin, allowed_sections)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const now = Date.now();
   let inserted = 0;
   let skipped = 0;
@@ -279,6 +279,11 @@ async function importUsers({ header, body, dryRun }) {
       if (!dryRun) {
         const role = mapRole(cRole >= 0 ? r[cRole] : '');
         const flag = role === 'technician' ? 0 : 1;
+        const sections = role === 'admin'
+          ? 'dashboard,work-orders,contractors,contracts,visits,reports,activity,users,import-legacy'
+          : (role === 'staff'
+            ? 'dashboard,work-orders,contractors,contracts,visits,reports,activity'
+            : 'work-orders');
         await ins.run(username, hashPassword(password),
           norm(cName >= 0 ? r[cName] : username) || username,
           (cPosition >= 0 ? norm(r[cPosition]) : '') || null,
@@ -286,7 +291,7 @@ async function importUsers({ header, body, dryRun }) {
           mapActive(cActive >= 0 ? r[cActive] : '1'),
           mapSites(cSheets >= 0 ? r[cSheets] : ''),
           now, now,
-          flag, flag, flag, flag, flag, flag, flag);
+          flag, flag, flag, flag, flag, flag, flag, sections);
       }
       inserted++;
     }

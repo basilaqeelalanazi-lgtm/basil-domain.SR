@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { db } = require('../db');
 const { sha256, randomToken } = require('./util');
 const config = require('./config');
+const perms = require('./permissions');
 
 // ---------- كلمات المرور (scrypt) ----------
 function hashPassword(password) {
@@ -35,6 +36,21 @@ const SESSION_CACHE_TTL = 30 * 1000;
 
 function publicUser(row) {
   const isOwner = !!row.is_owner;
+  const hasExplicit = row.allowed_sections !== null && row.allowed_sections !== undefined;
+  const allowedSections = isOwner
+    ? perms.SECTION_KEYS.slice()
+    : (hasExplicit
+      ? perms.normalizeAllowedSections(row.role, row.allowed_sections, false)
+      : perms.deriveLegacySections({
+        role: row.role,
+        isOwner: false,
+        showDashboard: !!row.show_dashboard,
+        showContractors: !!row.show_contractors,
+        showAdmin: !!row.show_admin,
+        hiddenSections: row.hidden_sections,
+      }));
+  const allowedSet = new Set(allowedSections);
+  const hiddenSections = isOwner ? [] : perms.SECTION_KEYS.filter((k) => !allowedSet.has(k));
   return {
     id: row.id,
     username: row.username,
@@ -43,7 +59,8 @@ function publicUser(row) {
     role: row.role,
     isOwner,
     allowedSites: String(row.allowed_sites || '').split(',').map((s) => s.trim()).filter(Boolean),
-    hiddenSections: isOwner ? [] : String(row.hidden_sections || '').split(',').map((s) => s.trim()).filter(Boolean),
+    allowedSections,
+    hiddenSections,
     mustChangePassword: !!row.must_change_password,
     lastLoginAt: row.last_login_at || null,
     avatarUpdatedAt: row.avatar_updated_at || null,
@@ -53,9 +70,9 @@ function publicUser(row) {
     canDeliverWo: !!row.can_deliver_wo,
     maxWoAttachments: Number(row.max_wo_attachments) || 4,
     canDeleteWoAttachments: !!row.can_delete_wo_attachments,
-    showDashboard: !!row.show_dashboard,
-    showContractors: !!row.show_contractors,
-    showAdmin: !!row.show_admin,
+    showDashboard: allowedSet.has('dashboard'),
+    showContractors: allowedSet.has('contractors') || allowedSet.has('contracts') || allowedSet.has('visits'),
+    showAdmin: allowedSet.has('reports') || allowedSet.has('activity') || (row.role === perms.ROLES.ADMIN && (allowedSet.has('users') || allowedSet.has('import-legacy'))),
   };
 }
 
