@@ -16,4 +16,6 @@ jobs:
         with:
           node-version: 24
       - name: Run API tests
-        run: npm test
+        run: |
+          npm ci
+          npm test
