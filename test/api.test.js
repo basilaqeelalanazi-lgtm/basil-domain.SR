@@ -1445,6 +1445,30 @@ test('official warning template generates Excel and printable HTML', async () =>
   assert.match(await print.text(), /ورقة إنذار/);
 });
 
+test('MASTER DATA XLSX preview finds the data sheet and preserves person numbers', async () => {
+  const XLSX = require('xlsx');
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Cover'],['No employee data here']]), 'Cover');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([
+    { PERSON_NUMBER: '00123', EMPLOYEE_NAME: 'Ahmed Ali', PROJECT_NUMBER: 'P001', PROJECT_NAME: 'Project One', IQAMA_NUMBER: '0012345678' },
+  ]), 'MASTER');
+  const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  const fd = new FormData();
+  fd.append('file', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'master.xlsx');
+  const preview = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const data = await preview.json();
+  assert.equal(preview.status, 200, JSON.stringify(data));
+  assert.equal(data.report.sheetName, 'MASTER');
+  assert.ok(
+    data.report.newEmployees.some((row) => row.personNumber === '00123')
+    || data.report.updatedEmployees.some((row) => row.personNumber === '00123'),
+  );
+});
+
 test('migration 018 preserves existing users effective sections without changing access', () => {
   const { DatabaseSync } = require('node:sqlite');
   const migSql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '018_section_permissions.sql'), 'utf8');

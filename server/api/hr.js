@@ -74,10 +74,23 @@ function calculateAge(dateOfBirth) {
 
 function parseRows(buffer, filename) {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) throw util.badRequest('لا يحتوي الملف على ورقة بيانات.');
-  const sheet = workbook.Sheets[sheetName];
-  const records = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+  if (!workbook.SheetNames.length) throw util.badRequest('لا يحتوي الملف على ورقة بيانات.');
+  let sheetName = '';
+  let records = [];
+  for (const candidate of workbook.SheetNames) {
+    const sheet = workbook.Sheets[candidate];
+    const candidateRecords = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+    const hasPersonNumber = candidateRecords.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'));
+    if (hasPersonNumber) {
+      sheetName = candidate;
+      records = candidateRecords;
+      break;
+    }
+  }
+  if (!sheetName) {
+    sheetName = workbook.SheetNames[0];
+    records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
+  }
   if (!records.length) throw util.badRequest('الملف لا يحتوي على سجلات موظفين.');
 
   const mapped = records.map((record) => {
@@ -334,6 +347,8 @@ module.exports = (route) => {
     const { fields, files } = await ctx.multipart();
     if (!files.length) throw util.badRequest('اختر ملف Excel أو CSV للرفع.');
     const file = files[0];
+    const allowedName = /\.(xlsx|xls|csv)$/i.test(file.filename);
+    if (!allowedName) throw util.badRequest('الصيغة المدعومة لملف MASTER DATA هي Excel أو CSV فقط.');
     let parsed;
     try { parsed = parseRows(file.data, file.filename); }
     catch (err) { if (err.status) throw err; throw util.badRequest(`تعذر قراءة الملف: ${err.message}`); }

@@ -141,7 +141,11 @@ export async function render(el) {
         const r = await uploadHrMaster(fd, selected[0] || '');
         showMasterReport(r);
         await loadMaster();
-      } catch (err) { errorToast(err); }
+      } catch (err) {
+        const detail = err?.data?.error?.message || err?.message || 'تعذر رفع ملف MASTER DATA.';
+        toast(detail, 'error');
+        errorToast(new Error(detail));
+      }
     });
     content.querySelectorAll('[data-master-restore]').forEach((button) => button.addEventListener('click', async () => {
       try {
