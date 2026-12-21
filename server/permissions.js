@@ -89,8 +89,7 @@ const ADMIN_ACTIONS = new Set([
   'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
   'visit.create', 'visit.edit', 'visit.delete',
   'contractor.manage', 'contract.manage',
-  'user.manage', 'user.create', 'user.disable', 'activity.view', 'activity.delete',
-  'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
+  'user.manage', 'user.create', 'user.disable', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
 ]);
 
 function actionSet(user) {
@@ -114,7 +113,6 @@ function actionSet(user) {
   if (user.role === ROLES.TECHNICIAN) {
     const set = new Set();
     if (allowed.has('work-orders')) {
-      set.add('wo.note');
       set.add('attach.upload');
       if (user.canDeleteWoAttachments) set.add('attach.delete');
     }
@@ -238,7 +236,6 @@ function canAccess(user, method, pathname) {
     if (method === 'POST') {
       return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname)
         || (pathname === '/api/attachments' && canSection(user, 'work-orders'))
-        || (/^\/api\/work-orders\/\d+\/notes$/.test(pathname) && canSection(user, 'work-orders'))
         || pathname === '/api/translate';
     }
     if (method === 'DELETE') {

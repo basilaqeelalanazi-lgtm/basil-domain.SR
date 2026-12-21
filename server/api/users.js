@@ -37,8 +37,7 @@ function rowAllowedList(row) {
 
 async function countActiveUserManagers() {
   const rows = await db.prepare(`
-    SELECT id, role, is_owner, show_dashboard, show_contractors, show_admin, hidden_sections, allowed_sections,
-           can_create_users, can_disable_users
+    SELECT id, role, is_owner, show_dashboard, show_contractors, show_admin, hidden_sections, allowed_sections
     FROM users WHERE role = 'admin' AND active = 1
   `).all();
   return rows.filter((r) => r.is_owner || rowAllowedList(r).includes('users')).length;
@@ -60,7 +59,6 @@ function normalizeFlags(role, body, existing) {
       can_delete_wo_attachments: 1,
     };
   }
-
   if (role === perms.ROLES.TECHNICIAN) {
     let canDelete = 1;
     if (body.canDeleteWoAttachments !== undefined) canDelete = body.canDeleteWoAttachments ? 1 : 0;
@@ -114,11 +112,6 @@ function resolveAllowedSections(role, body, existing) {
   const hasLegacyFlags = body.showDashboard !== undefined || body.showContractors !== undefined || body.showAdmin !== undefined;
   const hasHidden = body.hiddenSections !== undefined;
   if (!existing) {
-    if (role === perms.ROLES.ADMIN) {
-      return perms.normalizeAllowedSections(role, [
-        'dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity',
-      ], false);
-    }
     return perms.deriveLegacySections({
       role,
       isOwner: false,
@@ -149,9 +142,6 @@ function resolveAllowedSections(role, body, existing) {
     }
     return perms.normalizeAllowedSections(role, [...nextSet], false);
   }
-    if (!existing && role === perms.ROLES.ADMIN) {
-      return ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity'];
-    }
   return perms.normalizeAllowedSections(role, rowAllowedList(existing), false);
 }
 
@@ -267,8 +257,8 @@ module.exports = (route) => {
         password_hash = ?, must_change_password = ?, updated_at = ?,
         can_create_wo = ?, can_edit_wo = ?, can_close_wo = ?, can_deliver_wo = ?,
         max_wo_attachments = ?, can_delete_wo_attachments = ?,
-        show_dashboard = ?, show_contractors = ?, show_admin = ?, hidden_sections = ?, allowed_sections = ?
-        , can_create_users = ?, can_disable_users = ?
+        show_dashboard = ?, show_contractors = ?, show_admin = ?, hidden_sections = ?, allowed_sections = ?,
+        can_create_users = ?, can_disable_users = ?
       WHERE id = ?
     `).run(name, body.position !== undefined ? util.optStr(body.position, 120) : existing.position,
       role, active, allowedSites,

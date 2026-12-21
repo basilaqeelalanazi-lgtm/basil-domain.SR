@@ -301,10 +301,19 @@ export async function renderDetail(el, ctx) {
   function paint() {
     const o = data.order;
     const perms = state.perms;
-    const compact = !!perms.woOnly || !perms.showContractors;
+    const allowedSet = new Set(Array.isArray(perms.allowedSections)
+      ? perms.allowedSections
+      : [
+        ...(perms.showDashboard ? ['dashboard'] : []),
+        'work-orders',
+        ...(!perms.woOnly && perms.showContractors ? ['contractors', 'contracts', 'visits'] : []),
+      ]);
+    const canContractors = allowedSet.has('contractors');
+    const canContracts = allowedSet.has('contracts');
+    const canVisits = allowedSet.has('visits');
 
     const sideContractor = data.contractor ? `
-      <div class="mini-card${compact ? '' : ' clickable'}"${compact ? '' : ` data-goto="#/contractors/${data.contractor.id}"`}>
+      <div class="mini-card${canContractors ? ' clickable' : ''}"${canContractors ? ` data-goto="#/contractors/${data.contractor.id}"` : ''}>
         <div class="mc-head">${icon('contractors')} مقاول الباطن</div>
         <div class="mc-main">${esc(data.contractor.name)}</div>
         <div class="mc-sub">${esc(data.contractor.company || '')}</div>
@@ -312,7 +321,7 @@ export async function renderDetail(el, ctx) {
       </div>` : `<div class="mini-card"><div class="mc-head">${icon('contractors')} مقاول الباطن</div><div class="mc-sub">لم يُربط مقاول بهذا الأمر.</div></div>`;
 
     const sideContract = data.contract ? `
-      <div class="mini-card${compact ? '' : ' clickable'}"${compact ? '' : ` data-goto="#/contracts/${data.contract.id}"`}>
+      <div class="mini-card${canContracts ? ' clickable' : ''}"${canContracts ? ` data-goto="#/contracts/${data.contract.id}"` : ''}>
         <div class="mc-head">${icon('contracts')} العقد المرتبط</div>
         <div class="mc-main">${esc(data.contract.number)}</div>
         <div class="mc-sub">${esc(data.contract.title)}</div>
@@ -377,7 +386,7 @@ export async function renderDetail(el, ctx) {
             <div class="tabs" id="detail-tabs">
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${compact ? ' hidden' : ''}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${canVisits ? '' : ' hidden'}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
@@ -394,9 +403,9 @@ export async function renderDetail(el, ctx) {
           <div class="mini-card">
             <div class="mc-head">${icon('link')} ارتباطات سريعة</div>
             <div style="display:grid;gap:6px">
-              ${compact ? '' : `<a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>`}
+              ${canVisits ? `<a class="fs-12" href="#/visits?workOrderId=${o.id}">${icon('visits', 'icon-sm')} كل زيارات هذا الأمر</a>` : ''}
               <a class="fs-12" href="#/work-orders?status=all&contractorId=${o.contractor_id || ''}">${icon('orders', 'icon-sm')} أوامر المقاول</a>
-              ${!compact && data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
+              ${canContracts && data.contract ? `<a class="fs-12" href="#/contracts/${data.contract.id}">${icon('contracts', 'icon-sm')} تفاصيل العقد</a>` : ''}
             </div>
           </div>
         </aside>

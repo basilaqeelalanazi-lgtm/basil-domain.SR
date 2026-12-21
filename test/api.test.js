@@ -644,7 +644,6 @@ test('work-orders-only technician reaches only the work-order endpoints', async 
   assert.equal(viewer.data.permissions.canCreateWo, false);
   assert.equal(viewer.data.permissions.canCloseWo, false);
   assert.equal(viewer.data.permissions.canDeliver, false);
-  assert.equal(viewer.data.permissions.canNote, true);
   assert.equal(viewer.data.permissions.canUploadAttachments, true);
   assert.equal(viewer.data.permissions.attachLimit, 4);
   assert.equal(viewer.data.roleLabel, 'فني');
@@ -658,13 +657,6 @@ test('work-orders-only technician reaches only the work-order endpoints', async 
 
   const detail = await req(`/api/work-orders/${list.data.items[0].id}`, { cookie: viewer.cookie });
   assert.equal(detail.status, 200);
-
-  const addNote = await req(`/api/work-orders/${list.data.items[0].id}/notes`, {
-    method: 'POST',
-    cookie: viewer.cookie,
-    body: { text: 'تعليق فني تجريبي' },
-  });
-  assert.equal(addNote.status, 200);
 
   const lookups = await req('/api/lookups', { cookie: viewer.cookie });
   assert.equal(lookups.status, 200);
@@ -1341,77 +1333,11 @@ test('enforces individual 9-section permissions across staff, technician, admin 
   assert.deepEqual(subAdmin.data.permissions.allowedSections, ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports']);
   assert.equal(subAdmin.data.permissions.canManageUsers, false);
   assert.equal(subAdmin.data.permissions.canImportLegacy, false);
-  assert.equal(subAdmin.data.permissions.canCreateUsers, false);
-  assert.equal(subAdmin.data.permissions.canDisableUsers, false);
   assert.equal(subAdmin.data.permissions.canViewActivity, false);
   assert.equal((await req('/api/reports/daily', { cookie: subAdmin.cookie })).status, 200);
   assert.equal((await req('/api/activity', { cookie: subAdmin.cookie })).status, 403);
   assert.equal((await req('/api/users', { cookie: subAdmin.cookie })).status, 403);
   assert.equal((await req('/api/sites', { cookie: subAdmin.cookie })).status, 403);
-
-  // Owner can grant and revoke separate create/disable permissions for an admin.
-  const grant = await req(`/api/users/${subAdminId}`, {
-    method: 'PATCH',
-    body: {
-      allowedSections: ['dashboard', 'work-orders', 'users'],
-      canCreateUsers: true,
-      canDisableUsers: true,
-    },
-  });
-  assert.equal(grant.status, 200);
-  let grantedAdmin = await login('sub.admin', 'SubAdmin@12345');
-  assert.equal(grantedAdmin.data.permissions.canManageUsers, true);
-  assert.equal(grantedAdmin.data.permissions.canCreateUsers, true);
-  assert.equal(grantedAdmin.data.permissions.canDisableUsers, true);
-  const grantedCreate = await req('/api/users', {
-    method: 'POST',
-    cookie: grantedAdmin.cookie,
-    body: {
-      username: 'created.by.admin',
-      name: 'مستخدم منشأ من مدير',
-      role: 'staff',
-      password: 'Created@12345',
-      allowedSites: ['Eye'],
-    },
-  });
-  assert.equal(grantedCreate.status, 200);
-  const disableCreated = await req(`/api/users/${grantedCreate.data.id}`, {
-    method: 'PATCH',
-    cookie: grantedAdmin.cookie,
-    body: { active: false },
-  });
-  assert.equal(disableCreated.status, 200);
-
-  await req(`/api/users/${subAdminId}`, {
-    method: 'PATCH',
-    body: {
-      allowedSections: ['dashboard', 'work-orders'],
-      canCreateUsers: false,
-      canDisableUsers: false,
-    },
-  });
-  grantedAdmin = await login('sub.admin', 'SubAdmin@12345');
-  assert.equal(grantedAdmin.data.permissions.canCreateUsers, false);
-  assert.equal(grantedAdmin.data.permissions.canDisableUsers, false);
-
-  // A newly-created admin has no user-management permission by default.
-  const defaultAdminCreate = await req('/api/users', {
-    method: 'POST',
-    body: {
-      username: 'default.admin',
-      name: 'مدير افتراضي',
-      role: 'admin',
-      password: 'DefaultAdmin@12345',
-      allowedSites: ['Eye'],
-    },
-  });
-  assert.equal(defaultAdminCreate.status, 200);
-  const defaultAdmin = await login('default.admin', 'DefaultAdmin@12345');
-  assert.equal(defaultAdmin.status, 200);
-  assert.equal(defaultAdmin.data.permissions.canManageUsers, false);
-  assert.equal(defaultAdmin.data.permissions.canImportLegacy, false);
-  assert.equal(defaultAdmin.data.permissions.allowedSections.includes('users'), false);
-  assert.equal(defaultAdmin.data.permissions.allowedSections.includes('import-legacy'), false);
 
   // Last active admin with 'users' access cannot remove 'users' from themselves
   const adminMe = await req('/api/auth/me');

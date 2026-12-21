@@ -309,8 +309,8 @@ export function openForm(user, onDone) {
       <div class="field">
         <label>صلاحيات إدارة حسابات المستخدمين</label>
         <div style="display:grid;gap:8px">
-          <label class="checkbox"><input type="checkbox" name="canCreateUsers" ${isNew ? '' : (user?.can_create_users ? 'checked' : '')}> يسمح لإنشاء حسابات مستخدمين جديدة</label>
-          <label class="checkbox"><input type="checkbox" name="canDisableUsers" ${isNew ? '' : (user?.can_disable_users ? 'checked' : '')}> يسمح بتعطيل وتفعيل وحذف حسابات المستخدمين</label>
+          <label class="checkbox"><input type="checkbox" name="canCreateUsers" ${isNew ? '' : (user?.can_create_users ? 'checked' : '')}> السماح بإنشاء حسابات مستخدمين جديدة</label>
+          <label class="checkbox"><input type="checkbox" name="canDisableUsers" ${isNew ? '' : (user?.can_disable_users ? 'checked' : '')}> السماح بتعطيل وتفعيل وحذف حسابات المستخدمين</label>
         </div>
       </div>
     </div>
@@ -402,10 +402,8 @@ export function openForm(user, onDone) {
     form.querySelector('#uf-admin-user-box').style.display = role === 'admin' ? '' : 'none';
     form.querySelector('#uf-staff-actions').style.display = role === 'staff' ? '' : 'none';
     if (!sectionsDirty) {
-      sectionBoxes.forEach((b) => {
-        const adminOnly = b.dataset.adminOnly === '1';
-        b.checked = role === 'admin' && !adminOnly;
-      });
+      const checkAll = role === 'admin';
+      sectionBoxes.forEach((b) => { b.checked = checkAll; });
     }
     sectionBoxes.forEach((b) => {
       const adminOnly = b.dataset.adminOnly === '1';
