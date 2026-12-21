@@ -466,7 +466,14 @@ module.exports = (route) => {
     if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
     let report = null;
     try { report = version.change_report ? JSON.parse(version.change_report) : null; } catch (_) { report = null; }
-    return { versionId: id, status: report?.status || 'ready', report: report?.status ? (report.status === 'ready' ? report : null) : report };
+    const status = report?.status === 'processing'
+      ? 'processing'
+      : report?.status === 'error'
+        ? 'error'
+        : report?.status === 'ready'
+          ? 'ready'
+          : 'ready';
+    return { versionId: id, status, report: report || {} };
   });
 
   route('POST', '/api/hr/master/:id/approve', { action: 'hr.master.approve' }, async (ctx) => {

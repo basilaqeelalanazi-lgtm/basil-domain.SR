@@ -146,7 +146,7 @@ export async function render(el) {
               await new Promise((resolve) => setTimeout(resolve, 1000));
               try {
                 const status = await api.get(`/api/hr/master/${r.versionId}/status`);
-                if (status.status === 'ready') {
+                if (status.status === 'ready' && status.report) {
                   showMasterReport({ versionId:r.versionId, report:status.report });
                   await loadMaster();
                   return;
@@ -181,6 +181,10 @@ export async function render(el) {
   }
 
   function showMasterReport(r) {
+    if (!r || !r.report) {
+      toast('تقرير المعاينة غير جاهز بعد، حاول تحديث الحالة.', 'error');
+      return;
+    }
     const report = r.report;
     const m = modal({
       title: 'تقرير مقارنة MASTER DATA',
