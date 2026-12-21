@@ -56,8 +56,6 @@ const ROUTES = [
   { re: /^\/profile\/?$/, name: 'profile', nav: '', section: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
 ];
 
-const WO_VIEWER_ROUTES = new Set(['work-orders', 'order-detail', 'profile']);
-
 /* ---------------- Theme ---------------- */
 function applyTheme(theme) {
   state.theme = theme;
@@ -128,22 +126,12 @@ function fillUserUI() {
 
   const nav = document.querySelector('.sidebar-nav');
   if (nav) {
-    const show = {
-      home: !!state.perms.showDashboard,
-      ops: true,
-      contractors: !!state.perms.showContractors,
-      admin: !!state.perms.showAdmin,
-    };
-    const hidden = new Set(state.perms.hiddenSections || []);
-    nav.querySelectorAll('[data-section]').forEach((el) => {
-      let visible = !!show[el.dataset.section];
-      if (el.classList.contains('nav-item')) {
-        const routeKey = (el.dataset.route || '').replace(/^#\//, '');
-        const perm = el.dataset.perm;
-        if (hidden.has(ROUTE_SECTION[routeKey] || routeKey)) visible = false;
-        if (perm && !state.perms[perm]) visible = false;
-        if (state.perms.woOnly && el.dataset.route !== '#/work-orders') visible = false;
-      }
+    nav.querySelectorAll('.nav-item[data-route]').forEach((el) => {
+      const routeKey = (el.dataset.route || '').replace(/^#\//, '');
+      const secKey = ROUTE_SECTION[routeKey] || routeKey;
+      const perm = el.dataset.perm;
+      let visible = sectionAllowed(secKey);
+      if (perm && !state.perms[perm]) visible = false;
       el.classList.toggle('hidden', !visible);
     });
     nav.querySelectorAll('.nav-section').forEach((secEl) => {
@@ -156,23 +144,24 @@ function fillUserUI() {
       secEl.classList.toggle('hidden', !hasVisible);
     });
   }
+  $('#global-search')?.classList.toggle('hidden', !sectionAllowed('work-orders'));
 }
 
 const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 
-function navSectionAllowed(key) {
+function sectionAllowed(key) {
   const p = state.perms;
-  const hidden = new Set(p.hiddenSections || []);
-  if (hidden.has(key)) return false;
-  if (p.woOnly) return key === 'work-orders';
-  if (key === 'dashboard') return !!p.showDashboard;
-  if (key === 'work-orders') return true;
-  if (key === 'contractors' || key === 'contracts' || key === 'visits') return !!p.showContractors;
-  if (key === 'reports') return !!p.showAdmin;
-  if (key === 'activity') return !!p.showAdmin && !!p.canViewActivity;
-  if (key === 'users') return !!p.showAdmin && !!p.canManageUsers;
-  if (key === 'import-legacy') return !!p.showAdmin && !!p.canImportLegacy;
-  return false;
+  if (Array.isArray(p.allowedSections)) return p.allowedSections.includes(key);
+  return !(p.hiddenSections || []).includes(key);
+}
+
+function navSectionAllowed(key) {
+  if (!sectionAllowed(key)) return false;
+  const p = state.perms;
+  if (key === 'activity') return !!p.canViewActivity;
+  if (key === 'users') return !!p.canManageUsers;
+  if (key === 'import-legacy') return !!p.canImportLegacy;
+  return true;
 }
 
 function homeHash() {
@@ -182,11 +171,8 @@ function homeHash() {
 
 function routeAllowed(found) {
   if (found.perm && !state.perms[found.perm]) return false;
-  if (found.section === 'home' && !state.perms.showDashboard) return false;
-  if (found.section === 'contractors' && !state.perms.showContractors) return false;
-  if (found.section === 'admin' && !state.perms.showAdmin) return false;
   const section = ROUTE_SECTION[found.name];
-  if (section && (state.perms.hiddenSections || []).includes(section)) return false;
+  if (section && !sectionAllowed(section)) return false;
   return true;
 }
 
@@ -249,7 +235,7 @@ async function handleLogout() {
 /* ---------------- Routing ---------------- */
 function parseHash() {
   let raw = location.hash.replace(/^#/, '');
-  if (!raw) raw = state.perms.showDashboard ? '/dashboard' : '/work-orders';
+  if (!raw) raw = homeHash().replace(/^#/, '');
   const idx = raw.indexOf('?');
   const path = idx >= 0 ? raw.slice(0, idx) : raw;
   const query = Object.fromEntries(new URLSearchParams(idx >= 0 ? raw.slice(idx + 1) : ''));
@@ -424,8 +410,18 @@ async function renderRoute(opts = {}) {
     setPageTitle('صفحة غير موجودة', '');
     highlightNav('');
     const home = homeHash();
-    const homeLabel = state.perms.showDashboard ? 'لوحة التحكم' : 'أوامر العمل';
-    const homeIcon = state.perms.showDashboard ? 'dashboard' : 'orders';
+    const homeMeta = {
+      '#/dashboard': ['لوحة التحكم', 'dashboard'],
+      '#/work-orders': ['أوامر العمل', 'orders'],
+      '#/contractors': ['مقاولو الباطن', 'contractors'],
+      '#/contracts': ['العقود', 'contracts'],
+      '#/visits': ['زيارات المقاولين', 'visits'],
+      '#/reports': ['التقارير اليومية', 'reports'],
+      '#/activity': ['سجل العمليات', 'activity'],
+      '#/users': ['المستخدمون والصلاحيات', 'users-cog'],
+      '#/import-legacy': ['استيراد البيانات', 'upload'],
+    };
+    const [homeLabel, homeIcon] = homeMeta[home] || ['الملف الشخصي', 'user'];
     viewEl.innerHTML = `<div class="panel" style="padding:70px 20px;text-align:center">
       <div class="text-muted">${icon('search', 'icon-lg')}</div>
       <h2 style="margin:12px 0 6px">الصفحة غير موجودة</h2>
@@ -433,11 +429,6 @@ async function renderRoute(opts = {}) {
       <a class="btn btn-primary mt-3" href="${home}">${icon(homeIcon)} ${homeLabel}</a>
     </div>`;
     translateDom(viewEl);
-    return;
-  }
-
-  if (state.perms.woOnly && !WO_VIEWER_ROUTES.has(found.name)) {
-    location.hash = '#/work-orders';
     return;
   }
 

@@ -9,9 +9,9 @@ import {
 } from '../ui.js';
 
 const ROLE_HINTS = {
-  admin: 'مدير النظام يرى جميع الأقسام ويملك كافة الصلاحيات.',
-  technician: 'الفني يرى أوامر العمل فقط، ويمكنك تحديد عدد الصور وصلاحية الحذف له.',
-  staff: 'اختر ما يظهر للموظف وما يُسمح له به.',
+  admin: 'مدير النظام يملك كافة الصلاحيات في الأقسام المحددة له.',
+  technician: 'الفني للعرض فقط في الأقسام المحددة له، ويمكنك تحديد حد الصور وصلاحية الحذف له.',
+  staff: 'اختر الأقسام المسموح للموظف بدخولها وما يُسمح له به.',
 };
 
 const STAFF_ACTION_FLAGS = [
@@ -21,19 +21,37 @@ const STAFF_ACTION_FLAGS = [
   ['canDeliverWo', 'تسليم أوامر العمل', true],
 ];
 
-const STAFF_VISIBILITY_FLAGS = [
-  ['showDashboard', 'إظهار الرئيسية (لوحة التحكم)', false],
-  ['showContractors', 'إظهار المقاولات (المقاولون، العقود، الزيارات)', false],
-  ['showAdmin', 'إظهار الإدارة والتحليلات (التقارير وسجل العمليات)', false],
-];
-
+const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
 const STAFF_LIMIT_MAX = 50;
 
 const FLAG_COLS = {
   canCreateWo: 'can_create_wo', canCloseWo: 'can_close_wo', canEditWo: 'can_edit_wo',
   canDeliverWo: 'can_deliver_wo', canDeleteWoAttachments: 'can_delete_wo_attachments',
-  showDashboard: 'show_dashboard', showContractors: 'show_contractors', showAdmin: 'show_admin',
 };
+
+function initialUserSections(user) {
+  if (!user) return new Set();
+  if (user.allowed_sections !== null && user.allowed_sections !== undefined) {
+    return new Set(String(user.allowed_sections).split(',').map((s) => s.trim()).filter(Boolean));
+  }
+  const hidden = new Set(String(user.hidden_sections || '').split(',').map((s) => s.trim()).filter(Boolean));
+  const out = new Set();
+  if (user.role === 'admin') {
+    for (const s of SECTION_DEFS) if (!hidden.has(s.key)) out.add(s.key);
+  } else if (user.role === 'technician') {
+    if (!hidden.has('work-orders')) out.add('work-orders');
+  } else {
+    if (!hidden.has('work-orders')) out.add('work-orders');
+    if (user.show_dashboard && !hidden.has('dashboard')) out.add('dashboard');
+    if (user.show_contractors) {
+      for (const k of ['contractors', 'contracts', 'visits']) if (!hidden.has(k)) out.add(k);
+    }
+    if (user.show_admin) {
+      for (const k of ['reports', 'activity']) if (!hidden.has(k)) out.add(k);
+    }
+  }
+  return out;
+}
 
 function sitesText(raw) {
   return String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -53,7 +71,7 @@ export async function render(el, ctx) {
     ${viewHeader({
       title: 'إدارة المستخدمين',
       sub: 'إدارة حسابات المستخدمين وأدوارهم ومواقعهم.',
-      actions: `<button type="button" class="btn btn-primary" id="us-add">${icon('plus')} مستخدم جديد</button>`,
+      actions: `${state.perms.canCreateUsers ? `<button type="button" class="btn btn-primary" id="us-add">${icon('plus')} مستخدم جديد</button>` : ''}`,
     })}
     <div class="toolbar">
       <div class="search-field">${icon('search')}
@@ -194,10 +212,10 @@ export async function render(el, ctx) {
       <td class="cell-actions">
         ${u.is_owner ? `<span class="badge badge-amber" title="حساب محمي لا يمكن تعديله أو تعطيله أو حذفه">${icon('lock', 'icon-sm')} محمي</span>` : `
         <button type="button" class="row-icon-btn" data-edit="${u.id}" title="تعديل">${icon('edit')}</button>
-        ${u.id !== state.user.id ? (u.active
+        ${state.perms.canDisableUsers && u.id !== state.user.id ? (u.active
           ? `<button type="button" class="row-icon-btn danger" data-disable="${u.id}" title="تعطيل">${icon('lock')}</button>`
           : `<button type="button" class="row-icon-btn" data-enable="${u.id}" title="تفعيل">${icon('check-circle')}</button>`) : ''}
-        ${u.id !== state.user.id ? `<button type="button" class="row-icon-btn danger" data-del="${u.id}" title="حذف نهائي">${icon('trash')}</button>` : ''}`}
+        ${state.perms.canDisableUsers && u.id !== state.user.id ? `<button type="button" class="row-icon-btn danger" data-del="${u.id}" title="حذف نهائي">${icon('trash')}</button>` : ''}`}
       </td>
     </tr>`).join('');
 
@@ -255,7 +273,7 @@ export async function render(el, ctx) {
   function paintAndLoad() { load(); }
 
   el.querySelector('#us-q').addEventListener('input', (e) => { q = e.target.value.trim(); paint(); });
-  el.querySelector('#us-add').addEventListener('click', () => openForm(null, load));
+  el.querySelector('#us-add')?.addEventListener('click', () => openForm(null, load));
   el.querySelector('#site-add').addEventListener('click', () => openSiteForm(null));
 
   await Promise.all([load(), loadSites()]);
@@ -287,6 +305,15 @@ export function openForm(user, onDone) {
         hint: isNew ? '8 أحرف على الأقل — سيُطلب من المستخدم تغييرها عند أول دخول' : 'عند التعيين سيُطلب من المستخدم تغييرها عند أول دخول',
       })}
     </div>
+    <div id="uf-admin-user-box" style="display:none;margin-top:10px">
+      <div class="field">
+        <label>صلاحيات إدارة حسابات المستخدمين</label>
+        <div style="display:grid;gap:8px">
+          <label class="checkbox"><input type="checkbox" name="canCreateUsers" ${isNew ? '' : (user?.can_create_users ? 'checked' : '')}> يسمح لإنشاء حسابات مستخدمين جديدة</label>
+          <label class="checkbox"><input type="checkbox" name="canDisableUsers" ${isNew ? '' : (user?.can_disable_users ? 'checked' : '')}> يسمح بتعطيل وتفعيل وحذف حسابات المستخدمين</label>
+        </div>
+      </div>
+    </div>
     <div id="uf-staff-box" style="display:none;margin-top:6px">
       <div class="field" id="uf-staff-actions">
         <label>صلاحيات أوامر العمل</label>
@@ -308,29 +335,22 @@ export function openForm(user, onDone) {
           </div>
         </div>
       </div>
-      <div class="field" id="uf-staff-visibility" style="margin-top:10px">
-        <label>إظهار الأقسام</label>
-        <div class="hint" style="margin-bottom:6px">إذا لم يتم تحديد «إظهار» يُحجب القسم عن الموظف.</div>
-        <div style="display:grid;gap:8px" id="uf-visibility-flags">
-          ${STAFF_VISIBILITY_FLAGS.map(([k, label, dflt]) => {
-            const checked = isNew ? dflt : !!user[FLAG_COLS[k]];
-            return `<label class="checkbox"><input type="checkbox" name="${k}" ${checked ? 'checked' : ''}> ${label}</label>`;
-          }).join('')}
-        </div>
+    </div>
+    <div class="field" id="uf-sections-box" style="margin-top:10px">
+      <label>إظهار الأقسام</label>
+      <div class="hint" style="margin-bottom:6px">ضع علامة «صح» على كل قسم تريد إظهاره والسماح للمستخدم بدخوله — أي قسم بدون «صح» سيختفي ويُرفض الدخول إليه.</div>
+      <label class="checkbox" style="font-weight:600"><input type="checkbox" id="uf-select-all"> تحديد الكل</label>
+      <div style="display:grid;gap:8px;margin-top:8px" id="uf-allowed-sections">
+        ${(() => {
+          const initial = initialUserSections(user);
+          return SECTION_DEFS.map((s) => {
+            const adminOnly = ADMIN_ONLY_SECTIONS.has(s.key);
+            const checked = !isNew && initial.has(s.key);
+            return `<label class="checkbox"><input type="checkbox" name="allowSection" value="${esc(s.key)}" ${adminOnly ? 'data-admin-only="1"' : ''} ${checked ? 'checked' : ''}> <span>${esc(s.group)}</span> — <span>${esc(s.label)}</span>${adminOnly ? ' <span class="fs-11 text-muted">(للمدير فقط)</span>' : ''}</label>`;
+          }).join('');
+        })()}
       </div>
     </div>
-    ${state.user?.isOwner && !user?.is_owner ? `
-    <div class="field" style="margin-top:6px">
-      <label>حجب الأقسام عن هذا المستخدم</label>
-      <div class="hint" style="margin-bottom:6px">ضع علامة على أي قسم تريد حجبه عن هذا المستخدم، أو «حجب الكل» لحجب جميع الأقسام.</div>
-      <label class="checkbox" style="font-weight:600"><input type="checkbox" id="uf-hide-all"> حجب الكل</label>
-      <div style="display:grid;gap:8px;margin-top:8px" id="uf-hidden-sections">
-        ${SECTION_DEFS.map((s) => {
-          const hidden = String(user?.hidden_sections || '').split(',').includes(s.key);
-          return `<label class="checkbox"><input type="checkbox" name="hideSection" value="${esc(s.key)}" ${hidden ? 'checked' : ''}> <span>${esc(s.group)}</span> — <span>${esc(s.label)}</span></label>`;
-        }).join('')}
-      </div>
-    </div>` : ''}
     <div class="field" style="margin-top:6px">
       <label>المواقع المسموحة</label>
       <div class="flex-center gap-3" id="uf-sites" style="flex-wrap:wrap">
@@ -353,16 +373,25 @@ export function openForm(user, onDone) {
   const roleHint = form.querySelector('#uf-role-hint');
   const staffBox = form.querySelector('#uf-staff-box');
   const siteBoxes = [...form.querySelectorAll('#uf-sites input')];
-  const hideBoxes = [...form.querySelectorAll('input[name=hideSection]')];
-  const hideAll = form.querySelector('#uf-hide-all');
-  if (hideAll) {
-    const syncAll = () => { hideAll.checked = hideBoxes.length > 0 && hideBoxes.every((b) => b.checked); };
-    hideAll.addEventListener('change', () => {
-      hideBoxes.forEach((b) => { b.checked = hideAll.checked; });
-    });
-    hideBoxes.forEach((b) => b.addEventListener('change', syncAll));
-    syncAll();
+  const sectionBoxes = [...form.querySelectorAll('input[name=allowSection]')];
+  const selectAll = form.querySelector('#uf-select-all');
+  let sectionsDirty = !isNew;
+
+  function syncSelectAll() {
+    const enabled = sectionBoxes.filter((b) => !b.disabled);
+    selectAll.checked = enabled.length > 0 && enabled.every((b) => b.checked);
   }
+
+  selectAll.addEventListener('change', () => {
+    sectionsDirty = true;
+    sectionBoxes.forEach((b) => {
+      if (!b.disabled) b.checked = selectAll.checked;
+    });
+  });
+  sectionBoxes.forEach((b) => b.addEventListener('change', () => {
+    sectionsDirty = true;
+    syncSelectAll();
+  }));
 
   function applyRoleRule() {
     const role = roleSel.value;
@@ -370,8 +399,22 @@ export function openForm(user, onDone) {
     translateDom(roleHint);
     const showImages = role === 'staff' || role === 'technician';
     staffBox.style.display = showImages ? '' : 'none';
+    form.querySelector('#uf-admin-user-box').style.display = role === 'admin' ? '' : 'none';
     form.querySelector('#uf-staff-actions').style.display = role === 'staff' ? '' : 'none';
-    form.querySelector('#uf-staff-visibility').style.display = role === 'staff' ? '' : 'none';
+    if (!sectionsDirty) {
+      sectionBoxes.forEach((b) => {
+        const adminOnly = b.dataset.adminOnly === '1';
+        b.checked = role === 'admin' && !adminOnly;
+      });
+    }
+    sectionBoxes.forEach((b) => {
+      const adminOnly = b.dataset.adminOnly === '1';
+      b.disabled = adminOnly && role !== 'admin';
+      if (b.disabled) b.checked = false;
+      const lbl = b.closest('label');
+      if (lbl) lbl.style.opacity = b.disabled ? '0.55' : '';
+    });
+    syncSelectAll();
   }
   roleSel.addEventListener('change', applyRoleRule);
   applyRoleRule();
@@ -396,11 +439,15 @@ export function openForm(user, onDone) {
       phone: get('phone').value.trim() || null,
       email: get('email').value.trim() || null,
       allowedSites: siteBoxes.filter((c) => c.checked).map((c) => c.value),
+      allowedSections: sectionBoxes.filter((c) => c.checked && !c.disabled).map((c) => c.value),
     };
+    if (selectedRole === 'admin') {
+      payload.canCreateUsers = !!get('canCreateUsers').checked;
+      payload.canDisableUsers = !!get('canDisableUsers').checked;
+    }
     if (selectedRole === 'staff' || selectedRole === 'technician') {
       if (selectedRole === 'staff') {
         for (const [k] of STAFF_ACTION_FLAGS) payload[k] = !!get(k).checked;
-        for (const [k] of STAFF_VISIBILITY_FLAGS) payload[k] = !!get(k).checked;
       }
       payload.canDeleteWoAttachments = !!get('canDeleteWoAttachments').checked;
       const maxRaw = String(get('maxWoAttachments').value).trim();
@@ -411,9 +458,6 @@ export function openForm(user, onDone) {
         return;
       }
       payload.maxWoAttachments = maxVal;
-    }
-    if (state.user?.isOwner && hideBoxes.length) {
-      payload.hiddenSections = hideBoxes.filter((c) => c.checked).map((c) => c.value);
     }
     if (isNew) {
       payload.username = get('username').value.trim();

@@ -644,6 +644,7 @@ test('work-orders-only technician reaches only the work-order endpoints', async 
   assert.equal(viewer.data.permissions.canCreateWo, false);
   assert.equal(viewer.data.permissions.canCloseWo, false);
   assert.equal(viewer.data.permissions.canDeliver, false);
+  assert.equal(viewer.data.permissions.canNote, true);
   assert.equal(viewer.data.permissions.canUploadAttachments, true);
   assert.equal(viewer.data.permissions.attachLimit, 4);
   assert.equal(viewer.data.roleLabel, 'فني');
@@ -657,6 +658,13 @@ test('work-orders-only technician reaches only the work-order endpoints', async 
 
   const detail = await req(`/api/work-orders/${list.data.items[0].id}`, { cookie: viewer.cookie });
   assert.equal(detail.status, 200);
+
+  const addNote = await req(`/api/work-orders/${list.data.items[0].id}/notes`, {
+    method: 'POST',
+    cookie: viewer.cookie,
+    body: { text: 'تعليق فني تجريبي' },
+  });
+  assert.equal(addNote.status, 200);
 
   const lookups = await req('/api/lookups', { cookie: viewer.cookie });
   assert.equal(lookups.status, 200);
@@ -1232,4 +1240,253 @@ test('uploads, serves and removes a profile photo', async () => {
 
   const gone = await fetch(`${BASE}/api/avatar/${adminId}`, { headers: { Cookie: adminCookie } });
   assert.equal(gone.status, 404);
+});
+
+test('enforces individual 9-section permissions across staff, technician, admin and protects owner', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { visitId } = globalThis.__testIds;
+
+  // 1) Staff with only contracts & reports (unchecked sections are denied; admin-only sections stripped)
+  const staffCreate = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'staff.sections',
+      name: 'موظف أقسام محددة',
+      role: 'staff',
+      password: 'Sections@12345',
+      allowedSites: ['Eye'],
+      allowedSections: ['contracts', 'reports', 'users', 'import-legacy'],
+    },
+  });
+  assert.equal(staffCreate.status, 200);
+  const staffId = staffCreate.data.id;
+
+  let staff = await login('staff.sections', 'Sections@12345');
+  assert.equal(staff.status, 200);
+  assert.deepEqual(staff.data.permissions.allowedSections, ['contracts', 'reports']);
+  assert.equal(staff.data.permissions.canManageUsers, false);
+  assert.equal(staff.data.permissions.canImportLegacy, false);
+  assert.equal((await req('/api/contracts', { cookie: staff.cookie })).status, 200);
+  assert.equal((await req('/api/reports/daily', { cookie: staff.cookie })).status, 200);
+  assert.equal((await req('/api/lookups', { cookie: staff.cookie })).status, 200);
+  for (const p of ['/api/dashboard', '/api/work-orders', '/api/contractors', '/api/visits', '/api/activity', '/api/users', '/api/sites', '/api/drive/status']) {
+    assert.equal((await req(p, { cookie: staff.cookie })).status, 403, `${p} must be forbidden when unchecked`);
+  }
+
+  // Attachment isolation: staff allowed work-orders only cannot download a visit attachment
+  await req(`/api/users/${staffId}`, { method: 'PATCH', body: { allowedSections: ['work-orders'] } });
+  staff = await login('staff.sections', 'Sections@12345');
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  let visitAttId;
+  try {
+    const info = sqlite.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
+      VALUES ('visit', ?, 'visit-secret.txt', 'visit-secret.txt', 'text/plain', 6, 'admin', ?, ?)
+    `).run(visitId, Date.now(), Buffer.from('secret'));
+    visitAttId = Number(info.lastInsertRowid);
+  } finally {
+    sqlite.close();
+  }
+  assert.equal((await req(`/api/attachments/${visitAttId}`, { cookie: staff.cookie })).status, 403);
+
+  // Empty allowedSections denies all 9 sections including lookups & work-orders
+  await req(`/api/users/${staffId}`, { method: 'PATCH', body: { allowedSections: [] } });
+  staff = await login('staff.sections', 'Sections@12345');
+  assert.deepEqual(staff.data.permissions.allowedSections, []);
+  for (const p of ['/api/dashboard', '/api/work-orders', '/api/contractors', '/api/contracts', '/api/visits', '/api/reports/daily', '/api/activity', '/api/users', '/api/lookups']) {
+    assert.equal((await req(p, { cookie: staff.cookie })).status, 403, `${p} must be forbidden when all sections are unchecked`);
+  }
+  assert.equal((await req('/api/auth/me', { cookie: staff.cookie })).status, 200);
+
+  // 2) Technician with individual sections (e.g. dashboard + visits, without work-orders)
+  const techCreate = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'tech.sections',
+      name: 'فني أقسام محددة',
+      role: 'technician',
+      password: 'TechSec@12345',
+      allowedSites: ['Eye'],
+      allowedSections: ['dashboard', 'visits', 'users', 'import-legacy'],
+    },
+  });
+  assert.equal(techCreate.status, 200);
+  const tech = await login('tech.sections', 'TechSec@12345');
+  assert.equal(tech.status, 200);
+  assert.deepEqual(tech.data.permissions.allowedSections, ['dashboard', 'visits']);
+  assert.equal(tech.data.permissions.woOnly, false);
+  assert.equal((await req('/api/dashboard', { cookie: tech.cookie })).status, 200);
+  assert.equal((await req('/api/visits', { cookie: tech.cookie })).status, 200);
+  assert.equal((await req('/api/work-orders', { cookie: tech.cookie })).status, 403);
+  assert.equal((await req('/api/users', { cookie: tech.cookie })).status, 403);
+  // Still read-only on visits
+  assert.equal((await req('/api/visits', { method: 'POST', cookie: tech.cookie, body: { contractorId: globalThis.__testIds.contractorId, visitDate: '2026-12-20' } })).status, 403);
+
+  // 3) Non-owner admin can be restricted per-section; last user-manager cannot lose 'users'; owner is protected
+  const subAdminCreate = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'sub.admin',
+      name: 'مدير محدود',
+      role: 'admin',
+      password: 'SubAdmin@12345',
+      allowedSites: ['Eye', 'Dhahran'],
+      allowedSections: ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports'],
+    },
+  });
+  assert.equal(subAdminCreate.status, 200);
+  const subAdminId = subAdminCreate.data.id;
+  const subAdmin = await login('sub.admin', 'SubAdmin@12345');
+  assert.equal(subAdmin.status, 200);
+  assert.deepEqual(subAdmin.data.permissions.allowedSections, ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports']);
+  assert.equal(subAdmin.data.permissions.canManageUsers, false);
+  assert.equal(subAdmin.data.permissions.canImportLegacy, false);
+  assert.equal(subAdmin.data.permissions.canCreateUsers, false);
+  assert.equal(subAdmin.data.permissions.canDisableUsers, false);
+  assert.equal(subAdmin.data.permissions.canViewActivity, false);
+  assert.equal((await req('/api/reports/daily', { cookie: subAdmin.cookie })).status, 200);
+  assert.equal((await req('/api/activity', { cookie: subAdmin.cookie })).status, 403);
+  assert.equal((await req('/api/users', { cookie: subAdmin.cookie })).status, 403);
+  assert.equal((await req('/api/sites', { cookie: subAdmin.cookie })).status, 403);
+
+  // Owner can grant and revoke separate create/disable permissions for an admin.
+  const grant = await req(`/api/users/${subAdminId}`, {
+    method: 'PATCH',
+    body: {
+      allowedSections: ['dashboard', 'work-orders', 'users'],
+      canCreateUsers: true,
+      canDisableUsers: true,
+    },
+  });
+  assert.equal(grant.status, 200);
+  let grantedAdmin = await login('sub.admin', 'SubAdmin@12345');
+  assert.equal(grantedAdmin.data.permissions.canManageUsers, true);
+  assert.equal(grantedAdmin.data.permissions.canCreateUsers, true);
+  assert.equal(grantedAdmin.data.permissions.canDisableUsers, true);
+  const grantedCreate = await req('/api/users', {
+    method: 'POST',
+    cookie: grantedAdmin.cookie,
+    body: {
+      username: 'created.by.admin',
+      name: 'مستخدم منشأ من مدير',
+      role: 'staff',
+      password: 'Created@12345',
+      allowedSites: ['Eye'],
+    },
+  });
+  assert.equal(grantedCreate.status, 200);
+  const disableCreated = await req(`/api/users/${grantedCreate.data.id}`, {
+    method: 'PATCH',
+    cookie: grantedAdmin.cookie,
+    body: { active: false },
+  });
+  assert.equal(disableCreated.status, 200);
+
+  await req(`/api/users/${subAdminId}`, {
+    method: 'PATCH',
+    body: {
+      allowedSections: ['dashboard', 'work-orders'],
+      canCreateUsers: false,
+      canDisableUsers: false,
+    },
+  });
+  grantedAdmin = await login('sub.admin', 'SubAdmin@12345');
+  assert.equal(grantedAdmin.data.permissions.canCreateUsers, false);
+  assert.equal(grantedAdmin.data.permissions.canDisableUsers, false);
+
+  // A newly-created admin has no user-management permission by default.
+  const defaultAdminCreate = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'default.admin',
+      name: 'مدير افتراضي',
+      role: 'admin',
+      password: 'DefaultAdmin@12345',
+      allowedSites: ['Eye'],
+    },
+  });
+  assert.equal(defaultAdminCreate.status, 200);
+  const defaultAdmin = await login('default.admin', 'DefaultAdmin@12345');
+  assert.equal(defaultAdmin.status, 200);
+  assert.equal(defaultAdmin.data.permissions.canManageUsers, false);
+  assert.equal(defaultAdmin.data.permissions.canImportLegacy, false);
+  assert.equal(defaultAdmin.data.permissions.allowedSections.includes('users'), false);
+  assert.equal(defaultAdmin.data.permissions.allowedSections.includes('import-legacy'), false);
+
+  // Last active admin with 'users' access cannot remove 'users' from themselves
+  const adminMe = await req('/api/auth/me');
+  const lockSelf = await req(`/api/users/${adminMe.data.user.id}`, {
+    method: 'PATCH',
+    body: { allowedSections: ['dashboard', 'work-orders'] },
+  });
+  assert.equal(lockSelf.status, 400);
+
+  // Owner protection: no admin can modify or restrict is_owner
+  const ownerCreate = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'basil.owner',
+      name: 'مدير النظام (ميثاق)',
+      role: 'admin',
+      password: 'OwnerPass@12345',
+      allowedSites: ['Eye', 'Dhahran'],
+      allowedSections: [],
+    },
+  });
+  assert.equal(ownerCreate.status, 200);
+  const ownerId = ownerCreate.data.id;
+  const sqlite2 = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    sqlite2.prepare(`UPDATE users SET is_owner = 1 WHERE id = ?`).run(ownerId);
+  } finally {
+    sqlite2.close();
+  }
+  const patchOwner = await req(`/api/users/${ownerId}`, { method: 'PATCH', body: { allowedSections: [], active: false } });
+  assert.equal(patchOwner.status, 403);
+  const delOwner = await req(`/api/users/${ownerId}`, { method: 'DELETE' });
+  assert.equal(delOwner.status, 403);
+
+  const owner = await login('basil.owner', 'OwnerPass@12345');
+  assert.equal(owner.status, 200);
+  assert.equal(owner.data.user.isOwner, true);
+  assert.equal(owner.data.permissions.allowedSections.length, 9);
+  assert.equal((await req('/api/users', { cookie: owner.cookie })).status, 200);
+
+  // Cleanup sub-admin & owner flag not needed since tmpDir is isolated
+  await req(`/api/users/${subAdminId}`, { method: 'PATCH', body: { allowedSections: ['dashboard'] } });
+});
+
+test('migration 018 preserves existing users effective sections without changing access', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const migSql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '018_section_permissions.sql'), 'utf8');
+  const mem = new DatabaseSync(':memory:');
+  try {
+    mem.exec(`
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        username TEXT,
+        role TEXT,
+        is_owner INTEGER DEFAULT 0,
+        show_dashboard INTEGER DEFAULT 0,
+        show_contractors INTEGER DEFAULT 0,
+        show_admin INTEGER DEFAULT 0,
+        hidden_sections TEXT DEFAULT ''
+      );
+      INSERT INTO users (id, username, role, is_owner, show_dashboard, show_contractors, show_admin, hidden_sections) VALUES
+        (1, 'owner', 'admin', 1, 1, 1, 1, 'dashboard'),
+        (2, 'adm', 'admin', 0, 1, 1, 1, 'activity, import-legacy'),
+        (3, 'stf', 'staff', 0, 1, 0, 1, 'reports'),
+        (4, 'stf_con', 'staff', 0, 0, 1, 0, 'contracts'),
+        (5, 'tech', 'technician', 0, 0, 0, 0, '');
+    `);
+    mem.exec(migSql);
+    const byId = Object.fromEntries(mem.prepare('SELECT id, allowed_sections FROM users').all().map((r) => [r.id, r.allowed_sections]));
+    assert.equal(byId[1], 'dashboard,work-orders,contractors,contracts,visits,reports,activity,users,import-legacy');
+    assert.equal(byId[2], 'dashboard,work-orders,contractors,contracts,visits,reports,users');
+    assert.equal(byId[3], 'dashboard,work-orders,activity');
+    assert.equal(byId[4], 'work-orders,contractors,visits');
+    assert.equal(byId[5], 'work-orders');
+  } finally {
+    mem.close();
+  }
 });

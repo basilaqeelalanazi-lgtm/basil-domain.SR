@@ -16,6 +16,8 @@ const MAX_WO_ATTACHMENTS = 4;
 const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
 const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
+const SECTION_SET = new Set(SECTION_KEYS);
 const SECTION_APIS = [
   ['dashboard', /^\/api\/dashboard(?:\/|$)/],
   ['work-orders', /^\/api\/work-orders(?:\/|$)/],
@@ -28,15 +30,58 @@ const SECTION_APIS = [
   ['import-legacy', /^\/api\/legacy(?:\/|$)/],
 ];
 
-function hiddenSectionBlock(user, pathname) {
-  if (user.isOwner) return false;
-  const hidden = new Set(Array.isArray(user.hiddenSections) ? user.hiddenSections : []);
-  if (!hidden.size) return false;
-  for (const [key, re] of SECTION_APIS) {
-    if (hidden.has(key) && re.test(pathname)) return true;
+function parseList(value) {
+  const raw = Array.isArray(value) ? value : String(value || '').split(',');
+  return raw.map((s) => String(s).trim()).filter(Boolean);
+}
+
+function normalizeAllowedSections(role, value, isOwner = false) {
+  if (isOwner) return SECTION_KEYS.slice();
+  const wanted = new Set(parseList(value).filter((k) => SECTION_SET.has(k)));
+  return SECTION_KEYS.filter((k) => wanted.has(k) && (role === ROLES.ADMIN || !ADMIN_ONLY_SECTIONS.has(k)));
+}
+
+function deriveLegacySections({ role, isOwner = false, showDashboard = false, showContractors = false, showAdmin = false, hiddenSections = [] } = {}) {
+  if (isOwner) return SECTION_KEYS.slice();
+  const hidden = new Set(parseList(hiddenSections));
+  let base;
+  if (role === ROLES.ADMIN) {
+    base = SECTION_KEYS.slice();
+  } else if (role === ROLES.TECHNICIAN) {
+    base = ['work-orders'];
+  } else if (role === ROLES.STAFF) {
+    base = ['work-orders'];
+    if (showDashboard) base.push('dashboard');
+    if (showContractors) base.push('contractors', 'contracts', 'visits');
+    if (showAdmin) base.push('reports', 'activity');
+  } else {
+    base = [];
   }
-  if (pathname === '/api/lookups' && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => hidden.has(k))) return true;
-  if (/^\/api\/attachments(?:\/|$)/.test(pathname) && ['work-orders', 'contracts', 'visits'].every((k) => hidden.has(k))) return true;
+  const allowed = new Set(base.filter((k) => !hidden.has(k)));
+  return SECTION_KEYS.filter((k) => allowed.has(k) && (role === ROLES.ADMIN || !ADMIN_ONLY_SECTIONS.has(k)));
+}
+
+function allowedSections(user) {
+  if (!user) return new Set();
+  if (user.isOwner) return new Set(SECTION_KEYS);
+  if (Array.isArray(user.allowedSections)) {
+    return new Set(normalizeAllowedSections(user.role, user.allowedSections, false));
+  }
+  return new Set(deriveLegacySections(user));
+}
+
+function canSection(user, sectionKey) {
+  return allowedSections(user).has(sectionKey);
+}
+
+function hiddenSectionBlock(user, pathname) {
+  if (!user || user.isOwner) return false;
+  const allowed = allowedSections(user);
+  for (const [key, re] of SECTION_APIS) {
+    if (re.test(pathname) && !allowed.has(key)) return true;
+  }
+  if (pathname === '/api/lookups' && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => !allowed.has(k))) return true;
+  if (/^\/api\/attachments(?:\/|$)/.test(pathname) && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => !allowed.has(k))) return true;
   return false;
 }
 
@@ -44,17 +89,36 @@ const ADMIN_ACTIONS = new Set([
   'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
   'visit.create', 'visit.edit', 'visit.delete',
   'contractor.manage', 'contract.manage',
-  'user.manage', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
+  'user.manage', 'user.create', 'user.disable', 'activity.view', 'activity.delete',
+  'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
 ]);
-
-const TECHNICIAN_ACTIONS = new Set(['attach.upload']);
 
 function actionSet(user) {
   if (!user) return null;
-  if (user.role === ROLES.ADMIN) return ADMIN_ACTIONS;
+  const allowed = allowedSections(user);
+  if (user.role === ROLES.ADMIN) {
+    if (user.isOwner) return ADMIN_ACTIONS;
+    const set = new Set(ADMIN_ACTIONS);
+    set.delete('user.create');
+    set.delete('user.disable');
+    if (user.canCreateUsers) set.add('user.create');
+    if (user.canDisableUsers) set.add('user.disable');
+    if (!allowed.has('activity')) {
+      set.delete('activity.view');
+      set.delete('activity.delete');
+    }
+    if (!allowed.has('users')) set.delete('user.manage');
+    if (!allowed.has('import-legacy')) set.delete('legacy.import');
+    return set;
+  }
   if (user.role === ROLES.TECHNICIAN) {
-    const set = new Set(TECHNICIAN_ACTIONS);
-    if (user.canDeleteWoAttachments) set.add('attach.delete');
+    const set = new Set();
+    if (allowed.has('work-orders')) {
+      set.add('wo.note');
+      set.add('attach.upload');
+      if (user.canDeleteWoAttachments) set.add('attach.delete');
+    }
+    if (allowed.has('activity')) set.add('activity.view');
     return set;
   }
   if (user.role === ROLES.STAFF) {
@@ -63,7 +127,7 @@ function actionSet(user) {
     if (user.canEditWo) set.add('wo.edit');
     if (user.canDeliverWo) set.add('wo.deliver');
     if (user.canDeleteWoAttachments) set.add('attach.delete');
-    if (user.showAdmin) set.add('activity.view');
+    if (allowed.has('activity')) set.add('activity.view');
     return set;
   }
   return new Set();
@@ -111,6 +175,9 @@ function canReopenWo(user) {
 }
 
 function permissionsPayload(user) {
+  const allowed = allowedSections(user);
+  const allowedList = SECTION_KEYS.filter((k) => allowed.has(k));
+  const hiddenList = SECTION_KEYS.filter((k) => !allowed.has(k));
   return {
     canCreateWo: can(user, 'wo.create'),
     canEditWo: can(user, 'wo.edit'),
@@ -126,27 +193,37 @@ function permissionsPayload(user) {
     canVisitDelete: can(user, 'visit.delete'),
     canManageContractors: can(user, 'contractor.manage'),
     canManageContracts: can(user, 'contract.manage'),
-    canManageUsers: can(user, 'user.manage'),
-    canImportLegacy: can(user, 'legacy.import'),
-    canViewActivity: can(user, 'activity.view'),
-    canDeleteActivity: can(user, 'activity.delete'),
+    canManageUsers: can(user, 'user.manage') && allowed.has('users'),
+    canCreateUsers: can(user, 'user.create') && allowed.has('users'),
+    canDisableUsers: can(user, 'user.disable') && allowed.has('users'),
+    canImportLegacy: can(user, 'legacy.import') && allowed.has('import-legacy'),
+    canViewActivity: can(user, 'activity.view') && allowed.has('activity'),
+    canDeleteActivity: can(user, 'activity.delete') && allowed.has('activity'),
     canExport: can(user, 'export'),
     canBackup: can(user, 'backup'),
     canUploadAttachments: can(user, 'attach.upload'),
     canDeleteAttachments: can(user, 'attach.delete'),
-    woOnly: user.role === ROLES.TECHNICIAN,
-    showDashboard: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showDashboard),
-    showContractors: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showContractors),
-    showAdmin: user.role === ROLES.ADMIN || (user.role === ROLES.STAFF && !!user.showAdmin),
-    hiddenSections: user.isOwner ? [] : (Array.isArray(user.hiddenSections) ? user.hiddenSections : []),
+    woOnly: user.role === ROLES.TECHNICIAN && allowed.size === 1 && allowed.has('work-orders'),
+    showDashboard: allowed.has('dashboard'),
+    showContractors: allowed.has('contractors') || allowed.has('contracts') || allowed.has('visits'),
+    showAdmin: allowed.has('reports') || allowed.has('activity') || (user.role === ROLES.ADMIN && (allowed.has('users') || allowed.has('import-legacy'))),
+    allowedSections: allowedList,
+    hiddenSections: hiddenList,
     attachLimit: workOrderAttachmentLimit(user),
   };
 }
 
 const TECHNICIAN_GET = [
   /^\/api\/auth\/me$/,
-  /^\/api\/(?:lookups|sites)$/,
+  /^\/api\/lookups$/,
+  /^\/api\/dashboard$/,
   /^\/api\/work-orders(?:\/\d+)?$/,
+  /^\/api\/contractors(?:\/\d+(?:\/activity)?)?$/,
+  /^\/api\/drive\/(?:status|files(?:\/[\w-]+\/content)?)$/,
+  /^\/api\/contracts(?:\/\d+)?$/,
+  /^\/api\/visits(?:\/(?:schedule|plans|\d+))?$/,
+  /^\/api\/reports\/daily$/,
+  /^\/api\/activity$/,
   /^\/api\/attachments\/\d+$/,
   /^\/api\/avatar\/\d+$/,
   /^\/api\/events(?:\/version)?$/,
@@ -160,21 +237,39 @@ function canAccess(user, method, pathname) {
     if (method === 'GET') return TECHNICIAN_GET.some((re) => re.test(pathname));
     if (method === 'POST') {
       return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname)
-        || pathname === '/api/attachments'
+        || (pathname === '/api/attachments' && canSection(user, 'work-orders'))
+        || (/^\/api\/work-orders\/\d+\/notes$/.test(pathname) && canSection(user, 'work-orders'))
         || pathname === '/api/translate';
     }
-    if (method === 'DELETE') return pathname === '/api/auth/avatar' || /^\/api\/attachments\/\d+$/.test(pathname);
+    if (method === 'DELETE') {
+      return pathname === '/api/auth/avatar'
+        || (/^\/api\/attachments\/\d+$/.test(pathname) && canSection(user, 'work-orders'));
+    }
     return false;
   }
   if (user.role === ROLES.STAFF) {
-    if (!user.showDashboard && /^\/api\/dashboard(?:\/|$)/.test(pathname)) return false;
-    if (!user.showContractors && /^\/api\/(?:contractors|contracts|visits|drive)(?:\/|$)/.test(pathname)) return false;
-    if (!user.showAdmin && /^\/api\/(?:reports|activity)(?:\/|$)/.test(pathname)) return false;
     return true;
   }
   return false;
 }
 
 module.exports = {
-  ROLES, ROLE_LABELS, MAX_WO_ATTACHMENTS, MAX_WO_ATTACHMENTS_LIMIT, SECTION_KEYS, can, canSite, allowedSites, canCloseWo, canReopenWo, workOrderAttachmentLimit, canAccess, permissionsPayload,
+  ROLES,
+  ROLE_LABELS,
+  MAX_WO_ATTACHMENTS,
+  MAX_WO_ATTACHMENTS_LIMIT,
+  SECTION_KEYS,
+  ADMIN_ONLY_SECTIONS,
+  normalizeAllowedSections,
+  deriveLegacySections,
+  allowedSections,
+  canSection,
+  can,
+  canSite,
+  allowedSites,
+  canCloseWo,
+  canReopenWo,
+  workOrderAttachmentLimit,
+  canAccess,
+  permissionsPayload,
 };
