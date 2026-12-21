@@ -4,6 +4,8 @@ const XLSX = require('xlsx');
 const ExcelJS = require('exceljs');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const config = require('../config');
 const { db, tx } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
@@ -83,12 +85,13 @@ function parseRows(buffer, filename) {
     const hasPersonNumber = candidateRecords.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'));
     if (hasPersonNumber) {
       sheetName = candidate;
-      records = candidateRecords;
       break;
     }
   }
   if (!sheetName) {
     sheetName = workbook.SheetNames[0];
+    records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
+  } else {
     records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
   }
   if (!records.length) throw util.badRequest('الملف لا يحتوي على سجلات موظفين.');
@@ -168,6 +171,95 @@ async function canProjectAction(user, projectNumber, action) {
 function projectFilter(projects) {
   if (!projects.length) return { sql: '1 = 0', args: [] };
   return { sql: `project_number IN (${projects.map(() => '?').join(',')})`, args: projects };
+}
+
+function cryptoRandomId() {
+  return crypto.randomBytes(12).toString('hex');
+}
+
+async function processMasterPreview({ versionId, tempPath, projectNumber, ctx }) {
+  try {
+    const buffer = fs.readFileSync(tempPath);
+    const parsed = parseRows(buffer, path.basename(tempPath));
+    if (!parsed.records.some((row) => row.person_number)) {
+      throw util.badRequest('العمود PERSON_NUMBER مطلوب ولا يحتوي الملف على أرقام موظفين.');
+    }
+    const counts = new Map();
+    for (const row of parsed.records) {
+      if (row.person_number) counts.set(row.person_number, (counts.get(row.person_number) || 0) + 1);
+    }
+    const duplicateRecords = [...counts.entries()].filter(([, count]) => count > 1).map(([number]) => number);
+    const invalidRecords = parsed.records
+      .filter((row, index) => !row.person_number || !row.employee_name)
+      .slice(0, 500)
+      .map((row, index) => ({ row: index + 2, personNumber: row.person_number || '', reason: 'PERSON_NUMBER أو EMPLOYEE_NAME مفقود' }));
+    const invalidCount = parsed.records.filter((row) => !row.person_number || !row.employee_name).length;
+    const validRows = parsed.records.filter((row) => row.person_number);
+    const unique = new Map(validRows.map((row) => [row.person_number, row]));
+    const current = await db.prepare(`SELECT * FROM hr_employees`).all();
+    const currentMap = new Map(current.map((row) => [row.person_number, row]));
+
+    let newCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    const newEmployees = [];
+    const updatedEmployees = [];
+    for (const [number, row] of unique) {
+      const old = currentMap.get(number);
+      if (!old) {
+        newCount++;
+        if (newEmployees.length < 500) newEmployees.push({ personNumber: number, category: 'new', changes: [] });
+      } else {
+        const fieldChanges = [];
+        for (const field of EMPLOYEE_FIELDS) {
+          const oldValue = old[field] === null || old[field] === undefined ? '' : String(old[field]);
+          const newValue = row[field] === null || row[field] === undefined ? '' : String(row[field]);
+          if (oldValue !== newValue && fieldChanges.length < 500) fieldChanges.push({ field, oldValue, newValue });
+        }
+        if (fieldChanges.length) {
+          updatedCount++;
+          if (updatedEmployees.length < 500) updatedEmployees.push({ personNumber: number, employeeName: row.employee_name || old.employee_name, category: 'updated', changes: fieldChanges });
+        } else {
+          unchangedCount++;
+        }
+      }
+    }
+    const missingEmployees = [];
+    let missingCount = 0;
+    for (const row of current) {
+      if (!unique.has(row.person_number)) {
+        missingCount++;
+        if (missingEmployees.length < 500) missingEmployees.push({ personNumber: row.person_number, employeeName: row.employee_name || row.arabic_name || '', category: 'missing' });
+      }
+    }
+
+    await db.prepare(`DELETE FROM hr_master_rows WHERE version_id = ?`).run(versionId);
+    for (const row of unique.values()) {
+      await db.prepare(`INSERT INTO hr_master_rows (version_id,person_number,row_data) VALUES (?, ?, ?)`).run(versionId, row.person_number, JSON.stringify(row));
+    }
+    const report = {
+      status: 'ready',
+      sheetName: parsed.sheetName,
+      newEmployees,
+      updatedEmployees,
+      newEmployeeCount: newCount,
+      updatedEmployeeCount: updatedCount,
+      unchangedCount,
+      missingEmployees,
+      missingEmployeeCount: missingCount,
+      duplicateRecords: duplicateRecords.slice(0, 500),
+      duplicateRecordCount: duplicateRecords.length,
+      invalidRecords,
+      invalidRecordCount: invalidCount,
+    };
+    await db.prepare(`
+      UPDATE hr_master_versions SET employee_count=?,new_count=?,updated_count=?,unchanged_count=?,missing_count=?,
+      duplicate_count=?,invalid_count=?,change_report=?,file_data=NULL WHERE id=?
+    `).run(unique.size, newCount, updatedCount, unchangedCount, missingCount, duplicateRecords.length, invalidCount, JSON.stringify(report), versionId);
+    await audit(ctx, 'upload_master_data', 'hr-master', projectNumber, null, null, { fileName: path.basename(tempPath), versionId });
+  } finally {
+    try { fs.unlinkSync(tempPath); } catch (_) {}
+  }
 }
 
 async function employeeDetail(personNumber) {
@@ -349,73 +441,32 @@ module.exports = (route) => {
     const file = files[0];
     const allowedName = /\.(xlsx|xls|csv)$/i.test(file.filename);
     if (!allowedName) throw util.badRequest('الصيغة المدعومة لملف MASTER DATA هي Excel أو CSV فقط.');
-    let parsed;
-    try { parsed = parseRows(file.data, file.filename); }
-    catch (err) { if (err.status) throw err; throw util.badRequest(`تعذر قراءة الملف: ${err.message}`); }
-    const missingHeaders = !parsed.records.some((r) => r.person_number);
-    if (missingHeaders) throw util.badRequest('العمود PERSON_NUMBER مطلوب ولا يحتوي الملف على أرقام موظفين.');
-
-    const counts = new Map();
-    for (const row of parsed.records) {
-      if (!row.person_number) continue;
-      counts.set(row.person_number, (counts.get(row.person_number) || 0) + 1);
-    }
-    const duplicates = [...counts.entries()].filter(([, count]) => count > 1).map(([number]) => number);
-    const invalid = parsed.records.filter((row) => !row.person_number || !row.employee_name).map((row, i) => ({ row: i + 2, personNumber: row.person_number || '', reason: 'PERSON_NUMBER أو EMPLOYEE_NAME مفقود' }));
-    const validRows = parsed.records.filter((row) => row.person_number);
-    const unique = new Map(validRows.map((row) => [row.person_number, row]));
-    const current = await db.prepare(`SELECT * FROM hr_employees`).all();
-    const currentMap = new Map(current.map((row) => [row.person_number, row]));
-    let newCount = 0, updatedCount = 0, unchangedCount = 0;
-    const changes = [];
-    for (const [number, row] of unique) {
-      const old = currentMap.get(number);
-      if (!old) {
-        newCount++;
-        changes.push({ personNumber: number, category: 'new', changes: [] });
-      } else {
-        const fieldChanges = [];
-        for (const field of EMPLOYEE_FIELDS) {
-          const oldValue = old[field] === null || old[field] === undefined ? '' : String(old[field]);
-          const newValue = row[field] === null || row[field] === undefined ? '' : String(row[field]);
-          if (oldValue !== newValue) fieldChanges.push({ field, oldValue, newValue });
-        }
-        if (fieldChanges.length) {
-          updatedCount++;
-          changes.push({ personNumber: number, employeeName: row.employee_name || old.employee_name, category: 'updated', changes: fieldChanges });
-        } else unchangedCount++;
-      }
-    }
-    const missing = current.filter((row) => !unique.has(row.person_number)).map((row) => ({
-      personNumber: row.person_number, employeeName: row.employee_name || row.arabic_name || '', category: 'missing',
-    }));
-    const newEmployees = changes.filter((c) => c.category === 'new');
-    const updatedEmployees = changes.filter((c) => c.category === 'updated');
-    const report = {
-      sheetName: parsed.sheetName,
-      newEmployees: newEmployees.slice(0, 500),
-      updatedEmployees: updatedEmployees.slice(0, 500),
-      newEmployeeCount: newEmployees.length,
-      updatedEmployeeCount: updatedEmployees.length,
-      unchangedCount,
-      missingEmployees: missing.slice(0, 500),
-      missingEmployeeCount: missing.length,
-      duplicateRecords: duplicates.slice(0, 500),
-      duplicateRecordCount: duplicates.length,
-      invalidRecords: invalid.slice(0, 500),
-      invalidRecordCount: invalid.length,
-    };
     const now = Date.now();
+    const tempDir = path.join(config.UPLOADS_DIR, 'hr-master');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const tempName = `${now}-${cryptoRandomId()}-${path.basename(file.filename).replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+    const tempPath = path.join(tempDir, tempName);
+    fs.writeFileSync(tempPath, file.data);
     const info = await db.prepare(`
       INSERT INTO hr_master_versions (file_name,status,uploaded_by,uploaded_name,uploaded_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report,file_data)
       VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-    `).run(file.filename, ctx.user.id, ctx.user.name, now, unique.size, newCount, updatedCount, unchangedCount, missing.length, duplicates.length, invalid.length, JSON.stringify(report));
+    `).run(file.filename, ctx.user.id, ctx.user.name, now, 0, 0, 0, 0, 0, 0, 0, JSON.stringify({ status: 'processing' }));
     const versionId = Number(info.lastInsertRowid);
-    for (const row of unique.values()) {
-      await db.prepare(`INSERT INTO hr_master_rows (version_id,person_number,row_data) VALUES (?, ?, ?)`).run(versionId, row.person_number, JSON.stringify(row));
-    }
-    await audit(ctx, 'upload_master_data', 'hr-master', projectNumber, null, null, { fileName: file.filename, versionId });
-    return { versionId, report };
+    setImmediate(() => processMasterPreview({ versionId, tempPath, projectNumber, ctx }).catch(async (err) => {
+      await db.prepare(`UPDATE hr_master_versions SET change_report = ? WHERE id = ?`)
+        .run(JSON.stringify({ status: 'error', message: err.message || 'تعذر معالجة الملف.' }), versionId);
+      try { fs.unlinkSync(tempPath); } catch (_) {}
+    }));
+    return { versionId, status: 'processing' };
+  });
+
+  route('GET', '/api/hr/master/:id/status', {}, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const version = await db.prepare(`SELECT id,file_name,status,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report FROM hr_master_versions WHERE id = ?`).get(id);
+    if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
+    let report = null;
+    try { report = version.change_report ? JSON.parse(version.change_report) : null; } catch (_) { report = null; }
+    return { versionId: id, status: report?.status || 'ready', report: report?.status ? (report.status === 'ready' ? report : null) : report };
   });
 
   route('POST', '/api/hr/master/:id/approve', { action: 'hr.master.approve' }, async (ctx) => {

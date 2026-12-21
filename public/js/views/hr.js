@@ -139,7 +139,31 @@ export async function render(el) {
       fd.append('file', file);
       try {
         const r = await uploadHrMaster(fd, selected[0] || '');
-        showMasterReport(r);
+        if (r.status === 'processing') {
+          toast('تم رفع الملف، تتم المعالجة في الخلفية…', 'info');
+          const waitForPreview = async () => {
+            for (let i = 0; i < 120; i++) {
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+              try {
+                const status = await api.get(`/api/hr/master/${r.versionId}/status`);
+                if (status.status === 'ready') {
+                  showMasterReport({ versionId:r.versionId, report:status.report });
+                  await loadMaster();
+                  return;
+                }
+                if (status.status === 'error') {
+                  throw new Error(status.report?.message || 'تعذر معالجة ملف MASTER DATA.');
+                }
+              } catch (err) {
+                if (err.message) toast(err.message, 'error');
+              }
+            }
+            toast('المعالجة ما زالت قيد التنفيذ، يمكن تحديث الصفحة لاحقاً.', 'error');
+          };
+          waitForPreview();
+        } else {
+          showMasterReport(r);
+        }
         await loadMaster();
       } catch (err) {
         const detail = err?.data?.error?.message || err?.message || 'تعذر رفع ملف MASTER DATA.';

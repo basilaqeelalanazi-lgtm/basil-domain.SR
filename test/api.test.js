@@ -1412,7 +1412,13 @@ test('MASTER DATA CSV preview and approval creates real HR employee records', as
   const previewText = await preview.text();
   assert.equal(preview.status, 200, previewText + '\n' + serverLog);
   const previewData = JSON.parse(previewText);
-  assert.equal(previewData.report.newEmployees.length, 1);
+  let previewReady = previewData;
+  for (let i = 0; i < 20 && previewReady.status === 'processing'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    previewReady = (await req(`/api/hr/master/${previewData.versionId}/status`)).data;
+  }
+  assert.equal(previewReady.status, 'ready');
+  assert.equal(previewReady.report.newEmployeeCount, 1);
 
   const approve = await req(`/api/hr/master/${previewData.versionId}/approve`, { method: 'POST', body: {} });
   assert.equal(approve.status, 200);
@@ -1462,10 +1468,16 @@ test('MASTER DATA XLSX preview finds the data sheet and preserves person numbers
   });
   const data = await preview.json();
   assert.equal(preview.status, 200, JSON.stringify(data));
-  assert.equal(data.report.sheetName, 'MASTER');
+  let ready = data;
+  for (let i = 0; i < 20 && ready.status === 'processing'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ready = (await req(`/api/hr/master/${data.versionId}/status`)).data;
+  }
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.report.sheetName, 'MASTER');
   assert.ok(
-    data.report.newEmployees.some((row) => row.personNumber === '00123')
-    || data.report.updatedEmployees.some((row) => row.personNumber === '00123'),
+    ready.report.newEmployees.some((row) => row.personNumber === '00123')
+    || ready.report.updatedEmployees.some((row) => row.personNumber === '00123'),
   );
 });
 
