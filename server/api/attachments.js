@@ -95,7 +95,7 @@ module.exports = (route) => {
     const useDrive = drive.hasCredentials();
     const pending = [];
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of files) {
       if (file.data.length === 0) continue;
       if (file.data.length > config.MAX_UPLOAD) {
         throw util.badRequest(`حجم الملف «${file.filename}» يتجاوز الحد المسموح (${Math.round(config.MAX_UPLOAD / 1024 / 1024)} ميجابايت).`);
