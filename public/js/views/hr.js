@@ -162,12 +162,12 @@ export async function render(el) {
       title: 'تقرير مقارنة MASTER DATA',
       sub: `الإصدار ${r.versionId}`,
       body: `<div class="form-grid">
-        ${field('موظفون جدد', `<b>${fmtNum(report.newEmployees.length)}</b>`)}
-        ${field('موظفون تم تعديلهم', `<b>${fmtNum(report.updatedEmployees.length)}</b>`)}
+        ${field('موظفون جدد', `<b>${fmtNum(report.newEmployeeCount ?? report.newEmployees.length)}</b>`)}
+        ${field('موظفون تم تعديلهم', `<b>${fmtNum(report.updatedEmployeeCount ?? report.updatedEmployees.length)}</b>`)}
         ${field('غير متغيرين', `<b>${fmtNum(report.unchangedCount)}</b>`)}
-        ${field('غير موجودين في الملف الجديد', `<b>${fmtNum(report.missingEmployees.length)}</b>`)}
-        ${field('سجلات مكررة', `<b>${fmtNum(report.duplicateRecords.length)}</b>`)}
-        ${field('سجلات غير صحيحة', `<b>${fmtNum(report.invalidRecords.length)}</b>`)}
+        ${field('غير موجودين في الملف الجديد', `<b>${fmtNum(report.missingEmployeeCount ?? report.missingEmployees.length)}</b>`)}
+        ${field('سجلات مكررة', `<b>${fmtNum(report.duplicateRecordCount ?? report.duplicateRecords.length)}</b>`)}
+        ${field('سجلات غير صحيحة', `<b>${fmtNum(report.invalidRecordCount ?? report.invalidRecords.length)}</b>`)}
       </div>`,
       footer: `${state.perms.canApproveMaster ? `<button type="button" class="btn btn-primary" data-approve>اعتماد وتفعيل النسخة</button>` : ''}<button type="button" class="btn" data-cancel>إغلاق</button>`,
     });

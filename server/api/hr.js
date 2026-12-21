@@ -79,7 +79,7 @@ function parseRows(buffer, filename) {
   let records = [];
   for (const candidate of workbook.SheetNames) {
     const sheet = workbook.Sheets[candidate];
-    const candidateRecords = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+    const candidateRecords = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false, range: 'A1:ZZ16' });
     const hasPersonNumber = candidateRecords.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'));
     if (hasPersonNumber) {
       sheetName = candidate;
@@ -389,12 +389,27 @@ module.exports = (route) => {
     const missing = current.filter((row) => !unique.has(row.person_number)).map((row) => ({
       personNumber: row.person_number, employeeName: row.employee_name || row.arabic_name || '', category: 'missing',
     }));
-    const report = { sheetName: parsed.sheetName, newEmployees: changes.filter((c) => c.category === 'new'), updatedEmployees: changes.filter((c) => c.category === 'updated'), unchangedCount, missingEmployees: missing, duplicateRecords: duplicates, invalidRecords: invalid };
+    const newEmployees = changes.filter((c) => c.category === 'new');
+    const updatedEmployees = changes.filter((c) => c.category === 'updated');
+    const report = {
+      sheetName: parsed.sheetName,
+      newEmployees: newEmployees.slice(0, 500),
+      updatedEmployees: updatedEmployees.slice(0, 500),
+      newEmployeeCount: newEmployees.length,
+      updatedEmployeeCount: updatedEmployees.length,
+      unchangedCount,
+      missingEmployees: missing.slice(0, 500),
+      missingEmployeeCount: missing.length,
+      duplicateRecords: duplicates.slice(0, 500),
+      duplicateRecordCount: duplicates.length,
+      invalidRecords: invalid.slice(0, 500),
+      invalidRecordCount: invalid.length,
+    };
     const now = Date.now();
     const info = await db.prepare(`
       INSERT INTO hr_master_versions (file_name,status,uploaded_by,uploaded_name,uploaded_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report,file_data)
-      VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(file.filename, ctx.user.id, ctx.user.name, now, unique.size, newCount, updatedCount, unchangedCount, missing.length, duplicates.length, invalid.length, JSON.stringify(report), JSON.stringify([...unique.values()]));
+      VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    `).run(file.filename, ctx.user.id, ctx.user.name, now, unique.size, newCount, updatedCount, unchangedCount, missing.length, duplicates.length, invalid.length, JSON.stringify(report));
     const versionId = Number(info.lastInsertRowid);
     for (const row of unique.values()) {
       await db.prepare(`INSERT INTO hr_master_rows (version_id,person_number,row_data) VALUES (?, ?, ?)`).run(versionId, row.person_number, JSON.stringify(row));
