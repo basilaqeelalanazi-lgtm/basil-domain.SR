@@ -234,7 +234,7 @@ export async function render(el) {
       const employees = await api.get(`/api/hr/employees${projectQuery()}`);
       const m = modal({
         title: 'طلب إجازة',
-        sub: 'السياق الرسمي SR.P102 يحتاج الاعتماد من الإدارة',
+        sub: 'قالب الإجازة المؤقت',
         body: `<div class="form-grid">
           ${field('الموظف', `<select class="input" id="hl-person">${employees.employees.map((e) => `<option value="${esc(e.person_number)}">${esc(e.employee_name || e.arabic_name)} — ${esc(e.person_number)}</option>`).join('')}</select>`)}
           ${field('نوع الإجازة', `<input class="input" id="hl-type" maxlength="100" required>`)}

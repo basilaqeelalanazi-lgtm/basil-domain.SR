@@ -662,7 +662,7 @@ module.exports = (route) => {
   route('GET', '/api/hr/templates', {}, async () => {
     return { templates: [
       { key: 'warning', nameAr: 'قالب الإنذار الرسمي', nameEn: 'Official Warning Template', status: 'official', officialFileAvailable: true, message: 'النموذج «ورقة الانذار الجديد.xlsx» متوفر ومربوط بالبيانات الفعلية للموظف.' },
-      { key: 'leave', nameAr: 'قالب الإجازة — مسودة', nameEn: 'Leave — Draft', status: 'draft', officialFileAvailable: false, message: 'لم يتم العثور على SR.P102 أو اجازه٢ - أحمد البحراني.pdf في ملفات المشروع.' },
+      { key: 'leave', nameAr: 'قالب الإجازة — مسودة', nameEn: 'Leave — Draft', status: 'draft', officialFileAvailable: false, message: '' },
     ] };
   });
 
