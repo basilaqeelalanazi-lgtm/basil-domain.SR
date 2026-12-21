@@ -405,7 +405,7 @@ export function attachmentsSection(container, opts) {
     </div>
     ${canUploadNow ? `<div class="dropzone" data-drop>${icon('paperclip')}
         <div style="font-weight:600;font-size:12.5px">${L('اسحب الملفات هنا أو اضغط للاختيار', 'Drag files here or click to choose', 'فائلیں یہاں کھینچیں یا منتخب کرنے کے لیے کلک کریں', 'फ़ाइलें यहाँ खींचें या चुनने के लिए क्लिक करें')}</div>
-        <div class="fs-11">${L('صور وملفات PDF وWord وExcel ونصوص وZIP — بدون حد لحجم الملف في البرنامج.', 'Images, PDF, Word, Excel, text or ZIP — no application file-size limit.', 'تصاویر، PDF، Word، Excel، متن یا ZIP — پروگرام میں فائل سائز کی کوئی حد نہیں۔', 'छवियाँ, PDF, Word, Excel, टेक्स्ट या ZIP — ऐप में फ़ाइल आकार की कोई सीमा नहीं।')}${limit ? ' ' + L(`الحد الأقصى ${limit} مرفقات لكل أمر عمل.`, `Maximum ${limit} attachments per work order.`, `ہر ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔`, `प्रति वर्क ऑर्डर अधिकतम ${limit} अटैचमेंट।`) : ''}</div>
+        <div class="fs-11">${L('تُضغط الصور تلقائياً بجودة عالية قبل الرفع، وترتفع الملفات بالتوازي؛ الملفات المضغوطة مسبقاً تبقى كما هي.', 'Images are compressed automatically at high quality before upload, and files are uploaded in parallel; already compressed files remain unchanged.', 'تصاویر بلند کوالٹی کے ساتھ اپ لوڈ سے پہلے خودکار کمپریس ہوتی ہیں، اور فائلیں متوازی اپ لوڈ ہوتی ہیں؛ پہلے سے کمپریس فائلیں ویسی ہی رہتی ہیں۔', 'छवियाँ अपलोड से पहले उच्च गुणवत्ता पर स्वचालित रूप से संपीड़ित होती हैं और फ़ाइलें समानांतर अपलोड होती हैं; पहले से संपीड़ित फ़ाइलें अपरिवर्तित रहती हैं।')}${limit ? ' ' + L(`الحد الأقصى ${limit} مرفقات لكل أمر عمل.`, `Maximum ${limit} attachments per work order.`, `ہر ورک آرڈر کے لیے زیادہ سے زیادہ ${limit} اٹیچمنٹس۔`, `प्रति वर्क ऑर्डर अधिकतम ${limit} अटैचमेंट।`) : ''}</div>
         <div class="fs-11 mt-2 hidden" data-att-status></div>
       </div>` : ''}
     ${canUpload && limitReached ? `<div class="fs-12 text-muted" style="padding:10px 12px;border:1px dashed var(--border, #cbd5e1);border-radius:10px;margin-bottom:10px">${L(`بلغت الحد الأقصى للمرفقات (${limit}).`, `Attachment limit reached (${limit}).`, `اٹیچمنٹ کی حد مکمل (${limit})۔`, `अटैचमेंट सीमा पूरी (${limit})।`)}</div>` : ''}
@@ -448,6 +448,11 @@ export function attachmentsSection(container, opts) {
       }
       statusEl.classList.remove('hidden');
       if (drop) drop.classList.add('drag');
+      const imageCount = files.filter((f) => (f.type || '').startsWith('image/') && f.type !== 'image/gif').length;
+      if (imageCount) {
+        statusEl.textContent = L('جارٍ ضغط الصور وتحضير الرفع…', 'Compressing images and preparing upload…', 'تصاویر کمپریس کر کے اپ لوڈ تیار کیا جا رہا ہے…', 'छवियाँ संपीड़ित कर अपलोड तैयार किया जा रहा है…');
+        files = await Promise.all(files.map((f) => compressImage(f)));
+      }
       const n = files.length;
       statusEl.textContent = L(`جارٍ رفع ${n} ملف…`, `Uploading ${n} file(s)…`, `${n} فائلیں اپ لوڈ ہو رہی ہیں…`, `${n} फ़ाइलें अपलोड हो रही हैं…`);
       try {

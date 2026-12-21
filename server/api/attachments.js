@@ -121,7 +121,7 @@ module.exports = (route) => {
 
     const uploadedIds = [];
     try {
-      for (const item of pending) {
+      await Promise.all(pending.map(async (item) => {
         const up = await drive.uploadFile({
           buffer: item.file.data,
           name: item.original,
@@ -135,7 +135,7 @@ module.exports = (route) => {
         if (!up || !up.id) throw new Error('لم يُرجع Drive معرّف الملف.');
         uploadedIds.push(up.id);
         item.storedName = `gdrive:${up.id}`;
-      }
+      }));
     } catch (err) {
       for (const id of uploadedIds) {
         try { await drive.deleteFile(id); } catch (_) { /* best effort */ }
