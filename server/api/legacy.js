@@ -18,9 +18,6 @@ module.exports = (route) => {
     if (!files.length) throw util.badRequest('اختر ملف CSV للاستيراد.');
     const file = files[0];
     if (!file.data.length) throw util.badRequest('الملف فارغ.');
-    if (file.data.length > config.MAX_UPLOAD) {
-      throw util.badRequest(`حجم الملف يتجاوز الحد المسموح (${Math.round(config.MAX_UPLOAD / 1024 / 1024)} ميجابايت).`);
-    }
     if (!/\.csv$/i.test(file.filename) && !/^text\/(csv|plain)$/i.test(file.mime)) {
       throw util.badRequest('الصيغة المدعومة هي CSV فقط (صدّر الشيت كـ CSV).');
     }

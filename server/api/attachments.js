@@ -97,9 +97,6 @@ module.exports = (route) => {
 
     for (const file of files) {
       if (file.data.length === 0) continue;
-      if (file.data.length > config.MAX_UPLOAD) {
-        throw util.badRequest(`حجم الملف «${file.filename}» يتجاوز الحد المسموح (${Math.round(config.MAX_UPLOAD / 1024 / 1024)} ميجابايت).`);
-      }
       if (!ALLOWED.has(file.mime)) {
         throw util.badRequest(`نوع الملف «${file.filename}» غير مسموح. المسموح: صور، PDF، Word، Excel، نصوص، ZIP.`);
       }

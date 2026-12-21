@@ -38,10 +38,8 @@ module.exports = {
   SESSION_TTL_MS: 12 * 60 * 60 * 1000,
   SESSION_REMEMBER_MS: 30 * 24 * 60 * 60 * 1000,
   APP_VERSION: '2.0.0',
-  MAX_UPLOAD: (() => {
-    const mb = Number.parseInt(process.env.MAX_UPLOAD_MB || '500', 10);
-    return (Number.isFinite(mb) && mb > 0 ? mb : 500) * 1024 * 1024;
-  })(),
+  // لا يفرض التطبيق حدّاً لحجم المرفقات؛ القيود الفعلية تأتي من Google/Render والتخزين.
+  MAX_UPLOAD: Number.POSITIVE_INFINITY,
   MAX_JSON: 1024 * 1024,
   SLA_DAYS: 7,
   CONTRACT_WARN_DAYS: 30,
