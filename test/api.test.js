@@ -399,6 +399,23 @@ test('manages recurring contractor visit plans', async () => {
   assert.ok(!gone.data.plans.some((p) => p.id === planId));
 });
 
+test('accepts document uploads larger than 20 MB before storage validation', async () => {
+  const { visitId } = globalThis.__testIds;
+  const fd = new FormData();
+  fd.append('entityType', 'visit');
+  fd.append('entityId', String(visitId));
+  fd.append('files', new Blob([Buffer.alloc(21 * 1024 * 1024, 1)], { type: 'application/pdf' }), 'large-document.pdf');
+
+  const res = await fetch(`${BASE}/api/attachments`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  assert.equal(res.status, 503);
+  const data = await res.json();
+  assert.equal(data.error.code, 'drive_not_configured');
+});
+
 test('rejects attachment upload when Google Drive is not configured', async () => {
   const { visitId } = globalThis.__testIds;
   const fd = new FormData();

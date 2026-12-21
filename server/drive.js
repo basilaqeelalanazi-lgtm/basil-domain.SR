@@ -303,7 +303,7 @@ async function download(fileId) {
   return { buf, headers: res.headers };
 }
 
-/** رفع ملف عبر Resumable Upload (يدعم حتى 20 ميجابايت وأكثر). */
+/** رفع الملف كما هو عبر Resumable Upload بدون تقليل الجودة. */
 async function uploadFile({ buffer, name, mime, appProperties }) {
   if (!hasCredentials()) {
     const err = new Error('Google Drive غير مهيأ. أضف GOOGLE_SA_JSON أولاً.');

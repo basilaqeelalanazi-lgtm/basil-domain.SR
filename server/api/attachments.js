@@ -95,10 +95,10 @@ module.exports = (route) => {
     const useDrive = drive.hasCredentials();
     const pending = [];
 
-    for (const file of files.slice(0, 8)) {
+    for (const file of files.slice(0, 100)) {
       if (file.data.length === 0) continue;
       if (file.data.length > config.MAX_UPLOAD) {
-        throw util.badRequest(`حجم الملف «${file.filename}» يتجاوز الحد المسموح (20 ميجابايت).`);
+        throw util.badRequest(`حجم الملف «${file.filename}» يتجاوز الحد المسموح (${Math.round(config.MAX_UPLOAD / 1024 / 1024)} ميجابايت).`);
       }
       if (!ALLOWED.has(file.mime)) {
         throw util.badRequest(`نوع الملف «${file.filename}» غير مسموح. المسموح: صور، PDF، Word، Excel، نصوص، ZIP.`);
