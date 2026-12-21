@@ -1422,6 +1422,29 @@ test('MASTER DATA CSV preview and approval creates real HR employee records', as
   assert.equal(employees.data.employees[0].person_number, '00123');
 });
 
+test('official warning template generates Excel and printable HTML', async () => {
+  const warningCreate = await req('/api/hr/warnings', {
+    method: 'POST',
+    body: {
+      projectNumber: 'P001',
+      personNumber: '00123',
+      warningType: 'Unexcused absence',
+      warningDate: '2026-12-22',
+      reason: 'Absence without permission',
+      details: 'First written warning',
+    },
+  });
+  assert.equal(warningCreate.status, 200);
+  const warningId = warningCreate.data.id;
+  const excel = await req(`/api/hr/warnings/${warningId}/xlsx`, { raw: true });
+  assert.equal(excel.status, 200);
+  assert.equal(excel.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const print = await req(`/api/hr/warnings/${warningId}/print`, { raw: true });
+  assert.equal(print.status, 200);
+  assert.match(print.headers.get('content-type'), /text\/html/);
+  assert.match(await print.text(), /ورقة إنذار/);
+});
+
 test('migration 018 preserves existing users effective sections without changing access', () => {
   const { DatabaseSync } = require('node:sqlite');
   const migSql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '018_section_permissions.sql'), 'utf8');

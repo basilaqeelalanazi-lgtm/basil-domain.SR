@@ -183,13 +183,16 @@ export async function render(el) {
     content.innerHTML = '<div class="fs-12 text-muted">جارٍ تحميل الإنذارات…</div>';
     const res = await api.get(`/api/hr/warnings${projectQuery()}`);
     content.innerHTML = `${state.perms.canCreateWarnings ? `<button type="button" class="btn btn-primary mb-3" id="hr-warning-new">${icon('plus')} إنذار جديد</button>` : ''}
-      <div class="alert alert-amber">النموذج الرسمي غير متوفر في ملفات المشروع. يتم حفظ الإنذارات كمسودات حتى اعتماد الملف الرسمي.</div>
-      <div class="table-wrap mt-3"><table class="data"><thead><tr><th>الموظف</th><th>النوع</th><th>التاريخ</th><th>Oracle</th><th>الحالة</th></tr></thead><tbody>${res.warnings.map((w) => `<tr><td class="mono">${esc(w.person_number)}</td><td>${esc(w.warning_type)}</td><td>${esc(fmtDate(w.warning_date))}</td><td>${esc(w.oracle_status)}</td><td>${esc(w.template_status)}</td></tr>`).join('') || `<tr><td colspan="5">${emptyState({iconName:'alert',title:'لا توجد إنذارات'})}</td></tr>`}</tbody></table></div>`;
+      <div class="alert alert-info">النموذج الرسمي «ورقة الإنذار الجديد.xlsx» مرتبط ويمكن معاينته وطباعة PDF أو تنزيل Excel.</div>
+      <div class="table-wrap mt-3"><table class="data"><thead><tr><th>الموظف</th><th>النوع</th><th>التاريخ</th><th>Oracle</th><th>الحالة</th><th>النموذج الرسمي</th></tr></thead><tbody>${res.warnings.map((w) => `<tr><td class="mono">${esc(w.person_number)}</td><td>${esc(w.warning_type)}</td><td>${esc(fmtDate(w.warning_date))}</td><td>${esc(w.oracle_status)}</td><td>${esc(w.template_status)}</td><td><button type="button" class="btn btn-sm" data-warning-print="${w.id}">معاينة وطباعة PDF</button> <a class="btn btn-sm" href="/api/hr/warnings/${w.id}/xlsx" target="_blank">تنزيل Excel</a></td></tr>`).join('') || `<tr><td colspan="6">${emptyState({iconName:'alert',title:'لا توجد إنذارات'})}</td></tr>`}</tbody></table></div>`;
+    content.querySelectorAll('[data-warning-print]').forEach((button) => button.addEventListener('click', () => {
+      window.open(`/api/hr/warnings/${button.dataset.warningPrint}/print`, '_blank', 'noopener');
+    }));
     content.querySelector('#hr-warning-new')?.addEventListener('click', async () => {
       const employees = await api.get(`/api/hr/employees${projectQuery()}`);
       const m = modal({
         title: 'إنذار موظف',
-        sub: 'مسودة — ينتظر اعتماد النموذج الرسمي',
+        sub: 'نموذج الإنذار الرسمي — ورقة الانذار الجديد.xlsx',
         body: `<div class="form-grid">
           ${field('الموظف', `<select class="input" id="hw-person">${employees.employees.map((e) => `<option value="${esc(e.person_number)}">${esc(e.employee_name || e.arabic_name)} — ${esc(e.person_number)}</option>`).join('')}</select>`)}
           ${field('نوع الإنذار', `<input class="input" id="hw-type" maxlength="100" required>`)}

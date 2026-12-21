@@ -1,6 +1,9 @@
 'use strict';
 
 const XLSX = require('xlsx');
+const ExcelJS = require('exceljs');
+const fs = require('node:fs');
+const path = require('node:path');
 const { db, tx } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
@@ -473,6 +476,83 @@ module.exports = (route) => {
     return { warnings: await db.prepare(`SELECT * FROM hr_warnings WHERE ${pf.sql} ORDER BY created_at DESC`).all(...pf.args) };
   });
 
+  route('GET', '/api/hr/warnings/:id/print', {}, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const warning = await db.prepare(`SELECT * FROM hr_warnings WHERE id = ?`).get(id);
+    if (!warning) throw util.notFound('الإنذار غير موجود.');
+    if (!(await canProjectAction(ctx.user, warning.project_number, 'view'))) throw util.forbidden();
+    const employee = await employeeDetail(warning.person_number);
+    if (!employee) throw util.notFound('بيانات الموظف غير موجودة.');
+    const escHtml = (value) => String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>إنذار موظف</title>
+      <style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#111;background:#fff} .sheet{width:190mm;min-height:270mm;border:1px solid #111;margin:auto;padding:10mm;direction:rtl}.title{text-align:center;font-weight:bold;font-size:20px;margin-bottom:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.row{border-bottom:1px solid #ccc;padding:6px}.label{font-weight:bold}.section{margin-top:14px}.signs{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:50px;text-align:center}.sign{border-top:1px solid #111;padding-top:6px}@media print{button{display:none}}</style></head>
+      <body><div class="sheet"><button onclick="window.print()">طباعة / حفظ PDF</button><div class="title">WARNING NOTICE — ورقة إنذار</div>
+      <div class="grid"><div class="row"><span class="label">التاريخ:</span> ${escHtml(warning.warning_date)}</div><div class="row"><span class="label">من:</span> SRACO</div><div class="row"><span class="label">الى:</span> ${escHtml(employee.employee_name || employee.arabic_name || '')}</div><div class="row"><span class="label">الرقم:</span> ${escHtml(employee.person_number)}</div><div class="row"><span class="label">الوظيفة:</span> ${escHtml(employee.job_title || employee.position_name || '')}</div></div>
+      <div class="section"><b>نظراً لتأكد وقوع المخالفة التالية بتاريخ ${escHtml(warning.warning_date)}:</b><p>${escHtml(warning.warning_type)} — ${escHtml(warning.reason)}</p></div>
+      ${warning.details ? `<div class="section"><b>تفاصيل الإجراء:</b><p>${escHtml(warning.details)}</p></div>` : ''}
+      <div class="section"><b>القرار:</b><p>${escHtml(warning.details || warning.warning_type)}</p></div>
+      <div class="section"><b>الأسباب:</b><p>${escHtml(warning.reason)}</p></div>
+      <div class="section">وفي حال تكرار ارتكاب أي مخالفة سوف يتخذ في حقك الاجراء المناسب وذلك بموجب النظام المتبع.</div>
+      <div class="signs"><div class="sign">توقيع الموظف</div><div class="sign">مدير المشروع</div><div class="sign">مدير الموارد البشرية</div></div></div></body></html>`;
+    util.sendText(ctx.res, 200, html, 'text/html; charset=utf-8');
+  });
+
+  route('GET', '/api/hr/warnings/:id/xlsx', {}, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const warning = await db.prepare(`SELECT * FROM hr_warnings WHERE id = ?`).get(id);
+    if (!warning) throw util.notFound('الإنذار غير موجود.');
+    if (!(await canProjectAction(ctx.user, warning.project_number, 'view'))) throw util.forbidden();
+    const employee = await employeeDetail(warning.person_number);
+    if (!employee) throw util.notFound('بيانات الموظف غير موجودة.');
+    const templatePath = path.join(__dirname, '../../public/templates/ورقة الانذار الجديد.xlsx');
+    if (!fs.existsSync(templatePath)) throw util.notFound('نموذج الإنذار الرسمي غير متوفر.');
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(templatePath);
+    const sheet = workbook.getWorksheet('Sheet2') || workbook.worksheets[0];
+    if (!sheet) throw util.notFound('ورقة النموذج غير موجودة.');
+    const date = util.cleanStr(warning.warning_date, 20);
+    sheet.getCell('C11').value = date;
+    sheet.getCell('C13').value = 'SRACO';
+    sheet.getCell('C15').value = employee.employee_name || employee.arabic_name || '';
+    sheet.getCell('C17').value = employee.person_number || '';
+    sheet.getCell('C19').value = employee.job_title || employee.position_name || '';
+    sheet.getCell('A21').value = `After the investigations, you have been charged with the following offence on ${date}`;
+    sheet.getCell('H21').value = `نظراً لتأكد وقوع المخالفة الموضحة فيما يلي بتاريخ ${date}`;
+    const type = `${warning.warning_type || ''} ${warning.reason || ''}`.toLowerCase();
+    const checkboxRows = [
+      ['unexcused|غياب|absence',25],
+      ['instruction|تعليمات|instuction|disobed',26],
+      ['neglig|إهمال|careless',27],
+      ['colleague|تشاجر|quarrel',28],
+      ['punctual|متأخر|late',29],
+      ['project|موقع|rule',30],
+      ['damage|إتلاف|properties',31],
+      ['site|مكان العمل|مغادرة',32],
+      ['other|اخرى|أخرى',33],
+    ];
+    for (const [pattern,row] of checkboxRows) {
+      if (new RegExp(pattern,'i').test(type)) {
+        sheet.getCell(`A${row}`).value = '[  X  ]';
+        sheet.getCell(`L${row}`).value = '[  X  ]';
+      }
+    }
+    sheet.getCell('A36').value = warning.reason || '';
+    sheet.getCell('H36').value = warning.reason || '';
+    sheet.getCell('A35').value = warning.details || warning.warning_type || '';
+    sheet.getCell('H35').value = warning.details || warning.warning_type || '';
+    const now = Date.now();
+    await db.prepare(`UPDATE hr_warnings SET template_status = 'official', updated_at = ? WHERE id = ?`).run(now, id);
+    await audit(ctx, 'generate_warning_template', 'hr-warnings', warning.project_number, warning.person_number, null, { warningId: id, template: 'ورقة الانذار الجديد.xlsx' });
+    const buffer = await workbook.xlsx.writeBuffer();
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`warning-${id}.xlsx`)}`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'private, no-store',
+    });
+    ctx.res.end(Buffer.from(buffer));
+  });
+
   route('POST', '/api/hr/leaves', { action: 'hr.leave.create' }, async (ctx) => {
     const body = await ctx.json();
     if (!(await canProjectAction(ctx.user, body.projectNumber, 'edit'))) throw util.forbidden();
@@ -581,7 +661,7 @@ module.exports = (route) => {
 
   route('GET', '/api/hr/templates', {}, async () => {
     return { templates: [
-      { key: 'warning', nameAr: 'قالب الإنذار — مسودة', nameEn: 'Warning — Draft', status: 'draft', officialFileAvailable: false, message: 'لم يتم العثور على ورقة الإنذار الجديد.xlsx في ملفات المشروع.' },
+      { key: 'warning', nameAr: 'قالب الإنذار الرسمي', nameEn: 'Official Warning Template', status: 'official', officialFileAvailable: true, message: 'النموذج «ورقة الانذار الجديد.xlsx» متوفر ومربوط بالبيانات الفعلية للموظف.' },
       { key: 'leave', nameAr: 'قالب الإجازة — مسودة', nameEn: 'Leave — Draft', status: 'draft', officialFileAvailable: false, message: 'لم يتم العثور على SR.P102 أو اجازه٢ - أحمد البحراني.pdf في ملفات المشروع.' },
     ] };
   });
