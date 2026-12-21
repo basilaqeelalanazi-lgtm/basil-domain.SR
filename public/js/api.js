@@ -66,6 +66,7 @@ export const api = {
   get: (path) => request(path),
   post: (path, body) => request(path, { method: 'POST', body: body ?? {} }),
   patch: (path, body) => request(path, { method: 'PATCH', body: body ?? {} }),
+  put: (path, body) => request(path, { method: 'PUT', body: body ?? {} }),
   del: (path) => request(path, { method: 'DELETE', body: {} }),
 };
 
@@ -102,6 +103,11 @@ export async function uploadAttachments(entityType, entityId, files) {
 
 export async function uploadLegacyImport(formData) {
   return multipartRequest('/api/legacy/import', formData, 'تعذر استيراد الملف.');
+}
+
+export async function uploadHrMaster(formData, projectNumber) {
+  const query = projectNumber ? `?project=${encodeURIComponent(projectNumber)}` : '';
+  return multipartRequest(`/api/hr/master/preview${query}`, formData, 'تعذر رفع ملف MASTER DATA.');
 }
 
 export async function uploadAvatar(formData) {

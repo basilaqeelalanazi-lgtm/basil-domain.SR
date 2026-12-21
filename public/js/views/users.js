@@ -12,6 +12,9 @@ const ROLE_HINTS = {
   admin: 'مدير النظام يملك كافة الصلاحيات في الأقسام المحددة له.',
   technician: 'الفني للعرض فقط في الأقسام المحددة له، ويمكنك تحديد حد الصور وصلاحية الحذف له.',
   staff: 'اختر الأقسام المسموح للموظف بدخولها وما يُسمح له به.',
+  hr_manager: 'مدير موارد بشرية يملك صلاحيات HR وفق المشاريع الممنوحة له.',
+  hr_staff: 'موظف موارد بشرية ينفذ معاملات HR وفق صلاحيات المشاريع.',
+  hr_viewer: 'عرض بيانات HR فقط حسب المشاريع الممنوحة.',
 };
 
 const STAFF_ACTION_FLAGS = [
@@ -40,6 +43,8 @@ function initialUserSections(user) {
     for (const s of SECTION_DEFS) if (!hidden.has(s.key)) out.add(s.key);
   } else if (user.role === 'technician') {
     if (!hidden.has('work-orders')) out.add('work-orders');
+  } else if (['hr_manager','hr_staff','hr_viewer'].includes(user.role)) {
+    if (!hidden.has('hr')) out.add('hr');
   } else {
     if (!hidden.has('work-orders')) out.add('work-orders');
     if (user.show_dashboard && !hidden.has('dashboard')) out.add('dashboard');
@@ -314,6 +319,13 @@ export function openForm(user, onDone) {
         </div>
       </div>
     </div>
+    <div id="uf-hr-permissions" style="display:none;margin-top:10px">
+      <div class="field">
+        <label>مشاريع الموارد البشرية والصلاحيات</label>
+        <div class="hint" style="margin-bottom:8px">اختر عددًا غير محدود من المشاريع وحدد صلاحيات كل مشروع بصورة منفصلة.</div>
+        <div id="uf-hr-project-list">جارٍ تحميل المشاريع…</div>
+      </div>
+    </div>
     <div id="uf-staff-box" style="display:none;margin-top:6px">
       <div class="field" id="uf-staff-actions">
         <label>صلاحيات أوامر العمل</label>
@@ -372,10 +384,45 @@ export function openForm(user, onDone) {
   const roleSel = form.querySelector('[name=role]');
   const roleHint = form.querySelector('#uf-role-hint');
   const staffBox = form.querySelector('#uf-staff-box');
+  const hrBox = form.querySelector('#uf-hr-permissions');
   const siteBoxes = [...form.querySelectorAll('#uf-sites input')];
   const sectionBoxes = [...form.querySelectorAll('input[name=allowSection]')];
   const selectAll = form.querySelector('#uf-select-all');
   let sectionsDirty = !isNew;
+
+  async function loadHrProjectPermissions(role) {
+    if (!hrBox) return;
+    hrBox.style.display = ['hr_manager','hr_staff','hr_viewer'].includes(role) ? '' : 'none';
+    if (!['hr_manager','hr_staff','hr_viewer'].includes(role)) return;
+    const list = hrBox.querySelector('#uf-hr-project-list');
+    try {
+      const [projectRes, permissionRes] = await Promise.all([
+        api.get('/api/hr/projects'),
+        isNew ? Promise.resolve({projects:[],tabs:[]}) : api.get(`/api/hr/user-project-permissions/${user.id}`),
+      ]);
+      const granted = new Map((permissionRes.projects || []).map((p) => [p.project_number, p]));
+      list.innerHTML = (projectRes.projects || []).map((p) => {
+        const g = granted.get(p.projectNumber) || {};
+        return `<div class="panel mb-2" style="padding:10px">
+          <label class="checkbox"><input type="checkbox" name="hrProject" value="${esc(p.projectNumber)}" ${g.project_number ? 'checked' : ''}>
+            <b>${esc(p.projectName)}</b> <span class="mono text-muted">${esc(p.projectNumber)}</span>
+          </label>
+          <div class="form-grid mt-2" style="grid-template-columns:repeat(3,minmax(120px,1fr))">
+            ${[
+              ['canView','مشاهدة',g.can_view !== undefined ? !!g.can_view : true],
+              ['canEdit','تعديل',!!g.can_edit],
+              ['canUpload','رفع',!!g.can_upload],
+              ['canApprove','اعتماد',!!g.can_approve],
+              ['canRestore','استعادة',!!g.can_restore],
+              ['canManageSettings','إعدادات',!!g.can_manage_settings],
+            ].map(([key,label,checked]) => `<label class="checkbox"><input type="checkbox" data-project="${esc(p.projectNumber)}" data-perm="${key}" ${checked ? 'checked' : ''}> ${label}</label>`).join('')}
+          </div>
+        </div>`;
+      }).join('') || '<div class="text-muted fs-12">لا توجد مشاريع HR بعد. ستظهر المشاريع عند استيراد MASTER DATA.</div>';
+    } catch (err) {
+      list.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  }
 
   function syncSelectAll() {
     const enabled = sectionBoxes.filter((b) => !b.disabled);
@@ -399,11 +446,12 @@ export function openForm(user, onDone) {
     translateDom(roleHint);
     const showImages = role === 'staff' || role === 'technician';
     staffBox.style.display = showImages ? '' : 'none';
+    loadHrProjectPermissions(role);
     form.querySelector('#uf-admin-user-box').style.display = role === 'admin' ? '' : 'none';
     form.querySelector('#uf-staff-actions').style.display = role === 'staff' ? '' : 'none';
     if (!sectionsDirty) {
-      const checkAll = role === 'admin';
-      sectionBoxes.forEach((b) => { b.checked = checkAll; });
+      const isHrRole = ['hr_manager','hr_staff','hr_viewer'].includes(role);
+      sectionBoxes.forEach((b) => { b.checked = role === 'admin' || (isHrRole && b.value === 'hr'); });
     }
     sectionBoxes.forEach((b) => {
       const adminOnly = b.dataset.adminOnly === '1';
@@ -467,12 +515,27 @@ export function openForm(user, onDone) {
 
     setLoading(saveBtn, true);
     try {
+      let savedId = user?.id;
       if (isNew) {
-        await api.post('/api/users', payload);
+        const created = await api.post('/api/users', payload);
+        savedId = created.id;
         toast('تم إنشاء الحساب.', 'success');
       } else {
         await api.patch(`/api/users/${user.id}`, payload);
         toast('تم تحديث المستخدم.', 'success');
+      }
+      if (['hr_manager','hr_staff','hr_viewer'].includes(selectedRole) && savedId) {
+        const selectedProjects = [...form.querySelectorAll('input[name=hrProject]:checked')];
+        const projects = selectedProjects.map((box) => {
+          const number = box.value;
+          const getPerm = (key) => [...form.querySelectorAll('input[data-project][data-perm]')]
+            .some((p) => p.dataset.project === number && p.dataset.perm === key && p.checked);
+          return { projectNumber:number, canView:getPerm('canView'), canEdit:getPerm('canEdit'), canUpload:getPerm('canUpload'), canApprove:getPerm('canApprove'), canRestore:getPerm('canRestore'), canManageSettings:getPerm('canManageSettings') };
+        });
+        await api.put(`/api/hr/user-project-permissions/${savedId}`, {
+          projects,
+          tabs: ['dashboard','employees','master','files','warnings','leaves','oracle','contracts','archive','reports','templates','audit'],
+        });
       }
       m.close();
       if (onDone) onDone();

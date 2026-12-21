@@ -1392,11 +1392,34 @@ test('enforces individual 9-section permissions across staff, technician, admin 
   const owner = await login('basil.owner', 'OwnerPass@12345');
   assert.equal(owner.status, 200);
   assert.equal(owner.data.user.isOwner, true);
-  assert.equal(owner.data.permissions.allowedSections.length, 9);
+  assert.equal(owner.data.permissions.allowedSections.length, 10);
   assert.equal((await req('/api/users', { cookie: owner.cookie })).status, 200);
 
   // Cleanup sub-admin & owner flag not needed since tmpDir is isolated
   await req(`/api/users/${subAdminId}`, { method: 'PATCH', body: { allowedSections: ['dashboard'] } });
+});
+
+test('MASTER DATA CSV preview and approval creates real HR employee records', async () => {
+  const fd = new FormData();
+  fd.append('file', new Blob([
+    'PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER,PROJECT_NAME,DATE_OF_BIRTH,IQAMA_NUMBER,CONTRACT_STATUS\n00123,Ahmed Ali,P001,Project One,1990-05-10,0012345678,Active\n',
+  ], { type: 'text/csv' }), 'master.csv');
+  const preview = await fetch(`${BASE}/api/hr/master/preview`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const previewText = await preview.text();
+  assert.equal(preview.status, 200, previewText + '\n' + serverLog);
+  const previewData = JSON.parse(previewText);
+  assert.equal(previewData.report.newEmployees.length, 1);
+
+  const approve = await req(`/api/hr/master/${previewData.versionId}/approve`, { method: 'POST', body: {} });
+  assert.equal(approve.status, 200);
+  const employees = await req('/api/hr/employees?projects=P001');
+  assert.equal(employees.status, 200);
+  assert.equal(employees.data.employees.length, 1);
+  assert.equal(employees.data.employees[0].person_number, '00123');
 });
 
 test('migration 018 preserves existing users effective sections without changing access', () => {

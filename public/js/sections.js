@@ -8,6 +8,7 @@ export const SECTION_DEFS = [
   { key: 'activity', group: 'التحليلات والإدارة', label: 'سجل العمليات' },
   { key: 'users', group: 'التحليلات والإدارة', label: 'المستخدمون والصلاحيات' },
   { key: 'import-legacy', group: 'التحليلات والإدارة', label: 'استيراد البيانات' },
+  { key: 'hr', group: 'الموارد البشرية', label: 'الموارد البشرية | HR' },
 ];
 
 export const ROUTE_SECTION = {
@@ -27,4 +28,5 @@ export const ROUTE_SECTION = {
   'activity': 'activity',
   'users': 'users',
   'import-legacy': 'import-legacy',
+  'hr': 'hr',
 };
