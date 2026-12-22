@@ -29,11 +29,18 @@ const HEADER_MAP = {
   gosinumber: 'gosi_number', passportnumber: 'passport_number', passportexpdate: 'passport_exp_date', gender: 'gender',
   contracttype: 'contract_type', contractstatus: 'contract_status', contractduration: 'contract_duration', durationunit: 'duration_unit',
   managerstatus: 'manager_status', oldnumber: 'old_number', phonenumber: 'phone_number', emailaddress: 'email_address',
+  الموظف: 'employee_name', الاسم: 'employee_name', الاسمالكامل: 'employee_name',
+  الرقم: 'person_number', الرقمالوظيفي: 'person_number', الهوية: 'person_number', رقمالهوية: 'person_number',
+  المشروع: 'project_name', المسمى: 'position_name', المسمىالوظيفي: 'position_name', الحالة: 'employee_status',
 };
 const activeMasterPreviews = new Set();
 
 function normalizeHeader(value) {
-  return String(value || '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return String(value || '')
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 function excelSerialToDate(value) {
@@ -76,19 +83,27 @@ function calculateAge(dateOfBirth) {
   return age >= 0 ? String(age) : '';
 }
 
-function findEmployeeSheet(buffer) {
-  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false, dense: true, sheetRows: 16 });
+function readWorkbook(buffer, filename) {
+  if (/\.csv$/i.test(filename)) return XLSX.read(buffer.toString('utf8'), { type: 'string', cellDates: true, raw: false });
+  return XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false, dense: true });
+}
+
+function findEmployeeSheet(buffer, filename) {
+  const workbook = readWorkbook(buffer, filename);
   if (!workbook.SheetNames.length) throw util.badRequest('لا يحتوي الملف على ورقة بيانات.');
+  const PERSON_NUMBER_HEADERS = new Set([
+    'personnumber', 'الرقم', 'الرقمالوظيفي', 'الهوية', 'رقمالهوية', 'employeeid',
+  ]);
   for (const name of workbook.SheetNames) {
     const records = XLSX.utils.sheet_to_json(workbook.Sheets[name], { defval: '', raw: false, range: 'A1:ZZ16' });
-    if (records.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'))) return name;
+    if (records.some((record) => Object.keys(record).some((header) => PERSON_NUMBER_HEADERS.has(normalizeHeader(header))))) return name;
   }
   return workbook.SheetNames[0];
 }
 
 function parseRows(buffer, filename) {
-  const sheetName = findEmployeeSheet(buffer);
-  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false, dense: true, sheets: [sheetName] });
+  const sheetName = findEmployeeSheet(buffer, filename);
+  const workbook = readWorkbook(buffer, filename);
   const records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
   if (!records.length) throw util.badRequest('الملف لا يحتوي على سجلات موظفين.');
 
@@ -177,8 +192,14 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
   try {
     const filename = path.basename(tempPath);
     const parsed = parseRows(fs.readFileSync(tempPath), filename);
+    const scopeNames = new Set();
+    if (projectNumber) {
+      scopeNames.add(String(projectNumber));
+      const scopeProject = db.prepare('SELECT project_name FROM hr_projects WHERE project_number = ?').get(projectNumber);
+      if (scopeProject && scopeProject.project_name) scopeNames.add(scopeProject.project_name);
+    }
     const records = projectNumber
-      ? parsed.records.filter((row) => row.project_number === String(projectNumber))
+      ? parsed.records.filter((row) => scopeNames.has(row.project_number) || scopeNames.has(row.project_name))
       : parsed.records;
     if (projectNumber && !records.length) {
       throw util.badRequest(`لا يحتوي الملف على سجلات للمشروع ${projectNumber}.`);
@@ -198,6 +219,13 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
     const invalidCount = records.filter((row) => !row.person_number || !row.employee_name).length;
     const validRows = records.filter((row) => row.person_number);
     const unique = new Map(validRows.map((row) => [row.person_number, row]));
+    if (projectNumber) {
+      const scopeProject = db.prepare('SELECT project_name FROM hr_projects WHERE project_number = ?').get(projectNumber);
+      for (const row of unique.values()) {
+        row.project_number = String(projectNumber);
+        if (scopeProject && scopeProject.project_name && !row.project_name) row.project_name = scopeProject.project_name;
+      }
+    }
     const current = await db.prepare(`SELECT * FROM hr_employees`).all();
     const activeVersion = await db.prepare(`
       SELECT id,file_name,approved_at,scope_project_number FROM hr_master_versions

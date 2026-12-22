@@ -1745,3 +1745,36 @@ test('migration 018 preserves existing users effective sections without changing
     mem.close();
   }
 });
+
+test('MASTER DATA Arabic headers and project name resolve to employee records', async () => {
+  const fd = new FormData();
+  fd.append('file', new Blob([
+    'الموظف,الرقم,المشروع,المسمى,الحالة\nSara Ahmad,P003,P001,Technician,Active\n',
+  ], { type: 'text/csv' }), 'arabic-master.csv');
+  const uploaded = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const uploadData = await uploaded.json();
+  assert.equal(uploaded.status, 200, JSON.stringify(uploadData));
+  let ready = uploadData;
+  for (let i = 0; i < 20 && ready.status === 'processing'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ready = (await req(`/api/hr/master/${uploadData.versionId}/status`)).data;
+  }
+  assert.equal(ready.status, 'ready', JSON.stringify(ready));
+  assert.equal(ready.report.newEmployeeCount, 1);
+
+  const approved = await req(`/api/hr/master/${uploadData.versionId}/approve?project=P001`, { method: 'POST', body: {} });
+  assert.equal(approved.status, 200);
+  const employees = await req('/api/hr/employees?projects=P001');
+  assert.equal(employees.status, 200);
+  const sara = employees.data.employees.find((item) => item.person_number === 'P003');
+  assert.ok(sara);
+  assert.equal(sara.employee_name, 'Sara Ahmad');
+  assert.equal(sara.project_number, 'P001');
+  assert.equal(sara.position_name, 'Technician');
+  assert.equal(sara.employee_status, 'Active');
+});
+
