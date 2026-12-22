@@ -65,7 +65,7 @@ before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sraco-test-'));
   child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
-    env: { ...process.env, DATA_DIR: tmpDir, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'test' },
+    env: { ...process.env, DATA_DIR: tmpDir, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'test', GOOGLE_DRIVE_HR_MASTER_FOLDER_ID: 'test-hr-master-folder' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', (b) => { serverLog += b.toString(); });
@@ -1412,6 +1412,7 @@ test('MASTER DATA CSV preview and approval creates real HR employee records', as
   const previewText = await preview.text();
   assert.equal(preview.status, 200, previewText + '\n' + serverLog);
   const previewData = JSON.parse(previewText);
+  globalThis.__masterVersionId = previewData.versionId;
   let previewReady = previewData;
   for (let i = 0; i < 20 && previewReady.status === 'processing'; i++) {
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -1426,6 +1427,171 @@ test('MASTER DATA CSV preview and approval creates real HR employee records', as
   assert.equal(employees.status, 200);
   assert.equal(employees.data.employees.length, 1);
   assert.equal(employees.data.employees[0].person_number, '00123');
+});
+
+test('project-scoped MASTER DATA imports only that project and leaves other projects unchanged', async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    sqlite.prepare(`INSERT INTO hr_employees (person_number,employee_name,project_number,employee_status,missing_review,created_at,updated_at) VALUES (?,?,?,?,0,?,?)`)
+      .run('P002-KEEP', 'Unrelated Project Employee', 'P002', 'Active', Date.now(), Date.now());
+  } finally {
+    sqlite.close();
+  }
+
+  const fd = new FormData();
+  fd.append('file', new Blob([
+    'PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER,PROJECT_NAME,EMPLOYEE_STATUS\n00123,Ahmed Ali,P001,Project One,Active\nP002-KEEP,Changed Wrongly,P002,Project Two,Inactive\n',
+  ], { type: 'text/csv' }), 'multi-project.csv');
+  const uploaded = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const uploadData = await uploaded.json();
+  assert.equal(uploaded.status, 200, JSON.stringify(uploadData));
+  let ready = uploadData;
+  for (let i = 0; i < 20 && ready.status === 'processing'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ready = (await req(`/api/hr/master/${uploadData.versionId}/status`)).data;
+  }
+  assert.equal(ready.status, 'ready', JSON.stringify(ready));
+  assert.equal(ready.report.scopeProjectNumber, 'P001');
+  assert.equal(ready.report.newEmployeeCount, 0);
+  const versionRows = await req('/api/hr/master/versions');
+  assert.equal(versionRows.data.versions.find((item) => item.id === uploadData.versionId).scopeProjectNumber, 'P001');
+
+  const approved = await req(`/api/hr/master/${uploadData.versionId}/approve?project=P001`, { method: 'POST', body: {} });
+  assert.equal(approved.status, 200);
+  const verify = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    const otherProject = verify.prepare(`SELECT employee_name,employee_status,missing_review FROM hr_employees WHERE person_number = ?`).get('P002-KEEP');
+    assert.equal(otherProject.employee_name, 'Unrelated Project Employee');
+    assert.equal(otherProject.employee_status, 'Active');
+    assert.equal(otherProject.missing_review, 0);
+    const scopedVersion = verify.prepare(`SELECT COUNT(*) AS count FROM hr_master_rows WHERE version_id = ?`).get(uploadData.versionId);
+    assert.equal(scopedVersion.count, 1);
+  } finally {
+    verify.close();
+  }
+});
+
+test('MASTER DATA versions expose failed processing state and a safe error summary', async () => {
+  const fd = new FormData();
+  fd.append('file', new Blob(['PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER\n,No Number,P001\n'], { type: 'text/csv' }), 'invalid-master.csv');
+  const uploaded = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const uploadData = await uploaded.json();
+  assert.equal(uploaded.status, 200, JSON.stringify(uploadData));
+
+  let status;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    status = (await req(`/api/hr/master/${uploadData.versionId}/status`)).data;
+    if (status.status === 'error') break;
+  }
+  assert.equal(status.status, 'error');
+  const versions = await req('/api/hr/master/versions');
+  const version = versions.data.versions.find((item) => item.id === uploadData.versionId);
+  assert.equal(version.processingStatus, 'error');
+  assert.match(version.processingError, /PERSON_NUMBER/);
+  assert.equal(Object.hasOwn(version, 'change_report'), false);
+  assert.equal(Object.hasOwn(version, 'report'), false);
+});
+
+test('MASTER DATA compares with the active version and only flags missing employees for review', async () => {
+  async function previewCsv(csv, filename) {
+    const fd = new FormData();
+    fd.append('file', new Blob([csv], { type: 'text/csv' }), filename);
+    const response = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+      method: 'POST',
+      headers: { 'x-csrf': '1', Cookie: adminCookie },
+      body: fd,
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(data));
+    let ready = data;
+    for (let i = 0; i < 20 && ready.status === 'processing'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      ready = (await req(`/api/hr/master/${data.versionId}/status`)).data;
+    }
+    assert.equal(ready.status, 'ready', JSON.stringify(ready));
+    return ready;
+  }
+
+  const updated = await previewCsv(
+    'PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER,PROJECT_NAME,EMPLOYEE_STATUS\n00123,Ahmed Updated,P001,Project One,Active\n00200,New Employee,P001,Project One,Active\n',
+    'master-update.csv',
+  );
+  assert.equal(updated.storageStatus, 'stored');
+  assert.match(updated.fileSha256, /^[a-f0-9]{64}$/);
+  assert.equal(updated.report.comparisonBaseline.type, 'approved_version');
+  assert.equal(updated.report.newEmployeeCount, 1);
+  assert.equal(updated.report.updatedEmployeeCount, 1);
+  assert.equal(updated.report.missingEmployeeCount, 0);
+  assert.ok(updated.report.updatedEmployees[0].changes.some((change) => change.field === 'employee_name' && change.oldValue === 'Ahmed Ali' && change.newValue === 'Ahmed Updated'));
+  const storedVersion = await req(`/api/hr/master/${updated.versionId}/status`);
+  assert.equal(storedVersion.data.storageStatus, 'stored');
+  assert.equal(Object.hasOwn(storedVersion.data, 'storageFileId'), false);
+  assert.equal(Object.hasOwn(storedVersion.data, 'storagePath'), false);
+  const { DatabaseSync } = require('node:sqlite');
+  const testDb = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    const internalStorageRecord = testDb.prepare(`SELECT storage_file_id,storage_path FROM hr_master_versions WHERE id = ?`).get(updated.versionId);
+    assert.match(internalStorageRecord.storage_file_id, /^test-drive-master-/);
+    assert.match(internalStorageRecord.storage_path, /^test-hr-master-folder\/master-/);
+    testDb.prepare(`UPDATE hr_master_versions SET storage_status = 'failed' WHERE id = ?`).run(updated.versionId);
+  } finally {
+    testDb.close();
+  }
+  const limitedUser = await req('/api/users', {
+    method: 'POST',
+    body: {
+      username: 'hr.no.master.view',
+      name: 'HR without master-view permission',
+      role: 'staff',
+      password: 'HrLimited@12345',
+      allowedSites: ['Eye'],
+      allowedSections: ['hr'],
+    },
+  });
+  assert.equal(limitedUser.status, 200);
+  const limitedLogin = await login('hr.no.master.view', 'HrLimited@12345');
+  assert.equal(limitedLogin.status, 200);
+  assert.equal((await req(`/api/hr/master/${updated.versionId}/status`, { cookie: limitedLogin.cookie })).status, 403);
+  const blockedApproval = await req(`/api/hr/master/${updated.versionId}/approve?project=P001`, { method: 'POST', body: {} });
+  assert.equal(blockedApproval.status, 400);
+  const fixStorage = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    fixStorage.prepare(`UPDATE hr_master_versions SET storage_status = 'stored' WHERE id = ?`).run(updated.versionId);
+  } finally {
+    fixStorage.close();
+  }
+
+  const approvedUpdate = await req(`/api/hr/master/${updated.versionId}/approve?project=P001`, { method: 'POST', body: {} });
+  assert.equal(approvedUpdate.status, 200);
+  const missing = await previewCsv(
+    'PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER,PROJECT_NAME,EMPLOYEE_STATUS\n00200,New Employee,P001,Project One,Active\n',
+    'master-missing.csv',
+  );
+  assert.equal(missing.report.missingEmployeeCount, 1);
+  assert.ok(missing.report.missingEmployees.some((employee) => employee.personNumber === '00123'));
+
+  const approvedMissing = await req(`/api/hr/master/${missing.versionId}/approve?project=P001`, { method: 'POST', body: {} });
+  assert.equal(approvedMissing.status, 200);
+  const employees = await req('/api/hr/employees?projects=P001');
+  const previouslyMissing = employees.data.employees.find((employee) => employee.person_number === '00123');
+  assert.ok(previouslyMissing, 'missing employee remains in the employee records');
+  assert.equal(previouslyMissing.employee_status, 'Active');
+  assert.equal(previouslyMissing.missing_review, 1);
+
+  const restored = await req(`/api/hr/master/${globalThis.__masterVersionId}/restore?project=P001`, { method: 'POST', body: {} });
+  assert.equal(restored.status, 200);
+  const afterRestore = await req('/api/hr/employees?projects=P001');
+  assert.equal(afterRestore.data.employees.find((employee) => employee.person_number === '00123').employee_name, 'Ahmed Ali');
 });
 
 test('official warning template generates Excel and printable HTML', async () => {

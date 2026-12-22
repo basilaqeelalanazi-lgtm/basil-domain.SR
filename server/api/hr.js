@@ -9,6 +9,7 @@ const config = require('../config');
 const { db, tx } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
+const { hrMasterDriveStore } = require('../hr-master-drive-store');
 
 const EMPLOYEE_FIELDS = [
   'person_number','employee_name','position_name','job_title','invoice_job','employee_status','remarks','sponsor','sponsor_number',
@@ -181,23 +182,46 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
   try {
     const buffer = fs.readFileSync(tempPath);
     const parsed = parseRows(buffer, path.basename(tempPath));
-    if (!parsed.records.some((row) => row.person_number)) {
+    const records = projectNumber
+      ? parsed.records.filter((row) => row.project_number === String(projectNumber))
+      : parsed.records;
+    if (projectNumber && !records.length) {
+      throw util.badRequest(`لا يحتوي الملف على سجلات للمشروع ${projectNumber}.`);
+    }
+    if (!records.some((row) => row.person_number)) {
       throw util.badRequest('العمود PERSON_NUMBER مطلوب ولا يحتوي الملف على أرقام موظفين.');
     }
     const counts = new Map();
-    for (const row of parsed.records) {
+    for (const row of records) {
       if (row.person_number) counts.set(row.person_number, (counts.get(row.person_number) || 0) + 1);
     }
     const duplicateRecords = [...counts.entries()].filter(([, count]) => count > 1).map(([number]) => number);
-    const invalidRecords = parsed.records
+    const invalidRecords = records
       .filter((row, index) => !row.person_number || !row.employee_name)
       .slice(0, 500)
       .map((row, index) => ({ row: index + 2, personNumber: row.person_number || '', reason: 'PERSON_NUMBER أو EMPLOYEE_NAME مفقود' }));
-    const invalidCount = parsed.records.filter((row) => !row.person_number || !row.employee_name).length;
-    const validRows = parsed.records.filter((row) => row.person_number);
+    const invalidCount = records.filter((row) => !row.person_number || !row.employee_name).length;
+    const validRows = records.filter((row) => row.person_number);
     const unique = new Map(validRows.map((row) => [row.person_number, row]));
     const current = await db.prepare(`SELECT * FROM hr_employees`).all();
-    const currentMap = new Map(current.map((row) => [row.person_number, row]));
+    const activeVersion = await db.prepare(`
+      SELECT id,file_name,approved_at,scope_project_number FROM hr_master_versions
+      WHERE status = 'approved' ORDER BY approved_at DESC LIMIT 1
+    `).get();
+    const canUseVersionBaseline = activeVersion && (
+      projectNumber
+        ? !activeVersion.scope_project_number || activeVersion.scope_project_number === String(projectNumber)
+        : !activeVersion.scope_project_number
+    );
+    const baselineRows = canUseVersionBaseline
+      ? await db.prepare(`SELECT person_number,row_data FROM hr_master_rows WHERE version_id = ?`).all(activeVersion.id)
+      : [];
+    const currentBaseline = current.filter((row) => !projectNumber || row.project_number === String(projectNumber));
+    const baselineMap = canUseVersionBaseline
+      ? new Map(baselineRows
+        .map((stored) => [stored.person_number, JSON.parse(stored.row_data)])
+        .filter(([, row]) => !projectNumber || row.project_number === String(projectNumber)))
+      : new Map(currentBaseline.map((row) => [row.person_number, row]));
 
     let newCount = 0;
     let updatedCount = 0;
@@ -205,7 +229,7 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
     const newEmployees = [];
     const updatedEmployees = [];
     for (const [number, row] of unique) {
-      const old = currentMap.get(number);
+      const old = baselineMap.get(number);
       if (!old) {
         newCount++;
         if (newEmployees.length < 500) newEmployees.push({ personNumber: number, category: 'new', changes: [] });
@@ -226,7 +250,7 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
     }
     const missingEmployees = [];
     let missingCount = 0;
-    for (const row of current) {
+    for (const row of baselineMap.values()) {
       if (!unique.has(row.person_number)) {
         missingCount++;
         if (missingEmployees.length < 500) missingEmployees.push({ personNumber: row.person_number, employeeName: row.employee_name || row.arabic_name || '', category: 'missing' });
@@ -245,6 +269,14 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
       newEmployeeCount: newCount,
       updatedEmployeeCount: updatedCount,
       unchangedCount,
+      comparisonBaseline: canUseVersionBaseline ? {
+        type: 'approved_version',
+        versionId: activeVersion.id,
+        fileName: activeVersion.file_name,
+        approvedAt: activeVersion.approved_at,
+        scopeProjectNumber: activeVersion.scope_project_number || null,
+      } : { type: 'current_employees' },
+      scopeProjectNumber: projectNumber || null,
       missingEmployees,
       missingEmployeeCount: missingCount,
       duplicateRecords: duplicateRecords.slice(0, 500),
@@ -429,8 +461,19 @@ module.exports = (route) => {
 
   route('GET', '/api/hr/master/versions', {}, async (ctx) => {
     if (!perms.can(ctx.user, 'hr.master.view')) throw util.forbidden();
-    const rows = await db.prepare(`SELECT id,file_name,status,uploaded_name,approved_name,uploaded_at,approved_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,archived_at FROM hr_master_versions ORDER BY uploaded_at DESC`).all();
-    return { versions: rows };
+    const rows = await db.prepare(`SELECT id,file_name,status,uploaded_name,approved_name,uploaded_at,approved_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,archived_at,storage_status,file_sha256,scope_project_number,change_report FROM hr_master_versions ORDER BY uploaded_at DESC`).all();
+    const versions = rows.map((row) => {
+      let report = null;
+      try { report = row.change_report ? JSON.parse(row.change_report) : null; } catch (_) { report = null; }
+      const { change_report: _changeReport, ...version } = row;
+      return {
+        ...version,
+        scopeProjectNumber: version.scope_project_number || null,
+        processingStatus: report?.status || (version.status === 'approved' || version.status === 'archived' ? 'ready' : 'processing'),
+        processingError: report?.status === 'error' ? report.message || 'تعذر تحليل الملف.' : null,
+      };
+    });
+    return { versions, hrDriveConfigured: hrMasterDriveStore.isConfigured() };
   });
 
   route('POST', '/api/hr/master/preview', { action: 'hr.master.upload' }, async (ctx) => {
@@ -447,22 +490,42 @@ module.exports = (route) => {
     const tempName = `${now}-${cryptoRandomId()}-${path.basename(file.filename).replace(/[^a-zA-Z0-9._-]/g,'_')}`;
     const tempPath = path.join(tempDir, tempName);
     fs.writeFileSync(tempPath, file.data);
+    const fileSha256 = crypto.createHash('sha256').update(file.data).digest('hex');
     const info = await db.prepare(`
-      INSERT INTO hr_master_versions (file_name,status,uploaded_by,uploaded_name,uploaded_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report,file_data)
-      VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-    `).run(file.filename, ctx.user.id, ctx.user.name, now, 0, 0, 0, 0, 0, 0, 0, JSON.stringify({ status: 'processing' }));
+      INSERT INTO hr_master_versions (file_name,status,uploaded_by,uploaded_name,uploaded_at,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report,file_data,storage_status,file_sha256,scope_project_number)
+      VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?)
+    `).run(file.filename, ctx.user.id, ctx.user.name, now, 0, 0, 0, 0, 0, 0, 0, JSON.stringify({ status: 'processing' }), fileSha256, projectNumber || null);
     const versionId = Number(info.lastInsertRowid);
+    let storedFile;
+    try {
+      storedFile = await hrMasterDriveStore.uploadVersion({
+        versionId,
+        filename: file.filename,
+        buffer: file.data,
+        contentType: file.mime,
+        sha256: fileSha256,
+      });
+      await db.prepare(`UPDATE hr_master_versions SET storage_status = ?, storage_file_id = ?, storage_path = ? WHERE id = ?`)
+        .run(storedFile.status, storedFile.fileId, storedFile.path, versionId);
+    } catch (err) {
+      console.error('[hr-master] Google Drive upload failed:', err.code || err.message || 'unknown error');
+      await db.prepare(`UPDATE hr_master_versions SET storage_status = 'failed', change_report = ? WHERE id = ?`)
+        .run(JSON.stringify({ status: 'error', message: `تعذر حفظ النسخة في مجلد HR على Google Drive: ${err.message || 'خطأ غير معروف'}` }), versionId);
+      try { fs.unlinkSync(tempPath); } catch (_) {}
+      throw new util.HttpError(503, `تعذر حفظ نسخة MASTER DATA في مجلد HR على Google Drive. لم يبدأ اعتماد النسخة. ${err.message || ''}`.trim(), 'hr_drive_upload_failed');
+    }
     setImmediate(() => processMasterPreview({ versionId, tempPath, projectNumber, ctx }).catch(async (err) => {
       await db.prepare(`UPDATE hr_master_versions SET change_report = ? WHERE id = ?`)
         .run(JSON.stringify({ status: 'error', message: err.message || 'تعذر معالجة الملف.' }), versionId);
       try { fs.unlinkSync(tempPath); } catch (_) {}
     }));
-    return { versionId, status: 'processing' };
+    return { versionId, status: 'processing', storageStatus: storedFile.status };
   });
 
   route('GET', '/api/hr/master/:id/status', {}, async (ctx) => {
+    if (!perms.can(ctx.user, 'hr.master.view')) throw util.forbidden();
     const id = util.toInt(ctx.params.id);
-    const version = await db.prepare(`SELECT id,file_name,status,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report FROM hr_master_versions WHERE id = ?`).get(id);
+    const version = await db.prepare(`SELECT id,file_name,status,employee_count,new_count,updated_count,unchanged_count,missing_count,duplicate_count,invalid_count,change_report,storage_status,file_sha256 FROM hr_master_versions WHERE id = ?`).get(id);
     if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
     let report = null;
     try { report = version.change_report ? JSON.parse(version.change_report) : null; } catch (_) { report = null; }
@@ -473,7 +536,7 @@ module.exports = (route) => {
         : report?.status === 'ready'
           ? 'ready'
           : 'ready';
-    return { versionId: id, status, report: report || {} };
+    return { versionId: id, status, storageStatus: version.storage_status, fileSha256: version.file_sha256, report: report || {} };
   });
 
   route('POST', '/api/hr/master/:id/approve', { action: 'hr.master.approve' }, async (ctx) => {
@@ -481,7 +544,17 @@ module.exports = (route) => {
     const version = await db.prepare(`SELECT * FROM hr_master_versions WHERE id = ?`).get(id);
     if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
     if (version.status === 'approved') throw util.badRequest('النسخة معتمدة بالفعل.');
-    const projectNumber = util.cleanStr(ctx.query.project || '', 100);
+    if (version.storage_status !== 'stored' || !version.storage_file_id) {
+      throw util.badRequest('لا يمكن اعتماد نسخة لم تُحفظ بنجاح في مجلد HR على Google Drive.');
+    }
+    let report;
+    try { report = version.change_report ? JSON.parse(version.change_report) : null; } catch (_) { report = null; }
+    if (report?.status !== 'ready') throw util.badRequest('لا يمكن اعتماد نسخة قبل اكتمال المعاينة بنجاح.');
+    const requestedProject = util.cleanStr(ctx.query.project || '', 100);
+    if (version.scope_project_number && requestedProject && version.scope_project_number !== requestedProject) {
+      throw util.badRequest('المشروع المحدد لا يطابق نطاق النسخة.');
+    }
+    const projectNumber = version.scope_project_number || requestedProject;
     if (projectNumber && !(await canProjectAction(ctx.user, projectNumber, 'approve'))) throw util.forbidden();
     const rows = await db.prepare(`SELECT * FROM hr_master_rows WHERE version_id = ?`).all(id);
     await tx(async () => {
@@ -506,8 +579,11 @@ module.exports = (route) => {
             .run(row.project_number, row.project_name || row.project_number, now, now);
         }
       }
-      const importedNumbers = new Set(rows.map((r) => r.person_number));
-      await db.prepare(`UPDATE hr_employees SET missing_review = 1 WHERE person_number NOT IN (SELECT person_number FROM hr_master_rows WHERE version_id = ?)`).run(id);
+      if (projectNumber) {
+        await db.prepare(`UPDATE hr_employees SET missing_review = 1 WHERE project_number = ? AND person_number NOT IN (SELECT person_number FROM hr_master_rows WHERE version_id = ?)`).run(projectNumber, id);
+      } else {
+        await db.prepare(`UPDATE hr_employees SET missing_review = 1 WHERE person_number NOT IN (SELECT person_number FROM hr_master_rows WHERE version_id = ?)`).run(id);
+      }
     });
     await audit(ctx, 'approve_master_data', 'hr-master', projectNumber, null, { versionId: id }, { status: 'approved' });
     return { success: true, employeeCount: rows.length };
@@ -517,7 +593,12 @@ module.exports = (route) => {
     const id = util.toInt(ctx.params.id);
     const version = await db.prepare(`SELECT * FROM hr_master_versions WHERE id = ?`).get(id);
     if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
-    const projectNumber = util.cleanStr(ctx.query.project || '', 100);
+    if (!['approved', 'archived'].includes(version.status)) throw util.badRequest('لا يمكن استعادة نسخة غير معتمدة سابقًا.');
+    const requestedProject = util.cleanStr(ctx.query.project || '', 100);
+    if (version.scope_project_number && requestedProject && version.scope_project_number !== requestedProject) {
+      throw util.badRequest('المشروع المحدد لا يطابق نطاق النسخة.');
+    }
+    const projectNumber = version.scope_project_number || requestedProject;
     if (projectNumber && !(await canProjectAction(ctx.user, projectNumber, 'restore'))) throw util.forbidden();
     const rows = await db.prepare(`SELECT * FROM hr_master_rows WHERE version_id = ?`).all(id);
     await tx(async () => {

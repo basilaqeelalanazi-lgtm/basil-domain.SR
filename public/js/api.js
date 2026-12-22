@@ -51,12 +51,19 @@ async function request(path, { method = 'GET', body } = {}) {
     throw new ApiError(translateText(data?.error?.message || 'انتهت الجلسة. يرجى تسجيل الدخول.'), 401, 'unauthorized');
   }
   if (!res.ok) {
-    const fallback = L(
-      `تعذر إتمام العملية (${res.status}).`,
-      `The operation could not be completed (${res.status}).`,
-      `کارروائی مکمل نہیں ہو سکی (${res.status})۔`,
-      `कार्रवाई पूरी नहीं हो सकी (${res.status})।`
-    );
+    const fallback = res.status === 502
+      ? L(
+        'الخادم غير متاح مؤقتًا (502). حدّث الصفحة بعد قليل؛ إذا تكرر الخطأ فتحقق من سجل تشغيل الخدمة.',
+        'The server is temporarily unavailable (502). Reload shortly; if it persists, check the service logs.',
+        'سرور عارضی طور پر دستیاب نہیں (502)۔ کچھ دیر بعد صفحہ تازہ کریں؛ مسئلہ برقرار رہے تو سروس لاگز دیکھیں۔',
+        'सर्वर अस्थायी रूप से उपलब्ध नहीं है (502)। थोड़ी देर बाद पेज रीफ़्रेश करें; समस्या बनी रहे तो सेवा लॉग देखें।'
+      )
+      : L(
+        `تعذر إتمام العملية (${res.status}).`,
+        `The operation could not be completed (${res.status}).`,
+        `کارروائی مکمل نہیں ہو سکی (${res.status})۔`,
+        `कार्रवाई पूरी नहीं हो सकी (${res.status})।`
+      );
     throw new ApiError(translateText(data?.error?.message || fallback), res.status, data?.error?.code || 'error', data);
   }
   return data;

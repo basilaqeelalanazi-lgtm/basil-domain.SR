@@ -304,14 +304,14 @@ async function download(fileId) {
 }
 
 /** رفع الملف كما هو عبر Resumable Upload بدون تقليل الجودة. */
-async function uploadFile({ buffer, name, mime, appProperties }) {
+async function uploadFile({ buffer, name, mime, appProperties, folderId: targetFolderId }) {
   if (!hasCredentials()) {
     const err = new Error('Google Drive غير مهيأ. أضف GOOGLE_SA_JSON أولاً.');
     err.code = 'drive_not_configured';
     throw err;
   }
   const at = await accessToken();
-  const folder = attachmentsFolderId();
+  const folder = targetFolderId || attachmentsFolderId();
 
   const init = await fetch(`${UPLOAD_API}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,webViewLink`, {
     method: 'POST',
