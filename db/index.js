@@ -157,7 +157,11 @@ function toPg(sql) {
   return out;
 }
 
-const ID_INSERT_RE = /^\s*INSERT\s+INTO\s+(users|work_orders|wo_history|notes|attachments|contractors|contracts|visits|legacy_archive)\b/i;
+const ID_INSERT_RE = /^\s*INSERT\s+INTO\s+(users|work_orders|wo_history|notes|attachments|contractors|contracts|visits|legacy_archive|hr_master_versions)\b/i;
+
+function pgInsertNeedsId(sql) {
+  return ID_INSERT_RE.test(sql) && !/RETURNING/i.test(sql);
+}
 
 function makePgDriver() {
   const { Pool, types } = require('pg');
@@ -178,7 +182,7 @@ function makePgDriver() {
   });
   pool.on('error', (err) => console.error('[db] pool error:', err.message));
 
-  const needsId = (sql) => ID_INSERT_RE.test(sql) && !/RETURNING/i.test(sql);
+  const needsId = pgInsertNeedsId;
 
   return {
     name: 'pg',
@@ -305,7 +309,7 @@ async function close() {
   await d.close();
 }
 
-module.exports = { db, tx, init, migrate, toPg, close };
+module.exports = { db, tx, init, migrate, toPg, close, pgInsertNeedsId };
 
 if (require.main === module) {
   init().then(() => {
