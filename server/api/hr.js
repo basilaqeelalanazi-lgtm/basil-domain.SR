@@ -76,26 +76,20 @@ function calculateAge(dateOfBirth) {
   return age >= 0 ? String(age) : '';
 }
 
-function parseRows(buffer, filename) {
-  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false });
+function findEmployeeSheet(buffer) {
+  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false, dense: true, sheetRows: 16 });
   if (!workbook.SheetNames.length) throw util.badRequest('لا يحتوي الملف على ورقة بيانات.');
-  let sheetName = '';
-  let records = [];
-  for (const candidate of workbook.SheetNames) {
-    const sheet = workbook.Sheets[candidate];
-    const candidateRecords = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false, range: 'A1:ZZ16' });
-    const hasPersonNumber = candidateRecords.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'));
-    if (hasPersonNumber) {
-      sheetName = candidate;
-      break;
-    }
+  for (const name of workbook.SheetNames) {
+    const records = XLSX.utils.sheet_to_json(workbook.Sheets[name], { defval: '', raw: false, range: 'A1:ZZ16' });
+    if (records.some((record) => Object.keys(record).some((header) => normalizeHeader(header) === 'personnumber'))) return name;
   }
-  if (!sheetName) {
-    sheetName = workbook.SheetNames[0];
-    records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
-  } else {
-    records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
-  }
+  return workbook.SheetNames[0];
+}
+
+function parseRows(buffer, filename) {
+  const sheetName = findEmployeeSheet(buffer);
+  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false, dense: true, sheets: [sheetName] });
+  const records = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
   if (!records.length) throw util.badRequest('الملف لا يحتوي على سجلات موظفين.');
 
   const mapped = records.map((record) => {
@@ -181,8 +175,8 @@ function cryptoRandomId() {
 
 async function processMasterPreview({ versionId, tempPath, projectNumber, ctx }) {
   try {
-    const buffer = fs.readFileSync(tempPath);
-    const parsed = parseRows(buffer, path.basename(tempPath));
+    const filename = path.basename(tempPath);
+    const parsed = parseRows(fs.readFileSync(tempPath), filename);
     const records = projectNumber
       ? parsed.records.filter((row) => row.project_number === String(projectNumber))
       : parsed.records;
