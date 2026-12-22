@@ -45,7 +45,7 @@ for (const mod of [
   './api/auth', './api/lookups', './api/sites', './api/dashboard', './api/workorders',
   './api/visits', './api/contractors', './api/contracts', './api/attachments',
   './api/users', './api/activity', './api/reports', './api/legacy', './api/drive', './api/translate',
-  './api/events', './api/hr',
+  './api/events',
 ]) {
   require(mod)(addRoute);
 }

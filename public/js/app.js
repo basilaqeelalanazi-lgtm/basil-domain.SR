@@ -21,7 +21,6 @@ import { render as activityView } from './views/activity.js';
 import { render as usersView } from './views/users.js';
 import { render as importLegacyView } from './views/import-legacy.js';
 import { render as profileView } from './views/profile.js';
-import { render as hrView } from './views/hr.js';
 
 const $ = (sel) => document.querySelector(sel);
 const loginScreen = $('#login-screen');
@@ -54,7 +53,6 @@ const ROUTES = [
   { re: /^\/activity\/?$/, name: 'activity', nav: 'activity', section: 'admin', title: 'سجل العمليات', crumbs: 'الإدارة والنظام', view: activityView, perm: 'canViewActivity' },
   { re: /^\/users\/?$/, name: 'users', nav: 'users', section: 'admin', title: 'المستخدمون والصلاحيات', crumbs: 'الإدارة والنظام', view: usersView, perm: 'canManageUsers' },
   { re: /^\/import-legacy\/?$/, name: 'import-legacy', nav: 'import-legacy', section: 'admin', title: 'استيراد البيانات القديمة', crumbs: 'الإدارة والنظام', view: importLegacyView, perm: 'canImportLegacy' },
-  { re: /^\/hr\/?$/, name: 'hr', nav: 'hr', section: 'hr', title: 'الموارد البشرية', crumbs: 'HR', view: hrView, perm: 'canViewHr' },
   { re: /^\/profile\/?$/, name: 'profile', nav: '', section: '', title: 'الملف الشخصي', crumbs: 'الحساب', view: profileView },
 ];
 
@@ -149,7 +147,7 @@ function fillUserUI() {
   $('#global-search')?.classList.toggle('hidden', !sectionAllowed('work-orders'));
 }
 
-const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy', 'hr'];
+const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 
 function sectionAllowed(key) {
   const p = state.perms;
@@ -163,7 +161,6 @@ function navSectionAllowed(key) {
   if (key === 'activity') return !!p.canViewActivity;
   if (key === 'users') return !!p.canManageUsers;
   if (key === 'import-legacy') return !!p.canImportLegacy;
-  if (key === 'hr') return !!p.canViewHr;
   return true;
 }
 
@@ -423,7 +420,6 @@ async function renderRoute(opts = {}) {
       '#/activity': ['سجل العمليات', 'activity'],
       '#/users': ['المستخدمون والصلاحيات', 'users-cog'],
       '#/import-legacy': ['استيراد البيانات', 'upload'],
-      '#/hr': ['الموارد البشرية', 'users-cog'],
     };
     const [homeLabel, homeIcon] = homeMeta[home] || ['الملف الشخصي', 'user'];
     viewEl.innerHTML = `<div class="panel" style="padding:70px 20px;text-align:center">

@@ -112,11 +112,6 @@ export async function uploadLegacyImport(formData) {
   return multipartRequest('/api/legacy/import', formData, 'تعذر استيراد الملف.');
 }
 
-export async function uploadHrMaster(formData, projectNumber) {
-  const query = projectNumber ? `?project=${encodeURIComponent(projectNumber)}` : '';
-  return multipartRequest(`/api/hr/master/preview${query}`, formData, 'تعذر رفع ملف MASTER DATA.');
-}
-
 export async function uploadAvatar(formData) {
   return multipartRequest('/api/auth/avatar', formData, 'تعذر رفع الصورة.');
 }

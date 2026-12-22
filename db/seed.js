@@ -28,7 +28,7 @@ async function seed({ adminPassword = config.DEFAULT_ADMIN_PASSWORD, quiet = fal
     if (!userCount) {
       const now = Date.now();
       (await db.prepare(`INSERT INTO users (username, password_hash, name, position, role, active, allowed_sites, must_change_password, created_at, updated_at, allowed_sections, can_create_users, can_disable_users)
-                  VALUES (?, ?, ?, ?, 'admin', 1, 'Eye,Dhahran', 1, ?, ?, 'dashboard,work-orders,contractors,contracts,visits,reports,activity,users,import-legacy,hr', 1, 1)`)
+                  VALUES (?, ?, ?, ?, 'admin', 1, 'Eye,Dhahran', 1, ?, ?, 'dashboard,work-orders,contractors,contracts,visits,reports,activity,users,import-legacy', 1, 1)`)
         .run('admin', hashPassword(adminPassword), 'مدير النظام', 'مدير النظام', now, now));
       log(`[seed] admin user created (username: admin)`);
       if (!config.IS_TEST) {

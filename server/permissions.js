@@ -4,24 +4,18 @@ const ROLES = {
   ADMIN: 'admin',
   TECHNICIAN: 'technician',
   STAFF: 'staff',
-  HR_MANAGER: 'hr_manager',
-  HR_STAFF: 'hr_staff',
-  HR_VIEWER: 'hr_viewer',
 };
 
 const ROLE_LABELS = {
   admin: 'مدير النظام',
   technician: 'فني',
   staff: 'موظف',
-  hr_manager: 'مدير موارد بشرية',
-  hr_staff: 'موظف موارد بشرية',
-  hr_viewer: 'عارض موارد بشرية',
 };
 
 const MAX_WO_ATTACHMENTS = 4;
 const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
-const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy', 'hr'];
+const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
 const SECTION_SET = new Set(SECTION_KEYS);
 const SECTION_APIS = [
@@ -34,7 +28,6 @@ const SECTION_APIS = [
   ['activity', /^\/api\/activity(?:\/|$)/],
   ['users', /^\/api\/(?:users|sites)(?:\/|$)/],
   ['import-legacy', /^\/api\/legacy(?:\/|$)/],
-  ['hr', /^\/api\/hr(?:\/|$)/],
 ];
 
 function parseList(value) {
@@ -97,8 +90,6 @@ const ADMIN_ACTIONS = new Set([
   'visit.create', 'visit.edit', 'visit.delete',
   'contractor.manage', 'contract.manage',
   'user.manage', 'user.create', 'user.disable', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
-  'hr.view','hr.employee.view','hr.employee.edit','hr.employee.create','hr.master.view','hr.master.upload','hr.master.preview','hr.master.approve','hr.master.restore','hr.master.edit',
-  'hr.warning.view','hr.warning.create','hr.leave.view','hr.leave.create','hr.contract.view','hr.contract.edit','hr.oracle.view','hr.oracle.edit',
 ]);
 
 function actionSet(user) {
@@ -135,39 +126,6 @@ function actionSet(user) {
     if (user.canDeliverWo) set.add('wo.deliver');
     if (user.canDeleteWoAttachments) set.add('attach.delete');
     if (allowed.has('activity')) set.add('activity.view');
-    return set;
-  }
-  if (user.role === ROLES.HR_MANAGER || user.role === ROLES.HR_STAFF || user.role === ROLES.HR_VIEWER) {
-    const set = new Set();
-    if (allowed.has('hr')) {
-      set.add('hr.view');
-      set.add('hr.employee.view');
-      set.add('hr.master.view');
-      set.add('hr.oracle.view');
-      set.add('hr.contract.view');
-      set.add('hr.warning.view');
-      set.add('hr.leave.view');
-      if (user.role === ROLES.HR_MANAGER) {
-        set.add('hr.employee.edit');
-        set.add('hr.employee.create');
-        set.add('hr.master.upload');
-        set.add('hr.master.preview');
-        set.add('hr.master.approve');
-        set.add('hr.master.restore');
-        set.add('hr.master.edit');
-        set.add('hr.warning.create');
-        set.add('hr.leave.create');
-        set.add('hr.contract.edit');
-        set.add('hr.oracle.edit');
-      } else if (user.role === ROLES.HR_STAFF) {
-        set.add('hr.employee.edit');
-        set.add('hr.warning.create');
-        set.add('hr.leave.create');
-        set.add('hr.contract.edit');
-        set.add('hr.master.upload');
-        set.add('hr.master.preview');
-      }
-    }
     return set;
   }
   return new Set();
@@ -243,16 +201,6 @@ function permissionsPayload(user) {
     canBackup: can(user, 'backup'),
     canUploadAttachments: can(user, 'attach.upload'),
     canDeleteAttachments: can(user, 'attach.delete'),
-    canViewHr: can(user, 'hr.view'),
-    canEditHrEmployees: can(user, 'hr.employee.edit'),
-    canCreateHrEmployees: can(user, 'hr.employee.create'),
-    canUploadMaster: can(user, 'hr.master.upload'),
-    canApproveMaster: can(user, 'hr.master.approve'),
-    canRestoreMaster: can(user, 'hr.master.restore'),
-    canCreateWarnings: can(user, 'hr.warning.create'),
-    canCreateLeaves: can(user, 'hr.leave.create'),
-    canEditHrContracts: can(user, 'hr.contract.edit'),
-    canEditOracle: can(user, 'hr.oracle.edit'),
     woOnly: user.role === ROLES.TECHNICIAN && allowed.size === 1 && allowed.has('work-orders'),
     showDashboard: allowed.has('dashboard'),
     showContractors: allowed.has('contractors') || allowed.has('contracts') || allowed.has('visits'),
@@ -298,9 +246,6 @@ function canAccess(user, method, pathname) {
   }
   if (user.role === ROLES.STAFF) {
     return true;
-  }
-  if (user.role === ROLES.HR_MANAGER || user.role === ROLES.HR_STAFF || user.role === ROLES.HR_VIEWER) {
-    return canSection(user, 'hr');
   }
   return false;
 }
