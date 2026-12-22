@@ -125,14 +125,28 @@ export async function render(el) {
     content.innerHTML = '<div class="fs-12 text-muted">جارٍ تحميل نسخ MASTER DATA…</div>';
     const res = await api.get('/api/hr/master/versions');
     content.innerHTML = `
+      ${res.hrDriveConfigured
+        ? '<div class="alert alert-info">Google Drive مهيأ؛ تُحفظ الملفات الجديدة في مجلد HR المخصص.</div>'
+        : '<div class="alert alert-amber">مجلد HR في Google Drive غير مهيأ؛ يلزم ضبط GOOGLE_DRIVE_HR_MASTER_FOLDER_ID وبيانات اعتماد Google Drive في إعدادات الاستضافة. لن يمكن اعتماد نسخة حتى يتم حفظها هناك.</div>'}
+      <div class="alert alert-info">لتحديث الموظفين في الموقع، اختر مشروعًا واحدًا من القائمة أعلاه ثم ارفع أحدث ملف MASTER DATA. سيستورد النظام صفوف هذا المشروع فقط، ويعرض الإضافات والتغييرات قبل الاعتماد. لا يوجد سحب تلقائي من Drive. الموظفون غير الموجودين في الملف يُعلّمون للمراجعة فقط.</div>
       ${state.perms.canUploadMaster ? `<div class="form-grid" style="align-items:end">
         ${field('رفع ملف MASTER DATA', `<input type="file" class="input" id="hr-master-file" accept=".xlsx,.xls,.csv,text/csv">`)}
         <button type="button" class="btn btn-primary" id="hr-master-preview">${icon('upload')} رفع ومعاينة</button>
       </div>` : ''}
-      <div class="table-wrap mt-3"><table class="data"><thead><tr><th>الملف</th><th>الحالة</th><th>سجلات</th><th>جديد</th><th>معدل</th><th>مفقود</th><th>تاريخ الرفع</th><th></th></tr></thead>
-      <tbody>${res.versions.map((v) => `<tr><td>${esc(v.file_name)}</td><td>${esc(v.status)}</td><td>${fmtNum(v.employee_count)}</td><td>${fmtNum(v.new_count)}</td><td>${fmtNum(v.updated_count)}</td><td>${fmtNum(v.missing_count)}</td><td>${fmtDateTime(v.uploaded_at)}</td><td>${state.perms.canRestoreMaster && v.status === 'archived' ? `<button type="button" class="btn btn-sm" data-master-restore="${v.id}">استعادة</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="8">${emptyState({iconName:'upload',title:'لا توجد نسخ مرفوعة'})}</td></tr>`}</tbody></table></div>`;
+      <div class="table-wrap mt-3"><table class="data"><thead><tr><th>الملف</th><th>المشروع</th><th>حالة المعالجة</th><th>حالة الاعتماد</th><th>نسخة الملف</th><th>سجلات</th><th>جديد</th><th>معدل</th><th>مفقود للمراجعة</th><th>تاريخ الرفع</th><th></th></tr></thead>
+      <tbody>${res.versions.map((v) => `<tr><td>${esc(v.file_name)}${v.processingStatus === 'error' ? `<div class="text-danger fs-12">${esc(v.processingError || 'تعذر تحليل الملف.')}</div>` : ''}</td><td>${esc(v.scopeProjectNumber || 'كل المشاريع')}</td><td>${({
+        processing: 'جارٍ التحليل',
+        ready: 'جاهزة للمراجعة',
+        error: 'فشل التحليل',
+      })[v.processingStatus] || 'غير معروفة'}</td><td>${esc(v.status)}</td><td>${({
+        stored: 'محفوظة في Drive',
+        not_stored: 'غير محفوظة في Drive',
+        failed: 'فشل الحفظ في Drive',
+        pending: 'جارٍ الحفظ',
+      })[v.storage_status] || 'غير معروف'}</td><td>${fmtNum(v.employee_count)}</td><td>${fmtNum(v.new_count)}</td><td>${fmtNum(v.updated_count)}</td><td>${fmtNum(v.missing_count)}</td><td>${fmtDateTime(v.uploaded_at)}</td><td>${state.perms.canRestoreMaster && v.status === 'archived' ? `<button type="button" class="btn btn-sm" data-master-restore="${v.id}">استعادة</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="11">${emptyState({iconName:'upload',title:'لا توجد نسخ مرفوعة'})}</td></tr>`}</tbody></table></div>`;
     const previewBtn = content.querySelector('#hr-master-preview');
     if (previewBtn) previewBtn.addEventListener('click', async () => {
+      if (selected.length !== 1) { toast('اختر مشروعًا واحدًا فقط من القائمة قبل رفع MASTER DATA.', 'error'); return; }
       const file = content.querySelector('#hr-master-file').files?.[0];
       if (!file) { toast('اختر ملفًا أولاً.', 'error'); return; }
       const fd = new FormData();
@@ -140,22 +154,26 @@ export async function render(el) {
       try {
         const r = await uploadHrMaster(fd, selected[0] || '');
         if (r.status === 'processing') {
-          toast('تم رفع الملف، تتم المعالجة في الخلفية…', 'info');
+          toast('تم حفظ نسخة الملف في مجلد HR على Google Drive، وتتم المقارنة في الخلفية…', 'info');
           const waitForPreview = async () => {
             for (let i = 0; i < 120; i++) {
               await new Promise((resolve) => setTimeout(resolve, 1000));
+              let status;
               try {
-                const status = await api.get(`/api/hr/master/${r.versionId}/status`);
-                if (status.status === 'ready' && status.report) {
-                  showMasterReport({ versionId:r.versionId, report:status.report });
-                  await loadMaster();
-                  return;
-                }
-                if (status.status === 'error') {
-                  throw new Error(status.report?.message || 'تعذر معالجة ملف MASTER DATA.');
-                }
+                status = await api.get(`/api/hr/master/${r.versionId}/status`);
               } catch (err) {
                 if (err.message) toast(err.message, 'error');
+                continue;
+              }
+              if (status.status === 'error') {
+                toast(status.report?.message || 'تعذر تحليل ملف MASTER DATA.', 'error');
+                await loadMaster();
+                return;
+              }
+              if (status.status === 'ready' && status.report) {
+                showMasterReport({ versionId:r.versionId, report:status.report });
+                await loadMaster();
+                return;
               }
             }
             toast('المعالجة ما زالت قيد التنفيذ، يمكن تحديث الصفحة لاحقاً.', 'error');
@@ -169,6 +187,7 @@ export async function render(el) {
         const detail = err?.data?.error?.message || err?.message || 'تعذر رفع ملف MASTER DATA.';
         toast(detail, 'error');
         errorToast(new Error(detail));
+        await loadMaster();
       }
     });
     content.querySelectorAll('[data-master-restore]').forEach((button) => button.addEventListener('click', async () => {
@@ -186,17 +205,33 @@ export async function render(el) {
       return;
     }
     const report = r.report;
+    const baseline = report.comparisonBaseline;
+    const updatedEmployees = report.updatedEmployees || [];
+    const newEmployees = report.newEmployees || [];
+    const missingEmployees = report.missingEmployees || [];
+    const changesHtml = updatedEmployees.slice(0, 100).map((employee) => `<tr>
+      <td>${esc(employee.employeeName || employee.personNumber)}</td><td class="mono">${esc(employee.personNumber)}</td>
+      <td>${(employee.changes || []).map((change) => `<div><b>${esc(change.field)}:</b> ${esc(change.oldValue || '—')} ← ${esc(change.newValue || '—')}</div>`).join('')}</td>
+    </tr>`).join('');
+    const newHtml = newEmployees.slice(0, 100).map((employee) => `<li>${esc(employee.personNumber)} — ${esc(employee.employeeName || '')}</li>`).join('');
+    const missingHtml = missingEmployees.slice(0, 100).map((employee) => `<li>${esc(employee.personNumber)} — ${esc(employee.employeeName || '')}</li>`).join('');
     const m = modal({
       title: 'تقرير مقارنة MASTER DATA',
       sub: `الإصدار ${r.versionId}`,
-      body: `<div class="form-grid">
+      body: `${baseline?.type === 'approved_version'
+        ? `<div class="alert alert-info">المقارنة مع النسخة النشطة المعتمدة ${esc(baseline.fileName || '')} (الإصدار ${esc(baseline.versionId)}).</div>`
+        : '<div class="alert alert-info">لا توجد نسخة سابقة معتمدة؛ تمت المقارنة مع بيانات الموظفين الحالية.</div>'}
+      <div class="form-grid">
         ${field('موظفون جدد', `<b>${fmtNum(report.newEmployeeCount ?? report.newEmployees.length)}</b>`)}
         ${field('موظفون تم تعديلهم', `<b>${fmtNum(report.updatedEmployeeCount ?? report.updatedEmployees.length)}</b>`)}
         ${field('غير متغيرين', `<b>${fmtNum(report.unchangedCount)}</b>`)}
         ${field('غير موجودين في الملف الجديد', `<b>${fmtNum(report.missingEmployeeCount ?? report.missingEmployees.length)}</b>`)}
         ${field('سجلات مكررة', `<b>${fmtNum(report.duplicateRecordCount ?? report.duplicateRecords.length)}</b>`)}
         ${field('سجلات غير صحيحة', `<b>${fmtNum(report.invalidRecordCount ?? report.invalidRecords.length)}</b>`)}
-      </div>`,
+      </div>
+      ${changesHtml ? `<details class="mt-3"><summary>تفاصيل تعديلات الموظفين (أول ${Math.min(updatedEmployees.length, 100)})</summary><div class="table-wrap mt-2"><table class="data"><thead><tr><th>الموظف</th><th>الرقم</th><th>التغييرات</th></tr></thead><tbody>${changesHtml}</tbody></table></div></details>` : ''}
+      ${newHtml ? `<details class="mt-2"><summary>الموظفون الجدد (أول ${Math.min(newEmployees.length, 100)})</summary><ul>${newHtml}</ul></details>` : ''}
+      <div class="alert alert-amber mt-3"><b>تنبيه:</b> الموظفون غير الموجودين في الملف الجديد يُعلّمون للمراجعة فقط؛ لا تُحذف سجلاتهم ولا تُنهى خدمتهم تلقائيًا.${missingHtml ? `<details class="mt-2"><summary>قائمة الموظفين للمراجعة (أول ${Math.min(missingEmployees.length, 100)})</summary><ul>${missingHtml}</ul></details>` : ''}</div>`,
       footer: `${state.perms.canApproveMaster ? `<button type="button" class="btn btn-primary" data-approve>اعتماد وتفعيل النسخة</button>` : ''}<button type="button" class="btn" data-cancel>إغلاق</button>`,
     });
     m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);

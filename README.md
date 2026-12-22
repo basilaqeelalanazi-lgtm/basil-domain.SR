@@ -50,10 +50,18 @@ docker run -p 3000:3000 -v sraco-data:/app/data sraco
   Google Cloud وفعّل Drive API، وشارك المجلد مع بريد الحساب (قراءة فقط)، ثم ضع:
   `GOOGLE_SA_JSON` (محتوى ملف المفتاح) و `GOOGLE_DRIVE_FOLDER_ID` (معرّف المجلد).
 - **الاستضافة:** Render بخطة Free عبر `render.yaml` (بلا قرص دائم — المرفقات داخل قاعدة البيانات).
+- **نسخ MASTER DATA:** تُحفظ النسخ في مجلد Google Drive منفصل عن مرفقات المقاولين.
+  أضف `GOOGLE_DRIVE_HR_MASTER_FOLDER_ID` بمعرّف مجلد HR مخصص، مع إعداد اعتماد Google Drive
+  الموجود (`GOOGLE_OAUTH_JSON` أو متغيرات OAuth، أو `GOOGLE_SA_JSON`/`GOOGLE_SA_FILE`).
+  لا يُعاد استخدام مجلد المرفقات الافتراضي. امنح حساب/مستخدم Drive صلاحية الكتابة المطلوبة
+  على هذا المجلد فقط، واحتفظ بمشاركة المجلد مقيدة لمصرحي SRACO؛ يتطلب تخزين كل نسخة رفع الملف
+  بنجاح. لا تضع مفاتيح الخدمة في Git. لا تُرفع النسخ السابقة تلقائيًا عند الإعداد.
 
 خطوات Render:
 1. [dashboard.render.com](https://dashboard.render.com) ← **New +** ← **Blueprint** ← اختر المستودع.
-2. أدخل `DATABASE_URL` و `ADMIN_PASSWORD` (وأضف متغيري Drive لاحقاً عند الحاجة) ثم **Apply**.
+2. أدخل `DATABASE_URL` و `ADMIN_PASSWORD`. عند تفعيل Drive، أضف أسرار اعتماد Drive
+   ومعرّفات المجلدات المناسبة، ومنها `GOOGLE_DRIVE_HR_MASTER_FOLDER_ID` لمجلد HR المنفصل،
+   ثم **Apply**.
 3. الرابط النهائي: `https://mithaq-plateform.onrender.com`.
 4. أضف Ping كل 10 دقائق على `/api/health` من [cron-job.org](https://cron-job.org) لمنع
    السكون البطيء (cold start) ولإبقاء مشروع Supabase نشطاً.
