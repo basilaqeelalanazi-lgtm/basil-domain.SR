@@ -30,6 +30,7 @@ const HEADER_MAP = {
   contracttype: 'contract_type', contractstatus: 'contract_status', contractduration: 'contract_duration', durationunit: 'duration_unit',
   managerstatus: 'manager_status', oldnumber: 'old_number', phonenumber: 'phone_number', emailaddress: 'email_address',
 };
+const activeMasterPreviews = new Set();
 
 function normalizeHeader(value) {
   return String(value || '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -257,10 +258,6 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
       }
     }
 
-    await db.prepare(`DELETE FROM hr_master_rows WHERE version_id = ?`).run(versionId);
-    for (const row of unique.values()) {
-      await db.prepare(`INSERT INTO hr_master_rows (version_id,person_number,row_data) VALUES (?, ?, ?)`).run(versionId, row.person_number, JSON.stringify(row));
-    }
     const report = {
       status: 'ready',
       sheetName: parsed.sheetName,
@@ -284,14 +281,42 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
       invalidRecords,
       invalidRecordCount: invalidCount,
     };
-    await db.prepare(`
-      UPDATE hr_master_versions SET employee_count=?,new_count=?,updated_count=?,unchanged_count=?,missing_count=?,
-      duplicate_count=?,invalid_count=?,change_report=?,file_data=NULL WHERE id=?
-    `).run(unique.size, newCount, updatedCount, unchangedCount, missingCount, duplicateRecords.length, invalidCount, JSON.stringify(report), versionId);
+    await tx(async () => {
+      await db.prepare(`DELETE FROM hr_master_rows WHERE version_id = ?`).run(versionId);
+      const rows = [...unique.values()];
+      for (let offset = 0; offset < rows.length; offset += 200) {
+        const batch = rows.slice(offset, offset + 200);
+        const values = batch.flatMap((row) => [versionId, row.person_number, JSON.stringify(row)]);
+        const placeholders = batch.map(() => '(?, ?, ?)').join(', ');
+        await db.prepare(`INSERT INTO hr_master_rows (version_id,person_number,row_data) VALUES ${placeholders}`).run(...values);
+      }
+      await db.prepare(`
+        UPDATE hr_master_versions SET employee_count=?,new_count=?,updated_count=?,unchanged_count=?,missing_count=?,
+        duplicate_count=?,invalid_count=?,change_report=?,file_data=NULL WHERE id=?
+      `).run(unique.size, newCount, updatedCount, unchangedCount, missingCount, duplicateRecords.length, invalidCount, JSON.stringify(report), versionId);
+    });
     await audit(ctx, 'upload_master_data', 'hr-master', projectNumber, null, null, { fileName: path.basename(tempPath), versionId });
   } finally {
     try { fs.unlinkSync(tempPath); } catch (_) {}
   }
+}
+
+function scheduleMasterPreview(args) {
+  const versionId = Number(args.versionId);
+  if (activeMasterPreviews.has(versionId)) return false;
+  activeMasterPreviews.add(versionId);
+  setImmediate(() => {
+    processMasterPreview(args)
+      .catch(async (err) => {
+        console.error(`[hr-master] Preview processing failed for version ${versionId}.`);
+        await db.prepare(`UPDATE hr_master_versions SET change_report = ? WHERE id = ?`)
+          .run(JSON.stringify({ status: 'error', message: err.message || 'تعذر معالجة الملف.' }), versionId)
+          .catch(() => console.error(`[hr-master] Could not record processing error for version ${versionId}.`));
+        try { fs.unlinkSync(args.tempPath); } catch (_) {}
+      })
+      .finally(() => activeMasterPreviews.delete(versionId));
+  });
+  return true;
 }
 
 async function employeeDetail(personNumber) {
@@ -470,6 +495,7 @@ module.exports = (route) => {
         ...version,
         scopeProjectNumber: version.scope_project_number || null,
         processingStatus: report?.status || (version.status === 'approved' || version.status === 'archived' ? 'ready' : 'processing'),
+        processingStartedAt: report?.status === 'processing' ? Number(report.retryStartedAt || version.uploaded_at) : null,
         processingError: report?.status === 'error' ? report.message || 'تعذر تحليل الملف.' : null,
       };
     });
@@ -514,12 +540,57 @@ module.exports = (route) => {
       try { fs.unlinkSync(tempPath); } catch (_) {}
       throw new util.HttpError(503, `تعذر حفظ نسخة MASTER DATA في مجلد HR على Google Drive. لم يبدأ اعتماد النسخة. ${err.message || ''}`.trim(), 'hr_drive_upload_failed');
     }
-    setImmediate(() => processMasterPreview({ versionId, tempPath, projectNumber, ctx }).catch(async (err) => {
-      await db.prepare(`UPDATE hr_master_versions SET change_report = ? WHERE id = ?`)
-        .run(JSON.stringify({ status: 'error', message: err.message || 'تعذر معالجة الملف.' }), versionId);
-      try { fs.unlinkSync(tempPath); } catch (_) {}
-    }));
+    scheduleMasterPreview({ versionId, tempPath, projectNumber, ctx });
     return { versionId, status: 'processing', storageStatus: storedFile.status };
+  });
+
+  route('POST', '/api/hr/master/:id/reprocess', { action: 'hr.master.upload' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const version = await db.prepare(`
+      SELECT id,file_name,status,uploaded_at,storage_status,storage_file_id,file_sha256,scope_project_number,change_report
+      FROM hr_master_versions WHERE id = ?
+    `).get(id);
+    if (!version) throw util.notFound('نسخة MASTER DATA غير موجودة.');
+    if (version.scope_project_number && !(await canProjectAction(ctx.user, version.scope_project_number, 'upload'))) throw util.forbidden();
+    if (version.status !== 'draft' || version.storage_status !== 'stored' || !version.storage_file_id) {
+      throw util.badRequest('لا يمكن إعادة معالجة نسخة MASTER DATA ما لم تكن محفوظة في Drive ومسودة.');
+    }
+    let report;
+    try { report = version.change_report ? JSON.parse(version.change_report) : null; } catch (_) { report = null; }
+    if (!report || !['processing', 'error'].includes(report.status)) {
+      throw util.badRequest('يمكن إعادة معالجة النسخ العالقة أو التي فشلت فقط.');
+    }
+    if (activeMasterPreviews.has(id)) throw new util.HttpError(409, 'المعالجة ما زالت نشطة على الخادم.', 'hr_master_processing_active');
+    if (report.status === 'processing' && Date.now() - Number(version.uploaded_at || 0) < 5 * 60 * 1000) {
+      throw new util.HttpError(409, 'انتظر حتى تكتمل المعالجة الحالية قبل إعادة المحاولة.', 'hr_master_processing_recent');
+    }
+
+    const buf = await hrMasterDriveStore.downloadVersion(version.storage_file_id);
+    const fileSha256 = crypto.createHash('sha256').update(buf).digest('hex');
+    if (fileSha256 !== version.file_sha256) {
+      throw new util.HttpError(409, 'تعذر التحقق من سلامة الملف المحفوظ في Drive.', 'hr_master_hash_mismatch');
+    }
+    const tempDir = path.join(config.UPLOADS_DIR, 'hr-master');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const cleanName = path.basename(version.file_name || 'master-data.xlsx').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const tempPath = path.join(tempDir, `${Date.now()}-${cryptoRandomId()}-${cleanName}`);
+    fs.writeFileSync(tempPath, buf);
+    const claimedReport = JSON.stringify({ status: 'processing', retryStartedAt: Date.now(), retryToken: cryptoRandomId() });
+    const claim = await db.prepare(`
+      UPDATE hr_master_versions SET change_report = ?
+      WHERE id = ? AND change_report = ? AND status = 'draft' AND storage_status = 'stored'
+    `).run(claimedReport, id, version.change_report);
+    if (claim.changes !== 1) {
+      try { fs.unlinkSync(tempPath); } catch (_) {}
+      throw new util.HttpError(409, 'تغيرت حالة النسخة أثناء إعادة المحاولة. حدّث الصفحة وحاول مجددًا.', 'hr_master_version_changed');
+    }
+    if (!scheduleMasterPreview({ versionId: id, tempPath, projectNumber: version.scope_project_number || '', ctx })) {
+      await db.prepare(`UPDATE hr_master_versions SET change_report = ? WHERE id = ? AND change_report = ?`)
+        .run(version.change_report, id, claimedReport);
+      try { fs.unlinkSync(tempPath); } catch (_) {}
+      throw new util.HttpError(409, 'المعالجة ما زالت نشطة على الخادم.', 'hr_master_processing_active');
+    }
+    return { versionId: id, status: 'processing', storageStatus: version.storage_status };
   });
 
   route('GET', '/api/hr/master/:id/status', {}, async (ctx) => {

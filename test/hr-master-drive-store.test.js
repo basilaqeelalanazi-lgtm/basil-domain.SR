@@ -44,3 +44,16 @@ test('HR master version storage fails closed when the dedicated folder is not co
     { code: 'hr_drive_not_configured' },
   );
 });
+
+test('HR master version storage can retrieve a stored file for a safe retry', async () => {
+  const expected = Buffer.from('synthetic recovery file');
+  const store = createHrMasterDriveStore({
+    downloadFile: async (fileId) => {
+      assert.equal(fileId, 'drive-file-42');
+      return Buffer.from(expected);
+    },
+  });
+
+  assert.deepEqual(await store.downloadVersion('drive-file-42'), expected);
+  await assert.rejects(store.downloadVersion(''), /معرّف نسخة Drive غير متوفر/);
+});

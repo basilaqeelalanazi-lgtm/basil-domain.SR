@@ -143,7 +143,12 @@ export async function render(el) {
         not_stored: 'غير محفوظة في Drive',
         failed: 'فشل الحفظ في Drive',
         pending: 'جارٍ الحفظ',
-      })[v.storage_status] || 'غير معروف'}</td><td>${fmtNum(v.employee_count)}</td><td>${fmtNum(v.new_count)}</td><td>${fmtNum(v.updated_count)}</td><td>${fmtNum(v.missing_count)}</td><td>${fmtDateTime(v.uploaded_at)}</td><td>${state.perms.canRestoreMaster && v.status === 'archived' ? `<button type="button" class="btn btn-sm" data-master-restore="${v.id}">استعادة</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="11">${emptyState({iconName:'upload',title:'لا توجد نسخ مرفوعة'})}</td></tr>`}</tbody></table></div>`;
+      })[v.storage_status] || 'غير معروف'}</td><td>${fmtNum(v.employee_count)}</td><td>${fmtNum(v.new_count)}</td><td>${fmtNum(v.updated_count)}</td><td>${fmtNum(v.missing_count)}</td><td>${fmtDateTime(v.uploaded_at)}</td><td>${[
+        state.perms.canUploadMaster && v.status === 'draft' && v.storage_status === 'stored' && v.processingStatus === 'processing' && Date.now() - Number(v.processingStartedAt || v.uploaded_at || 0) >= 5 * 60 * 1000
+          ? `<button type="button" class="btn btn-sm" data-master-reprocess="${v.id}">إعادة المعالجة</button>`
+          : '',
+        state.perms.canRestoreMaster && v.status === 'archived' ? `<button type="button" class="btn btn-sm" data-master-restore="${v.id}">استعادة</button>` : '',
+      ].filter(Boolean).join(' ')}</td></tr>`).join('') || `<tr><td colspan="11">${emptyState({iconName:'upload',title:'لا توجد نسخ مرفوعة'})}</td></tr>`}</tbody></table></div>`;
     const previewBtn = content.querySelector('#hr-master-preview');
     if (previewBtn) previewBtn.addEventListener('click', async () => {
       if (selected.length !== 1) { toast('اختر مشروعًا واحدًا فقط من القائمة قبل رفع MASTER DATA.', 'error'); return; }
@@ -196,6 +201,32 @@ export async function render(el) {
         toast('تمت استعادة النسخة.', 'success');
         await loadMaster();
       } catch (err) { errorToast(err); }
+    }));
+    content.querySelectorAll('[data-master-reprocess]').forEach((button) => button.addEventListener('click', async () => {
+      const versionId = button.dataset.masterReprocess;
+      try {
+        await api.post(`/api/hr/master/${versionId}/reprocess`, {});
+        toast('بدأت إعادة معالجة النسخة المحفوظة في Google Drive…', 'info');
+        await loadMaster();
+        for (let i = 0; i < 120; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          let status;
+          try { status = await api.get(`/api/hr/master/${versionId}/status`); } catch (_) { continue; }
+          if (status.status === 'error') {
+            toast(status.report?.message || 'تعذر تحليل ملف MASTER DATA.', 'error');
+            await loadMaster();
+            return;
+          }
+          if (status.status === 'ready' && status.report) {
+            showMasterReport({ versionId, report: status.report });
+            await loadMaster();
+            return;
+          }
+        }
+        toast('المعالجة ما زالت قيد التنفيذ، يمكن تحديث الصفحة لاحقاً.', 'error');
+      } catch (err) {
+        errorToast(err);
+      }
     }));
   }
 

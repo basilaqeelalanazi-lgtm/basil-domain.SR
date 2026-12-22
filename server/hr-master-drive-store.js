@@ -12,10 +12,17 @@ function createHrMasterDriveStore({
   getFolderId = hrFolderId,
   isConfigured = () => !!getFolderId() && drive.hasCredentials(),
   uploadFile = (file) => drive.uploadFile(file),
+  downloadFile = async (fileId) => (await drive.download(fileId)).buf,
   makeId = () => crypto.randomUUID(),
 }) {
   return {
     isConfigured,
+    async downloadVersion(fileId) {
+      if (!fileId) throw new Error('معرّف نسخة Drive غير متوفر.');
+      const buffer = await downloadFile(fileId);
+      if (!Buffer.isBuffer(buffer)) throw new Error('تعذر تنزيل نسخة MASTER DATA من Drive.');
+      return buffer;
+    },
     async uploadVersion({ versionId, filename, buffer, contentType, sha256 }) {
       if (!isConfigured()) {
         const err = new Error('إعداد مجلد HR الخاص في Google Drive غير مكتمل. يلزم GOOGLE_DRIVE_HR_MASTER_FOLDER_ID وبيانات اعتماد Drive.');
@@ -42,12 +49,22 @@ function createHrMasterDriveStore({
   };
 }
 
+const testFiles = new Map();
 const hrMasterDriveStore = createHrMasterDriveStore({
   getFolderId: () => process.env.GOOGLE_DRIVE_HR_MASTER_FOLDER_ID || (process.env.NODE_ENV === 'test' ? 'test-hr-master-folder' : ''),
   isConfigured: () => process.env.NODE_ENV === 'test' || (!!hrFolderId() && drive.hasCredentials()),
-  uploadFile: (file) => process.env.NODE_ENV === 'test'
-    ? Promise.resolve({ id: `test-drive-${file.name}`, name: file.name, parents: [file.folderId] })
-    : drive.uploadFile(file),
+  uploadFile: async (file) => {
+    if (process.env.NODE_ENV !== 'test') return drive.uploadFile(file);
+    const id = `test-drive-${file.name}`;
+    testFiles.set(id, Buffer.from(file.buffer));
+    return { id, name: file.name, parents: [file.folderId] };
+  },
+  downloadFile: async (fileId) => {
+    if (process.env.NODE_ENV !== 'test') return (await drive.download(fileId)).buf;
+    const buffer = testFiles.get(fileId);
+    if (!buffer) throw new Error('نسخة Drive الاختبارية غير موجودة.');
+    return Buffer.from(buffer);
+  },
 });
 
 module.exports = { createHrMasterDriveStore, hrMasterDriveStore, hrFolderId };

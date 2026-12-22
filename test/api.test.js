@@ -1502,6 +1502,70 @@ test('MASTER DATA versions expose failed processing state and a safe error summa
   assert.equal(Object.hasOwn(version, 'report'), false);
 });
 
+test('MASTER DATA can safely reprocess a stale stored upload in batches', async () => {
+  const rows = ['PERSON_NUMBER,EMPLOYEE_NAME,PROJECT_NUMBER,PROJECT_NAME,EMPLOYEE_STATUS'];
+  for (let i = 1; i <= 450; i++) {
+    rows.push(`RECOVER-${String(i).padStart(4, '0')},Recovery Employee ${i},P001,Project One,Active`);
+  }
+  const csv = rows.join('\n');
+  const fd = new FormData();
+  fd.append('file', new Blob([csv], { type: 'text/csv' }), 'recovery.csv');
+  const uploaded = await fetch(`${BASE}/api/hr/master/preview?project=P001`, {
+    method: 'POST',
+    headers: { 'x-csrf': '1', Cookie: adminCookie },
+    body: fd,
+  });
+  const uploadData = await uploaded.json();
+  assert.equal(uploaded.status, 200, JSON.stringify(uploadData));
+
+  let ready = uploadData;
+  for (let i = 0; i < 40 && ready.status === 'processing'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ready = (await req(`/api/hr/master/${uploadData.versionId}/status`)).data;
+  }
+  assert.equal(ready.status, 'ready', JSON.stringify(ready));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  const { DatabaseSync } = require('node:sqlite');
+  const sqlite = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    sqlite.prepare(`
+      UPDATE hr_master_versions SET uploaded_at=?,employee_count=0,new_count=0,updated_count=0,
+      unchanged_count=0,missing_count=0,duplicate_count=0,invalid_count=0,change_report=?
+      WHERE id=?
+    `).run(Date.now(), JSON.stringify({ status: 'processing' }), uploadData.versionId);
+    sqlite.prepare(`DELETE FROM hr_master_rows WHERE version_id=?`).run(uploadData.versionId);
+  } finally {
+    sqlite.close();
+  }
+
+  const tooSoon = await req(`/api/hr/master/${uploadData.versionId}/reprocess`, { method: 'POST', body: {} });
+  assert.equal(tooSoon.status, 409);
+
+  const makeStale = new DatabaseSync(path.join(tmpDir, 'sraco.db'));
+  try {
+    makeStale.prepare(`UPDATE hr_master_versions SET uploaded_at=? WHERE id=?`)
+      .run(Date.now() - 10 * 60 * 1000, uploadData.versionId);
+  } finally {
+    makeStale.close();
+  }
+  const reprocess = await req(`/api/hr/master/${uploadData.versionId}/reprocess`, { method: 'POST', body: {} });
+  assert.equal(reprocess.status, 200, JSON.stringify(reprocess.data));
+  assert.equal(reprocess.data.status, 'processing');
+
+  let recovered;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    recovered = (await req(`/api/hr/master/${uploadData.versionId}/status`)).data;
+    if (recovered.status !== 'processing') break;
+  }
+  assert.equal(recovered.status, 'ready', JSON.stringify(recovered));
+  assert.equal(recovered.report.newEmployeeCount, 450);
+  const employees = await req('/api/hr/employees?projects=P001');
+  assert.equal(employees.status, 200);
+  assert.equal(employees.data.employees.some((employee) => employee.person_number === 'RECOVER-0001'), false);
+});
+
 test('MASTER DATA compares with the active version and only flags missing employees for review', async () => {
   async function previewCsv(csv, filename) {
     const fd = new FormData();
