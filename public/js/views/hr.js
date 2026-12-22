@@ -128,7 +128,7 @@ export async function render(el) {
       ${res.hrDriveConfigured
         ? '<div class="alert alert-info">Google Drive مهيأ؛ تُحفظ الملفات الجديدة في مجلد HR المخصص.</div>'
         : '<div class="alert alert-amber">مجلد HR في Google Drive غير مهيأ؛ يلزم ضبط GOOGLE_DRIVE_HR_MASTER_FOLDER_ID وبيانات اعتماد Google Drive في إعدادات الاستضافة. لن يمكن اعتماد نسخة حتى يتم حفظها هناك.</div>'}
-      <div class="alert alert-info">لتحديث الموظفين في الموقع، اختر مشروعًا واحدًا من القائمة أعلاه ثم ارفع أحدث ملف MASTER DATA. سيستورد النظام صفوف هذا المشروع فقط، ويعرض الإضافات والتغييرات قبل الاعتماد. لا يوجد سحب تلقائي من Drive. الموظفون غير الموجودين في الملف يُعلّمون للمراجعة فقط.</div>
+      <div class="alert alert-info">ارفع أحدث ملف MASTER DATA. اترك اختيار المشروع فارغًا لمعالجة كل المشاريع الموجودة في الملف، أو اختر مشروعًا واحدًا لاستيراد صفوف هذا المشروع فقط. سيعرض النظام الإضافات والتعديلات قبل الاعتماد. لا يوجد سحب تلقائي من Drive. الموظفون غير الموجودين في الملف يُعلّمون للمراجعة فقط.</div>
       ${state.perms.canUploadMaster ? `<div class="form-grid" style="align-items:end">
         ${field('رفع ملف MASTER DATA', `<input type="file" class="input" id="hr-master-file" accept=".xlsx,.xls,.csv,text/csv">`)}
         <button type="button" class="btn btn-primary" id="hr-master-preview">${icon('upload')} رفع ومعاينة</button>
@@ -151,7 +151,7 @@ export async function render(el) {
       ].filter(Boolean).join(' ')}</td></tr>`).join('') || `<tr><td colspan="11">${emptyState({iconName:'upload',title:'لا توجد نسخ مرفوعة'})}</td></tr>`}</tbody></table></div>`;
     const previewBtn = content.querySelector('#hr-master-preview');
     if (previewBtn) previewBtn.addEventListener('click', async () => {
-      if (selected.length !== 1) { toast('اختر مشروعًا واحدًا فقط من القائمة قبل رفع MASTER DATA.', 'error'); return; }
+      if (selected.length > 1) { toast('اختر مشروعًا واحدًا أو اترك الاختيار فارغًا لمعالجة كل المشاريع في الملف.', 'error'); return; }
       const file = content.querySelector('#hr-master-file').files?.[0];
       if (!file) { toast('اختر ملفًا أولاً.', 'error'); return; }
       const fd = new FormData();

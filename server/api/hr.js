@@ -199,7 +199,7 @@ async function processMasterPreview({ versionId, tempPath, projectNumber, ctx })
       if (scopeProject && scopeProject.project_name) scopeNames.add(scopeProject.project_name);
     }
     const records = projectNumber
-      ? parsed.records.filter((row) => scopeNames.has(row.project_number) || scopeNames.has(row.project_name))
+      ? parsed.records.filter((row) => scopeNames.has(row.project_number) || scopeNames.has(row.project_name) || row.project_name === String(projectNumber))
       : parsed.records;
     if (projectNumber && !records.length) {
       throw util.badRequest(`لا يحتوي الملف على سجلات للمشروع ${projectNumber}.`);
