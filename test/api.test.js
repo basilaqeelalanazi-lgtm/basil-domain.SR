@@ -1703,7 +1703,7 @@ test('MASTER DATA XLSX preview finds the data sheet and preserves person numbers
     await new Promise((resolve) => setTimeout(resolve, 50));
     ready = (await req(`/api/hr/master/${data.versionId}/status`)).data;
   }
-  assert.equal(ready.status, 'ready');
+  assert.equal(ready.status, 'ready', JSON.stringify(ready));
   assert.equal(ready.report.sheetName, 'MASTER');
   assert.ok(
     ready.report.newEmployees.some((row) => row.personNumber === '00123')
