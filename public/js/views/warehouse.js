@@ -23,8 +23,8 @@ function todayIso() {
 function stockBadge(item) {
   const onh = Number(item.on_hand || 0);
   const min = Number(item.min_stock || 0);
-  if (onh <= 0) return '<span class="badge badge-rose">نفذت الكمية</span>';
-  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber">منخفض</span>';
+  if (onh <= 0) return '<span class="badge badge-rose">نفدت الكمية (Out of Stock)</span>';
+  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber">قليل الباقي</span>';
   return '<span class="badge badge-emerald">متوفر</span>';
 }
 
@@ -48,8 +48,8 @@ export async function render(el) {
 
   el.innerHTML = `
     ${viewHeader({
-      title: 'المستودع (Store)',
-      sub: 'متابعة أرصدة المواد المتبقية، الوارد والمنصرف الشهري، والربط بأوامر العمل.',
+      title: 'المستودع',
+      sub: 'ابحث عن المادة، تابع المتبقي، واصرف المواد لأمر العمل بسهولة.',
       actions: `
         ${canIssue ? `<button type="button" class="btn btn-primary" id="wh-quick-issue">${icon('send')} صرف مواد لأمر عمل</button>` : ''}
         <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة الجدول</button>
@@ -58,45 +58,65 @@ export async function render(el) {
       `,
     })}
 
-    <div class="kpi-grid" id="wh-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px">
-      <div class="panel" style="padding:14px 16px"><div class="fs-11 text-muted">إجمالي الأصناف</div><div style="font-size:22px;font-weight:700;margin-top:4px" id="kpi-items">—</div></div>
-      <div class="panel" style="padding:14px 16px"><div class="fs-11 text-muted">المتبقي بالمستودع</div><div style="font-size:22px;font-weight:700;margin-top:4px" id="kpi-onhand">—</div></div>
-      <div class="panel" style="padding:14px 16px"><div class="fs-11 text-muted" id="kpi-rec-lbl">وارد الشهر</div><div style="font-size:22px;font-weight:700;color:var(--emerald, #059669);margin-top:4px" id="kpi-rec">—</div></div>
-      <div class="panel" style="padding:14px 16px"><div class="fs-11 text-muted" id="kpi-iss-lbl">منصرف الشهر</div><div style="font-size:22px;font-weight:700;color:var(--rose, #e11d48);margin-top:4px" id="kpi-iss">—</div></div>
-      <div class="panel" style="padding:14px 16px"><div class="fs-11 text-muted">أصناف منتهية (0)</div><div style="font-size:22px;font-weight:700;margin-top:4px" id="kpi-out">—</div></div>
+    <div id="wh-alert-bar" class="hidden" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;border:1px solid #fecdd3;background:#fff1f2;color:#9f1239"></div>
+
+    <div class="kpi-grid" id="wh-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">
+      <div class="panel" style="padding:14px 16px">
+        <div class="fs-11 text-muted">المتبقي بالمستودع</div>
+        <div style="font-size:22px;font-weight:700;margin-top:4px" id="kpi-onhand">—</div>
+        <div class="fs-11 text-muted" style="margin-top:2px"><span id="kpi-items">—</span> صنف</div>
+      </div>
+      <div class="panel" style="padding:14px 16px">
+        <div class="fs-11 text-muted" id="kpi-rec-lbl">وارد الشهر</div>
+        <div style="font-size:22px;font-weight:700;color:var(--emerald, #059669);margin-top:4px" id="kpi-rec">—</div>
+      </div>
+      <div class="panel" style="padding:14px 16px">
+        <div class="fs-11 text-muted" id="kpi-iss-lbl">منصرف الشهر</div>
+        <div style="font-size:22px;font-weight:700;color:var(--rose, #e11d48);margin-top:4px" id="kpi-iss">—</div>
+      </div>
+      <button type="button" class="panel" id="kpi-low-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fde68a;background:#fffbeb">
+        <div class="fs-11" style="color:#92400e">قليل الباقي</div>
+        <div style="font-size:22px;font-weight:700;color:#b45309;margin-top:4px" id="kpi-low">—</div>
+        <div class="fs-11" style="color:#92400e;margin-top:2px">اضغط للعرض</div>
+      </button>
+      <button type="button" class="panel" id="kpi-out-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fecdd3;background:#fff1f2">
+        <div class="fs-11" style="color:#9f1239">نفدت الكمية (Out of Stock)</div>
+        <div style="font-size:22px;font-weight:700;color:#be123c;margin-top:4px" id="kpi-out">—</div>
+        <div class="fs-11" style="color:#9f1239;margin-top:2px">تنبيه — اضغط للعرض</div>
+      </button>
     </div>
 
     <section class="panel" style="overflow:hidden">
       <div class="tabs" id="wh-tabs">
         <button type="button" class="tab active" data-tab="items">${icon('warehouse', 'icon-sm')} المخزون والأصناف</button>
-        <button type="button" class="tab" data-tab="tx">${icon('activity', 'icon-sm')} الحركات الشهرية</button>
+        <button type="button" class="tab" data-tab="tx">${icon('activity', 'icon-sm')} سجل الحركات</button>
         <button type="button" class="tab" data-tab="monthly">${icon('calendar', 'icon-sm')} ملخص الأشهر</button>
       </div>
 
       <div id="wh-panel-items">
         <div class="toolbar" style="padding:12px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-          <div class="search-field">${icon('search')}
-            <input type="search" id="wh-q" placeholder="بحث برقم الصنف أو الوصف أو الرف…" autocomplete="off">
+          <div class="search-field" style="flex:1;min-width:220px">${icon('search')}
+            <input type="search" id="wh-q" placeholder="ابحث باسم المادة أو رقم الصنف أو الرف…" autocomplete="off">
           </div>
           <select class="select" id="wh-month" title="الشهر"></select>
           <select class="select" id="wh-stock">
             <option value="all">كل الحالات</option>
-            <option value="in">متوفر (> 0)</option>
-            <option value="low">مخزون منخفض</option>
-            <option value="out">نفذت الكمية (0)</option>
+            <option value="in">متوفر</option>
+            <option value="low">قليل الباقي</option>
+            <option value="out">نفدت الكمية (Out of Stock)</option>
           </select>
           <select class="select" id="wh-act">
             <option value="">كل الأصناف</option>
             <option value="1">له حركة هذا الشهر</option>
-            <option value="receipt">وصل هذا الشهر (وارد)</option>
-            <option value="issue">انصرف هذا الشهر</option>
+            <option value="receipt">وارد هذا الشهر</option>
+            <option value="issue">منصرف هذا الشهر</option>
           </select>
           <select class="select" id="wh-sort">
             <option value="sn">الترتيب الأصلي</option>
             <option value="on_hand_desc">الأكثر كمية</option>
             <option value="on_hand_asc">الأقل كمية</option>
             <option value="code">رقم الصنف</option>
-            <option value="desc">الوصف</option>
+            <option value="desc">الوصف (أ–ي)</option>
             <option value="recent">آخر تحديث</option>
           </select>
           <div class="spacer"></div>
@@ -238,6 +258,15 @@ export async function render(el) {
     if (s2) s2.innerHTML = `<option value="">كل الأشهر</option>${monthsList.map((m) => `<option value="${esc(m)}" ${m === activeMonth ? 'selected' : ''}>${esc(m)}</option>`).join('')}`;
   }
 
+  function applyStockFilter(val) {
+    stockFilter = val;
+    const sel = el.querySelector('#wh-stock');
+    if (sel) sel.value = val;
+    page = 1;
+    switchTab('items');
+    loadItems();
+  }
+
   async function loadSummary() {
     try {
       const qs = activeMonth ? `?month=${encodeURIComponent(activeMonth)}` : '';
@@ -250,10 +279,42 @@ export async function render(el) {
       el.querySelector('#kpi-rec').textContent = fmtNum(s.monthReceived);
       el.querySelector('#kpi-iss').textContent = fmtNum(s.monthIssued);
       el.querySelector('#kpi-out').textContent = fmtNum(s.outOfStock);
+      const lowEl = el.querySelector('#kpi-low');
+      if (lowEl) lowEl.textContent = fmtNum(s.lowStock || 0);
       el.querySelector('#kpi-rec-lbl').textContent = `وارد (${s.month})`;
       el.querySelector('#kpi-iss-lbl').textContent = `منصرف (${s.month})`;
+
+      const alertBar = el.querySelector('#wh-alert-bar');
+      if (alertBar) {
+        const outCount = Number(s.outOfStock || 0);
+        const lowCount = Number(s.lowStock || 0);
+        if (outCount > 0 || lowCount > 0) {
+          alertBar.innerHTML = `
+            <div style="font-size:13px;font-weight:600">
+              ${icon('alertTriangle', 'icon-sm')}
+              تنبيه المخزون:
+              ${outCount > 0 ? `<span style="margin-inline-start:6px">${fmtNum(outCount)} صنف نفدت كميته (Out of Stock)</span>` : ''}
+              ${outCount > 0 && lowCount > 0 ? `<span style="margin-inline:6px">•</span>` : ''}
+              ${lowCount > 0 ? `<span style="color:#92400e">${fmtNum(lowCount)} صنف قليل الباقي</span>` : ''}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${outCount > 0 ? `<button type="button" class="btn btn-sm" id="wh-alert-out" style="border-color:#fda4af;color:#9f1239;background:#fff">عرض نفدت الكمية</button>` : ''}
+              ${lowCount > 0 ? `<button type="button" class="btn btn-sm" id="wh-alert-low" style="border-color:#fcd34d;color:#92400e;background:#fff">عرض قليل الباقي</button>` : ''}
+              <button type="button" class="btn btn-sm" id="wh-alert-all">عرض الكل</button>
+            </div>`;
+          alertBar.classList.remove('hidden');
+          alertBar.querySelector('#wh-alert-out')?.addEventListener('click', () => applyStockFilter('out'));
+          alertBar.querySelector('#wh-alert-low')?.addEventListener('click', () => applyStockFilter('low'));
+          alertBar.querySelector('#wh-alert-all')?.addEventListener('click', () => applyStockFilter('all'));
+        } else {
+          alertBar.classList.add('hidden');
+        }
+      }
     } catch (err) { errorToast(err); }
   }
+
+  el.querySelector('#kpi-out-btn')?.addEventListener('click', () => applyStockFilter('out'));
+  el.querySelector('#kpi-low-btn')?.addEventListener('click', () => applyStockFilter('low'));
 
   async function loadItems() {
     const tbody = el.querySelector('#wh-items-body');
@@ -646,15 +707,15 @@ export async function render(el) {
     const statusText = (it) => {
       const onh = Number(it.on_hand || 0);
       const min = Number(it.min_stock || 0);
-      if (onh <= 0) return 'نفذت الكمية';
-      if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return 'منخفض';
+      if (onh <= 0) return 'نفدت الكمية (Out of Stock)';
+      if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return 'قليل الباقي';
       return 'متوفر';
     };
     const html = `
       <div dir="rtl" style="font-family:Arial,sans-serif;color:#0f172a;padding:12px">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0b2530;padding-bottom:10px;margin-bottom:14px">
           <div>
-            <h2 style="margin:0;font-size:18px;color:#0b2530">تقرير كميات المستودع (Store)</h2>
+            <h2 style="margin:0;font-size:18px;color:#0b2530">تقرير كميات المستودع</h2>
             <div style="font-size:12px;color:#475569;margin-top:4px">الشهر: <b>${esc(activeMonth || '—')}</b> · النطاق: ${esc(SCOPE_LABELS[scope] || scope)}</div>
           </div>
           <div style="text-align:left;font-size:11px;color:#475569">
