@@ -52,7 +52,6 @@ export async function render(el) {
       sub: 'متابعة أرصدة المواد المتبقية، الوارد والمنصرف الشهري، والربط بأوامر العمل.',
       actions: `
         <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة الجدول</button>
-        ${isOwner ? `<button type="button" class="btn" id="wh-import">${icon('upload')} استيراد Excel</button>` : ''}
         ${canExport ? `<button type="button" class="btn" id="wh-export">${icon('download')} تصدير Excel</button>` : ''}
         ${canManage ? `<button type="button" class="btn btn-primary" id="wh-add-item">${icon('plus')} صنف جديد</button>` : ''}
       `,
@@ -712,64 +711,9 @@ export async function render(el) {
     printHtml(html);
   }
 
-  function openImportModal() {
-    const m = modal({
-      title: 'استيراد بيانات المستودع من Excel',
-      sub: 'ارفع ملف MRT (.xlsx) لإضافة الأصناف وحركات الوارد والمنصرف مباشرة إلى قاعدة البيانات.',
-      size: 'narrow',
-      body: `<div id="wh-imp-err" class="alert alert-error hidden mb-3"></div>
-        <div class="form-grid">
-          ${field('ملف Excel (.xlsx)', `<input class="input" id="wh-imp-file" type="file" accept=".xlsx,.xls" required>`, { span: true, required: true })}
-          ${field('الشهر (YYYY-MM)', `<input class="input mono" id="wh-imp-month" type="text" value="${esc(activeMonth || '2026-12')}" placeholder="2026-12">`, { span: true })}
-          <div class="field span-2">
-            <label class="checkbox"><input type="checkbox" id="wh-imp-replace" checked> استبدال الأصناف والحركات الحالية بالملف الجديد</label>
-          </div>
-        </div>`,
-      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
-        <button type="button" class="btn btn-primary" data-save>${icon('upload')} بدء الاستيراد</button>`,
-    });
-    const errBox = m.body.querySelector('#wh-imp-err');
-    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
-    m.foot.querySelector('[data-save]').addEventListener('click', async (e) => {
-      errBox.classList.add('hidden');
-      const fileInput = m.body.querySelector('#wh-imp-file');
-      const file = fileInput.files?.[0];
-      if (!file) {
-        errBox.textContent = 'اختر ملف Excel أولاً.';
-        errBox.classList.remove('hidden');
-        return;
-      }
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('month', m.body.querySelector('#wh-imp-month').value.trim() || '2026-12');
-      fd.append('replace', m.body.querySelector('#wh-imp-replace').checked ? '1' : '0');
-      const btn = e.currentTarget;
-      setLoading(btn, true);
-      try {
-        const res = await fetch('/api/warehouse/import', {
-          method: 'POST',
-          headers: { 'X-CSRF': '1' },
-          body: fd,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error?.message || 'تعذر استيراد الملف.');
-        activeMonth = data.month;
-        toast(`تم استيراد ${fmtNum(data.items)} صنف و${fmtNum(data.transactions)} حركة بنجاح.`, 'success');
-        m.close();
-        await reloadAll();
-        await loadQtyTable();
-      } catch (err) {
-        errBox.textContent = err.message || 'تعذر استيراد الملف.';
-        errBox.classList.remove('hidden');
-        setLoading(btn, false);
-      }
-    });
-  }
-
   el.querySelector('#wh-export')?.addEventListener('click', () => {
     window.location.href = `/api/warehouse/export?month=${encodeURIComponent(activeMonth || '')}`;
   });
-  el.querySelector('#wh-import')?.addEventListener('click', openImportModal);
   el.querySelector('#wh-print-btn')?.addEventListener('click', printQtyTable);
   el.querySelector('#wh-print-top')?.addEventListener('click', printQtyTable);
   el.querySelector('#wh-qty-scope')?.addEventListener('change', loadQtyTable);
