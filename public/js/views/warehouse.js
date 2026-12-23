@@ -203,51 +203,6 @@ export async function render(el) {
         </div>
       </div>
     </section>
-
-    <section class="panel mt-4" id="wh-qty-section" style="overflow:hidden">
-      <div class="panel-head" style="flex-wrap:wrap;gap:10px">
-        <div>
-          <h3>${icon('printer', 'icon-sm')} جدول كميات المستودع <span class="mono fs-12 text-muted" id="wh-qty-month-lbl"></span></h3>
-          <div class="sub">ملخص الكميات (الافتتاحي، الوارد، المنصرف، والمتبقي) جاهز للعرض والطباعة المباشرة.</div>
-        </div>
-        <div class="flex-center gap-2" style="flex-wrap:wrap">
-          <select class="select" id="wh-qty-scope">
-            <option value="month">الأصناف التي عليها حركة هذا الشهر</option>
-            <option value="receipt">الوارد هذا الشهر فقط (ما وصل)</option>
-            <option value="issue">المنصرف هذا الشهر فقط</option>
-            <option value="in">كل الأصناف المتوفرة (&gt; 0)</option>
-            <option value="all">جميع الأصناف (الكل)</option>
-          </select>
-          <button type="button" class="btn btn-primary" id="wh-print-btn">${icon('printer')} طباعة الجدول</button>
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;padding:12px 16px;background:var(--surface-2, #f8fafc);border-bottom:1px solid var(--border)">
-        <div><div class="fs-11 text-muted">عدد الأصناف بالجدول</div><div class="mono" style="font-weight:700" id="wh-qt-count">—</div></div>
-        <div><div class="fs-11 text-muted">إجمالي الافتتاحي</div><div class="mono" style="font-weight:700" id="wh-qt-open">—</div></div>
-        <div><div class="fs-11 text-muted">إجمالي الوارد</div><div class="mono" style="font-weight:700;color:var(--emerald, #059669)" id="wh-qt-rec">—</div></div>
-        <div><div class="fs-11 text-muted">إجمالي المنصرف</div><div class="mono" style="font-weight:700;color:var(--rose, #e11d48)" id="wh-qt-iss">—</div></div>
-        <div><div class="fs-11 text-muted">إجمالي المتبقي</div><div class="mono" style="font-weight:700" id="wh-qt-onh">—</div></div>
-      </div>
-      <div class="table-wrap" style="max-height:460px;overflow:auto">
-        <table class="data">
-          <thead>
-            <tr>
-              <th>م</th>
-              <th>الرف / الموقع</th>
-              <th>رقم الصنف</th>
-              <th>وصف المادة</th>
-              <th>الوحدة</th>
-              <th>الافتتاحي</th>
-              <th>وارد الشهر</th>
-              <th>منصرف الشهر</th>
-              <th>المتبقي</th>
-              <th>الحالة</th>
-            </tr>
-          </thead>
-          <tbody id="wh-qty-body">${skeletonRows(5, 10)}</tbody>
-        </table>
-      </div>
-    </section>
   `;
 
   function populateMonthSelects() {
@@ -637,73 +592,30 @@ export async function render(el) {
   el.querySelectorAll('#wh-tabs .tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
   el.querySelector('#wh-add-item')?.addEventListener('click', () => openItemModal(null));
   let qtyItems = [];
-  const SCOPE_LABELS = {
-    month: 'الأصناف التي عليها حركة هذا الشهر',
-    receipt: 'الوارد هذا الشهر فقط',
-    issue: 'المنصرف هذا الشهر فقط',
-    in: 'كل الأصناف المتوفرة (> 0)',
-    all: 'جميع أصناف المستودع',
-  };
-
-  async function loadQtyTable() {
-    const scope = el.querySelector('#wh-qty-scope')?.value || 'month';
-    const tbody = el.querySelector('#wh-qty-body');
-    const mLbl = el.querySelector('#wh-qty-month-lbl');
-    if (mLbl) mLbl.textContent = activeMonth ? `(${activeMonth})` : '';
+  async function printQtyTable() {
     try {
-      const params = new URLSearchParams({ page: '1', size: '2000', month: activeMonth || '', sort: 'sn' });
-      if (scope === 'month') params.set('hasMonthActivity', '1');
-      else if (scope === 'receipt') params.set('hasMonthActivity', 'receipt');
-      else if (scope === 'issue') params.set('hasMonthActivity', 'issue');
-      else if (scope === 'in') params.set('stock', 'in');
+      const params = new URLSearchParams({
+        page: '1',
+        size: '2000',
+        month: activeMonth || '',
+        stock: stockFilter,
+        sort,
+      });
+      if (q) params.set('q', q);
+      if (monthActivity) params.set('hasMonthActivity', monthActivity);
       const res = await api.get(`/api/warehouse/items?${params.toString()}`);
       qtyItems = res.items || [];
+    } catch (err) {
+      errorToast(err);
+      return;
+    }
 
-      const totOpen = qtyItems.reduce((s, x) => s + Number(x.open_balance || 0), 0);
-      const totRec = qtyItems.reduce((s, x) => s + Number(x.month_receipt || 0), 0);
-      const totIss = qtyItems.reduce((s, x) => s + Number(x.month_issue || 0), 0);
-      const totOnh = qtyItems.reduce((s, x) => s + Number(x.on_hand || 0), 0);
-
-      el.querySelector('#wh-qt-count').textContent = fmtNum(qtyItems.length);
-      el.querySelector('#wh-qt-open').textContent = fmtNum(totOpen);
-      el.querySelector('#wh-qt-rec').textContent = `+${fmtNum(totRec)}`;
-      el.querySelector('#wh-qt-iss').textContent = `-${fmtNum(totIss)}`;
-      el.querySelector('#wh-qt-onh').textContent = fmtNum(totOnh);
-
-      if (!qtyItems.length) {
-        tbody.innerHTML = `<tr><td colspan="10">${emptyState({ iconName: 'warehouse', title: 'لا توجد أصناف مطابقة لهذا النطاق' })}</td></tr>`;
-        return;
-      }
-
-      tbody.innerHTML = qtyItems.map((it) => `<tr>
-        <td class="mono fs-11 text-muted">${esc(it.sn || '')}</td>
-        <td class="mono fs-11">${esc(it.locator || '—')}</td>
-        <td class="mono">${esc(it.item_code || '—')}</td>
-        <td>${esc(it.description)}</td>
-        <td class="fs-11">${esc(it.unit || 'PC')}</td>
-        <td class="mono">${fmtNum(it.open_balance)}</td>
-        <td class="mono" style="color:${Number(it.month_receipt) > 0 ? 'var(--emerald, #059669)' : 'inherit'}">${Number(it.month_receipt) > 0 ? '+' + fmtNum(it.month_receipt) : '0'}</td>
-        <td class="mono" style="color:${Number(it.month_issue) > 0 ? 'var(--rose, #e11d48)' : 'inherit'}">${Number(it.month_issue) > 0 ? '-' + fmtNum(it.month_issue) : '0'}</td>
-        <td class="mono" style="font-weight:700">${fmtNum(it.on_hand)}</td>
-        <td>${stockBadge(it)}</td>
-      </tr>`).join('') + `<tr style="font-weight:700;background:var(--surface-2, #f8fafc)">
-        <td colspan="5">الإجمالي (${fmtNum(qtyItems.length)} صنف)</td>
-        <td class="mono">${fmtNum(totOpen)}</td>
-        <td class="mono" style="color:var(--emerald, #059669)">+${fmtNum(totRec)}</td>
-        <td class="mono" style="color:var(--rose, #e11d48)">-${fmtNum(totIss)}</td>
-        <td class="mono">${fmtNum(totOnh)}</td>
-        <td>—</td>
-      </tr>`;
-    } catch (err) { errorToast(err); }
-  }
-
-  function printQtyTable() {
-    const scope = el.querySelector('#wh-qty-scope')?.value || 'month';
     const totOpen = qtyItems.reduce((s, x) => s + Number(x.open_balance || 0), 0);
     const totRec = qtyItems.reduce((s, x) => s + Number(x.month_receipt || 0), 0);
     const totIss = qtyItems.reduce((s, x) => s + Number(x.month_issue || 0), 0);
     const totOnh = qtyItems.reduce((s, x) => s + Number(x.on_hand || 0), 0);
     const nowStr = new Date().toLocaleString('ar-SA');
+    const stockLabels = { all: 'كل الحالات', in: 'متوفر', low: 'قليل الباقي (Low)', out: 'نفدت الكمية (Out of Stock)' };
     const statusText = (it) => {
       const onh = Number(it.on_hand || 0);
       const min = Number(it.min_stock || 0);
@@ -716,7 +628,7 @@ export async function render(el) {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0b2530;padding-bottom:10px;margin-bottom:14px">
           <div>
             <h2 style="margin:0;font-size:18px;color:#0b2530">تقرير كميات المستودع</h2>
-            <div style="font-size:12px;color:#475569;margin-top:4px">الشهر: <b>${esc(activeMonth || '—')}</b> · النطاق: ${esc(SCOPE_LABELS[scope] || scope)}</div>
+            <div style="font-size:12px;color:#475569;margin-top:4px">الشهر: <b>${esc(activeMonth || '—')}</b> · التصفية: ${esc(stockLabels[stockFilter] || stockFilter)}</div>
           </div>
           <div style="text-align:left;font-size:11px;color:#475569">
             <div>SRACO Maintenance Platform</div>
@@ -1000,7 +912,6 @@ export async function render(el) {
         toast(`تم صرف ${res.count} ${res.count === 1 ? 'مادة' : 'مواد'} وخصمها من المستودع بنجاح.`, 'success');
         m.close();
         await reloadAll();
-        await loadQtyTable();
       } catch (err) {
         errBox.textContent = err.message || 'تعذر تنفيذ عملية الصرف.';
         errBox.classList.remove('hidden');
@@ -1013,16 +924,14 @@ export async function render(el) {
   el.querySelector('#wh-export')?.addEventListener('click', () => {
     window.location.href = `/api/warehouse/export?month=${encodeURIComponent(activeMonth || '')}`;
   });
-  el.querySelector('#wh-print-btn')?.addEventListener('click', printQtyTable);
   el.querySelector('#wh-print-top')?.addEventListener('click', printQtyTable);
-  el.querySelector('#wh-qty-scope')?.addEventListener('change', loadQtyTable);
 
   let searchTimer = null;
   el.querySelector('#wh-q').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { q = e.target.value.trim(); page = 1; loadItems(); }, 220);
   });
-  el.querySelector('#wh-month').addEventListener('change', (e) => { activeMonth = e.target.value; page = 1; reloadAll(); loadQtyTable(); });
+  el.querySelector('#wh-month').addEventListener('change', (e) => { activeMonth = e.target.value; page = 1; reloadAll(); });
   el.querySelector('#wh-stock').addEventListener('change', (e) => { stockFilter = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-act').addEventListener('change', (e) => { monthActivity = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-sort').addEventListener('change', (e) => { sort = e.target.value; page = 1; loadItems(); });
@@ -1038,5 +947,5 @@ export async function render(el) {
   el.querySelector('#wh-tx-type').addEventListener('change', (e) => { txTypeFilter = e.target.value; loadTransactions(); });
 
   await loadSummary();
-  await Promise.all([loadItems(), loadQtyTable()]);
+  await loadItems();
 }
