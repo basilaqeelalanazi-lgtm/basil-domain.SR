@@ -42,6 +42,7 @@ export async function render(el) {
   let monthActivity = '';
   let sort = 'sn';
   let page = 1;
+  let pageSize = 50;
   let totalPages = 1;
   let txTypeFilter = '';
   let txSearch = '';
@@ -49,11 +50,13 @@ export async function render(el) {
   el.innerHTML = `
     ${viewHeader({
       title: 'المستودع',
-      sub: 'ابحث عن المادة، تابع المتبقي، واصرف المواد لأمر العمل بسهولة.',
+      sub: 'جدول واحد بسيط: ابحث عن المواد، أضف الوارد والمرتجع، واصرف عدة مواد لأمر عمل واحد مع خصم تلقائي.',
       actions: `
-        ${canIssue ? `<button type="button" class="btn btn-primary" id="wh-quick-issue">${icon('send')} صرف مواد لأمر عمل</button>` : ''}
-        <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة الجدول</button>
-        ${canExport ? `<button type="button" class="btn" id="wh-export">${icon('download')} تصدير Excel</button>` : ''}
+        ${canIssue ? `<button type="button" class="btn btn-primary" id="wh-quick-issue">${icon('send')} صرف لأمر عمل</button>` : ''}
+        ${canManage ? `<button type="button" class="btn" id="wh-quick-receipt">${icon('plus')} وارد</button>` : ''}
+        ${canIssue ? `<button type="button" class="btn" id="wh-quick-return">${icon('activity')} مرتجع</button>` : ''}
+        <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة</button>
+        ${canExport ? `<button type="button" class="btn" id="wh-export">${icon('download')} Excel</button>` : ''}
         ${canManage ? `<button type="button" class="btn" id="wh-add-item">${icon('plus')} صنف جديد</button>` : ''}
       `,
     })}
@@ -77,18 +80,18 @@ export async function render(el) {
       <button type="button" class="panel" id="kpi-low-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fde68a;background:#fffbeb">
         <div class="fs-11" style="color:#92400e">قليل الباقي (Low)</div>
         <div style="font-size:22px;font-weight:700;color:#b45309;margin-top:4px" id="kpi-low">—</div>
-        <div class="fs-11" style="color:#92400e;margin-top:2px">اضغط للعرض</div>
+        <div class="fs-11" style="color:#92400e;margin-top:2px">اضغط للتصفية</div>
       </button>
       <button type="button" class="panel" id="kpi-out-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fecdd3;background:#fff1f2">
         <div class="fs-11" style="color:#9f1239">نفدت الكمية (Out of Stock)</div>
         <div style="font-size:22px;font-weight:700;color:#be123c;margin-top:4px" id="kpi-out">—</div>
-        <div class="fs-11" style="color:#9f1239;margin-top:2px">تنبيه — اضغط للعرض</div>
+        <div class="fs-11" style="color:#9f1239;margin-top:2px">تنبيه — اضغط للتصفية</div>
       </button>
     </div>
 
     <section class="panel" style="overflow:hidden">
       <div class="tabs" id="wh-tabs">
-        <button type="button" class="tab active" data-tab="items">${icon('warehouse', 'icon-sm')} المخزون والأصناف</button>
+        <button type="button" class="tab active" data-tab="items">${icon('warehouse', 'icon-sm')} جميع المواد</button>
         <button type="button" class="tab" data-tab="tx">${icon('activity', 'icon-sm')} سجل الحركات</button>
         <button type="button" class="tab" data-tab="monthly">${icon('calendar', 'icon-sm')} ملخص الأشهر</button>
       </div>
@@ -99,19 +102,25 @@ export async function render(el) {
             <input type="search" id="wh-q" placeholder="ابحث باسم المادة أو رقم الصنف أو الرف…" autocomplete="off">
           </div>
           <select class="select" id="wh-month" title="الشهر"></select>
-          <select class="select" id="wh-stock">
+          <select class="select" id="wh-stock" title="حالة المخزون">
             <option value="all">كل الحالات</option>
             <option value="in">متوفر</option>
             <option value="low">قليل الباقي (Low)</option>
             <option value="out">نفدت الكمية (Out of Stock)</option>
           </select>
-          <select class="select" id="wh-act">
-            <option value="">كل الأصناف</option>
+          <select class="select" id="wh-act" title="نوع الحركة في الشهر">
+            <option value="">كل الحركات</option>
             <option value="1">له حركة هذا الشهر</option>
-            <option value="receipt">وارد هذا الشهر</option>
-            <option value="issue">منصرف هذا الشهر</option>
+            <option value="receipt">وارد (Received)</option>
+            <option value="issue">منصرف (Issued)</option>
+            <option value="return">مرتجع (Returned)</option>
           </select>
-          <select class="select" id="wh-sort">
+          <select class="select" id="wh-size" title="عدد الصفوف">
+            <option value="50">50 صنف</option>
+            <option value="200">200 صنف</option>
+            <option value="2000">عرض الكل</option>
+          </select>
+          <select class="select" id="wh-sort" title="الترتيب">
             <option value="sn">الترتيب الأصلي</option>
             <option value="on_hand_desc">الأكثر كمية</option>
             <option value="on_hand_asc">الأقل كمية</option>
@@ -127,19 +136,20 @@ export async function render(el) {
             <thead>
               <tr>
                 <th>م</th>
-                <th>الرف / الموقع</th>
+                <th>الرف</th>
                 <th>رقم الصنف</th>
                 <th>وصف المادة</th>
                 <th>الوحدة</th>
                 <th>الافتتاحي</th>
-                <th>وارد الشهر</th>
-                <th>منصرف الشهر</th>
+                <th>وارد</th>
+                <th>منصرف</th>
+                <th>مرتجع</th>
                 <th>المتبقي</th>
                 <th>الحالة</th>
                 <th></th>
               </tr>
             </thead>
-            <tbody id="wh-items-body">${skeletonRows(8, 11)}</tbody>
+            <tbody id="wh-items-body">${skeletonRows(8, 12)}</tbody>
           </table>
         </div>
         <div class="toolbar" style="padding:10px 16px;border-top:1px solid var(--border);justify-content:space-between">
@@ -276,7 +286,7 @@ export async function render(el) {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        size: '50',
+        size: String(pageSize),
         month: activeMonth || '',
         stock: stockFilter,
         sort,
@@ -291,7 +301,7 @@ export async function render(el) {
       el.querySelector('#wh-next').disabled = page >= totalPages;
 
       if (!res.items.length) {
-        tbody.innerHTML = `<tr><td colspan="11">${emptyState({ iconName: 'warehouse', title: 'لا توجد أصناف مطابقة' })}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12">${emptyState({ iconName: 'warehouse', title: 'لا توجد أصناف مطابقة' })}</td></tr>`;
         return;
       }
 
@@ -304,6 +314,7 @@ export async function render(el) {
         <td class="mono">${fmtNum(it.open_balance)}</td>
         <td class="mono" style="color:${Number(it.month_receipt) > 0 ? 'var(--emerald, #059669)' : 'inherit'}">${Number(it.month_receipt) > 0 ? '+' + fmtNum(it.month_receipt) : '0'}</td>
         <td class="mono" style="color:${Number(it.month_issue) > 0 ? 'var(--rose, #e11d48)' : 'inherit'}">${Number(it.month_issue) > 0 ? '-' + fmtNum(it.month_issue) : '0'}</td>
+        <td class="mono" style="color:${Number(it.month_return) > 0 ? 'var(--sky, #0284c7)' : 'inherit'}">${Number(it.month_return) > 0 ? '+' + fmtNum(it.month_return) : '0'}</td>
         <td class="mono" style="font-weight:700">${fmtNum(it.on_hand)}</td>
         <td>${stockBadge(it)}</td>
         <td class="cell-actions cell-nowrap">
@@ -685,19 +696,51 @@ export async function render(el) {
     printHtml(html);
   }
 
-  function openQuickIssueModal() {
+  function openQuickIssueModal(txType = 'issue') {
+    const mode = ['issue', 'receipt', 'return'].includes(txType) ? txType : 'issue';
+    const isIssue = mode === 'issue';
+    const MODE_META = {
+      issue: {
+        title: 'صرف مواد لأمر عمل',
+        sub: 'اكتب رقم أمر العمل وآيدي العامل، ثم أضف المواد المطلوبة وسيتم الخصم من المستودع تلقائيًا.',
+        woLabel: '1. رقم أمر العمل (Work Order #)',
+        dateLabel: 'تاريخ الصرف',
+        basketTitle: 'المواد المختارة للصرف',
+        saveLabel: 'صرف المواد وخصم من المستودع',
+        doneMsg: (n) => `تم صرف ${n} ${n === 1 ? 'مادة' : 'مواد'} وخصمها من المستودع بنجاح.`,
+      },
+      receipt: {
+        title: 'إضافة وارد للمستودع',
+        sub: 'أضف المواد التي وصلت إلى المستودع مع كميتها لتضاف للرصيد تلقائيًا.',
+        woLabel: '1. رقم الطلب / المرجع (اختياري)',
+        dateLabel: 'تاريخ الوارد',
+        basketTitle: 'المواد الواردة',
+        saveLabel: 'حفظ الوارد وإضافته للرصيد',
+        doneMsg: (n) => `تم إضافة وارد لـ ${n} ${n === 1 ? 'مادة' : 'مواد'} وتحديث الرصيد بنجاح.`,
+      },
+      return: {
+        title: 'إرجاع مواد للمستودع (مرتجع)',
+        sub: 'سجّل المواد المرتجعة من أمر العمل أو العامل لتعود إلى رصيد المستودع تلقائيًا.',
+        woLabel: '1. رقم أمر العمل (اختياري)',
+        dateLabel: 'تاريخ المرتجع',
+        basketTitle: 'المواد المرتجعة',
+        saveLabel: 'حفظ المرتجع وإعادته للرصيد',
+        doneMsg: (n) => `تم تسجيل مرتجع لـ ${n} ${n === 1 ? 'مادة' : 'مواد'} وإعادته للرصيد بنجاح.`,
+      },
+    }[mode];
+
     let selectedWo = null;
     let woTimer = null;
     let matTimer = null;
     const basket = [];
 
     const m = modal({
-      title: 'صرف مواد سريع لأمر عمل',
-      sub: 'اكتب رقم أمر العمل وآيدي العامل، ثم أضف المواد المطلوبة وسيتم الخصم من المستودع مباشرة.',
+      title: MODE_META.title,
+      sub: MODE_META.sub,
       size: 'wide',
       body: `<div id="qi-err" class="alert alert-error hidden mb-3"></div>
         <div class="form-grid" style="margin-bottom:14px">
-          ${field('1. رقم أمر العمل (Work Order #)', `
+          ${field(MODE_META.woLabel, `
             <div style="position:relative">
               <input class="input mono" id="qi-wo" placeholder="مثال: 1234 أو ابحث برقم الأمر…" autocomplete="off">
               <div id="qi-wo-results" class="hidden" style="position:absolute;top:100%;left:0;right:0;z-index:20;background:var(--surface,#fff);border:1px solid var(--border);border-radius:8px;max-height:170px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.12)"></div>
@@ -705,7 +748,7 @@ export async function render(el) {
             <div id="qi-wo-status" class="fs-11 text-muted mt-1"></div>
           `)}
           ${field('2. آيدي العامل (Worker ID)', `<input class="input mono" id="qi-worker" placeholder="مثال: 10482 أو الرقم الوظيفي" autocomplete="off">`)}
-          ${field('تاريخ الصرف', `<input class="input mono" id="qi-date" type="date" value="${esc(todayIso())}">`)}
+          ${field(MODE_META.dateLabel, `<input class="input mono" id="qi-date" type="date" value="${esc(todayIso())}">`)}
           ${field('ملاحظة (اختياري)', `<input class="input" id="qi-notes" placeholder="تفاصيل إضافية…">`)}
         </div>
 
@@ -719,13 +762,13 @@ export async function render(el) {
 
         <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--surface-2,#f8fafc);border-bottom:1px solid var(--border)">
-            <strong style="font-size:13px">المواد المختارة للصرف</strong>
+            <strong style="font-size:13px">${MODE_META.basketTitle}</strong>
             <span class="fs-11 text-muted" id="qi-count">0 مادة</span>
           </div>
           <div id="qi-basket"></div>
         </div>`,
       footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
-        <button type="button" class="btn btn-primary" data-save>${icon('send')} صرف المواد وخصم من المستودع</button>`,
+        <button type="button" class="btn btn-primary" data-save>${icon(isIssue ? 'send' : 'check')} ${MODE_META.saveLabel}</button>`,
     });
 
     const errBox = m.body.querySelector('#qi-err');
@@ -823,10 +866,10 @@ export async function render(el) {
       if (!val) { searchResults.classList.add('hidden'); return; }
       matTimer = setTimeout(async () => {
         try {
-          const res = await api.get(`/api/warehouse/items?q=${encodeURIComponent(val)}&stock=in&size=10`);
+          const res = await api.get(`/api/warehouse/items?q=${encodeURIComponent(val)}${isIssue ? '&stock=in' : ''}&size=10`);
           const list = res.items || [];
           if (!list.length) {
-            searchResults.innerHTML = `<div class="text-muted fs-12" style="padding:10px 12px">لا توجد مواد متوفرة مطابقة.</div>`;
+            searchResults.innerHTML = `<div class="text-muted fs-12" style="padding:10px 12px">${isIssue ? 'لا توجد مواد متوفرة مطابقة.' : 'لا توجد مواد مطابقة.'}</div>`;
             searchResults.classList.remove('hidden');
             return;
           }
@@ -846,7 +889,8 @@ export async function render(el) {
               if (!it) return;
               const existing = basket.find((b) => b.item.id === it.id);
               if (existing) {
-                existing.qty = Math.min(Number(it.on_hand), Number(existing.qty || 0) + 1);
+                const nextQty = Number(existing.qty || 0) + 1;
+                existing.qty = isIssue ? Math.min(Number(it.on_hand), nextQty) : nextQty;
               } else {
                 basket.push({ item: it, qty: 1 });
               }
@@ -867,20 +911,20 @@ export async function render(el) {
       const txDate = m.body.querySelector('#qi-date').value || todayIso();
       const notes = m.body.querySelector('#qi-notes').value.trim();
 
-      if (!woNum) {
+      if (isIssue && !woNum) {
         errBox.textContent = 'اكتب رقم أمر العمل أولاً.';
         errBox.classList.remove('hidden');
         woInput.focus();
         return;
       }
-      if (!workerId) {
+      if (isIssue && !workerId) {
         errBox.textContent = 'اكتب آيدي العامل (Worker ID) أولاً.';
         errBox.classList.remove('hidden');
         m.body.querySelector('#qi-worker').focus();
         return;
       }
       if (!basket.length) {
-        errBox.textContent = 'أضف مادة واحدة على الأقل للصرف.';
+        errBox.textContent = 'أضف مادة واحدة على الأقل.';
         errBox.classList.remove('hidden');
         searchInput.focus();
         return;
@@ -891,7 +935,7 @@ export async function render(el) {
           errBox.classList.remove('hidden');
           return;
         }
-        if (b.qty > Number(b.item.on_hand)) {
+        if (isIssue && b.qty > Number(b.item.on_hand)) {
           errBox.textContent = `الكمية المطلوبة من "${b.item.description}" أكبر من المتبقي (${b.item.on_hand}).`;
           errBox.classList.remove('hidden');
           return;
@@ -902,6 +946,7 @@ export async function render(el) {
       setLoading(btn, true);
       try {
         const res = await api.post('/api/warehouse/quick-issue', {
+          txType: mode,
           workOrderId: selectedWo?.id || null,
           workOrderNumber: woNum,
           workerId,
@@ -909,18 +954,20 @@ export async function render(el) {
           notes,
           items: basket.map((b) => ({ itemId: b.item.id, qty: b.qty })),
         });
-        toast(`تم صرف ${res.count} ${res.count === 1 ? 'مادة' : 'مواد'} وخصمها من المستودع بنجاح.`, 'success');
+        toast(MODE_META.doneMsg(res.count), 'success');
         m.close();
         await reloadAll();
       } catch (err) {
-        errBox.textContent = err.message || 'تعذر تنفيذ عملية الصرف.';
+        errBox.textContent = err.message || 'تعذر تنفيذ العملية.';
         errBox.classList.remove('hidden');
         setLoading(btn, false);
       }
     });
   }
 
-  el.querySelector('#wh-quick-issue')?.addEventListener('click', openQuickIssueModal);
+  el.querySelector('#wh-quick-issue')?.addEventListener('click', () => openQuickIssueModal('issue'));
+  el.querySelector('#wh-quick-receipt')?.addEventListener('click', () => openQuickIssueModal('receipt'));
+  el.querySelector('#wh-quick-return')?.addEventListener('click', () => openQuickIssueModal('return'));
   el.querySelector('#wh-export')?.addEventListener('click', () => {
     window.location.href = `/api/warehouse/export?month=${encodeURIComponent(activeMonth || '')}`;
   });
@@ -934,6 +981,7 @@ export async function render(el) {
   el.querySelector('#wh-month').addEventListener('change', (e) => { activeMonth = e.target.value; page = 1; reloadAll(); });
   el.querySelector('#wh-stock').addEventListener('change', (e) => { stockFilter = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-act').addEventListener('change', (e) => { monthActivity = e.target.value; page = 1; loadItems(); });
+  el.querySelector('#wh-size')?.addEventListener('change', (e) => { pageSize = Number(e.target.value) || 50; page = 1; loadItems(); });
   el.querySelector('#wh-sort').addEventListener('change', (e) => { sort = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-prev').addEventListener('click', () => { if (page > 1) { page--; loadItems(); } });
   el.querySelector('#wh-next').addEventListener('click', () => { if (page < totalPages) { page++; loadItems(); } });

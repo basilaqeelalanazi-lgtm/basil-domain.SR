@@ -181,6 +181,9 @@ module.exports = (route) => {
     } else if (q.hasMonthActivity === 'issue') {
       where.push("EXISTS (SELECT 1 FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'issue')");
       params.push(month);
+    } else if (q.hasMonthActivity === 'return') {
+      where.push("EXISTS (SELECT 1 FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'return')");
+      params.push(month);
     }
 
     const total = (await db.prepare(`SELECT COUNT(*) AS c FROM warehouse_items i WHERE ${where.join(' AND ')}`).get(...params)).c;
@@ -746,12 +749,17 @@ module.exports = (route) => {
     });
   });
 
-  // ---------- صرف سريع متعدد المواد لأمر عمل + آيدي العامل ----------
+  // ---------- تنفيذ سريع متعدد المواد (صرف / وارد / مرتجع) لأمر عمل + آيدي العامل ----------
   route('POST', '/api/warehouse/quick-issue', { action: 'warehouse.issue' }, async (ctx) => {
     const body = await ctx.json();
+    const txType = ['issue', 'receipt', 'return'].includes(body.txType) ? body.txType : 'issue';
+    if (txType === 'receipt' && !ctx.user.role.match(/^(admin|store_manager)$/) && !require('../permissions').can(ctx.user, 'warehouse.manage')) {
+      throw util.forbidden('إضافة الوارد من صلاحيات رئيس المستودع أو مدير النظام.');
+    }
+
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (!rawItems.length) {
-      throw util.badRequest('أضف مادة واحدة على الأقل للصرف.');
+      throw util.badRequest('أضف مادة واحدة على الأقل.');
     }
 
     const woInput = String(body.workOrderNumber || '').trim();
@@ -783,7 +791,7 @@ module.exports = (route) => {
     for (const [itemId, qty] of merged.entries()) {
       const item = await db.prepare('SELECT * FROM warehouse_items WHERE id = ? AND active = 1').get(itemId);
       if (!item) throw util.notFound(`الصنف غير موجود (ID: ${itemId}).`);
-      if (Number(item.on_hand) < qty) {
+      if (txType === 'issue' && Number(item.on_hand) < qty) {
         throw util.badRequest(`الكمية المتاحة من "${item.description}" غير كافية (المتبقي: ${item.on_hand} ${item.unit}).`);
       }
       entries.push({ item, qty });
@@ -800,15 +808,16 @@ module.exports = (route) => {
     if (extraNotes) noteParts.push(extraNotes);
     const notes = noteParts.join(' — ').slice(0, 500) || null;
 
+    const typeAr = { issue: 'صرف مواد من المستودع', receipt: 'إضافة وارد للمستودع', return: 'إرجاع مواد للمستودع' }[txType];
     const now = Date.now();
     await tx(async () => {
       for (const { item, qty } of entries) {
         await db.prepare(`
           INSERT INTO warehouse_transactions
             (item_id, tx_type, qty, tx_date, month_key, work_order_id, reference, notes, created_by, created_at)
-          VALUES (?, 'issue', ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(item.id, qty, dateStr, monthKey, wo ? wo.id : null, reference, notes, ctx.user.username, now);
-        await applyStockDelta(item.id, 'issue', qty);
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(item.id, txType, qty, dateStr, monthKey, wo ? wo.id : null, reference, notes, ctx.user.username, now);
+        await applyStockDelta(item.id, txType, qty);
       }
 
       if (wo) {
@@ -820,7 +829,7 @@ module.exports = (route) => {
           wo.id,
           ctx.user.id,
           ctx.user.username,
-          `صرف مواد من المستودع${workerId ? ` [آيدي العامل: ${workerId}]` : ''}: ${listText}`,
+          `${typeAr}${workerId ? ` [آيدي العامل: ${workerId}]` : ''}: ${listText}`,
           null,
           now
         );
@@ -829,7 +838,7 @@ module.exports = (route) => {
 
     await audit(
       ctx.user,
-      'صرف سريع من المستودع',
+      typeAr,
       'warehouse_item',
       null,
       `${reference || 'بدون مرجع'} — ${entries.length} مادة`
@@ -837,6 +846,7 @@ module.exports = (route) => {
 
     return {
       ok: true,
+      txType,
       count: entries.length,
       workOrder: wo ? { id: wo.id, wo_number: wo.wo_number } : null,
       reference,
