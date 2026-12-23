@@ -68,6 +68,16 @@ function normalizeFlags(role, body, existing) {
       can_delete_wo_attachments: canDelete,
     };
   }
+  if (role === perms.ROLES.STORE_MANAGER) {
+    const out = {};
+    for (const k of FLAG_KEYS) {
+      const col = FLAG_COLUMNS[k];
+      if (body[k] !== undefined) out[col] = body[k] ? 1 : 0;
+      else if (sameRole) out[col] = existing[col] ? 1 : 0;
+      else out[col] = (k === 'canDeleteWoAttachments') ? 1 : 0;
+    }
+    return out;
+  }
   const out = {};
   for (const k of FLAG_KEYS) {
     const col = FLAG_COLUMNS[k];

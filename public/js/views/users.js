@@ -10,6 +10,7 @@ import {
 
 const ROLE_HINTS = {
   admin: 'مدير النظام يملك كافة الصلاحيات في الأقسام المحددة له.',
+  store_manager: 'رئيس المستودع يدير الأصناف والوارد والمنصرف والتصدير وصرف المواد على أوامر العمل.',
   technician: 'الفني للعرض فقط في الأقسام المحددة له، ويمكنك تحديد حد الصور وصلاحية الحذف له.',
   staff: 'اختر الأقسام المسموح للموظف بدخولها وما يُسمح له به.',
 };
@@ -38,6 +39,8 @@ function initialUserSections(user) {
   const out = new Set();
   if (user.role === 'admin') {
     for (const s of SECTION_DEFS) if (!hidden.has(s.key)) out.add(s.key);
+  } else if (user.role === 'store_manager') {
+    for (const k of ['warehouse', 'work-orders']) if (!hidden.has(k)) out.add(k);
   } else if (user.role === 'technician') {
     if (!hidden.has('work-orders')) out.add('work-orders');
   } else {

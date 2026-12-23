@@ -1,0 +1,571 @@
+'use strict';
+
+const ExcelJS = require('exceljs');
+const { db, tx } = require('../../db');
+const util = require('../util');
+const { audit } = require('../audit');
+
+function currentMonthKey() {
+  return util.todayKey().slice(0, 7);
+}
+
+function validMonth(m) {
+  return /^\d{4}-\d{2}$/.test(String(m || '')) ? String(m) : '';
+}
+
+function numVal(v, fallback = 0) {
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+async function applyStockDelta(itemId, txType, qty) {
+  const delta = txType === 'receipt' || txType === 'return'
+    ? qty
+    : txType === 'issue'
+      ? -qty
+      : qty; // adjustment is signed
+  await db.prepare('UPDATE warehouse_items SET on_hand = ROUND(on_hand + ?, 4), updated_at = ? WHERE id = ?')
+    .run(delta, Date.now(), itemId);
+}
+
+async function reverseStockDelta(itemId, txType, qty) {
+  const delta = txType === 'receipt' || txType === 'return'
+    ? -qty
+    : txType === 'issue'
+      ? qty
+      : -qty;
+  await db.prepare('UPDATE warehouse_items SET on_hand = ROUND(on_hand + ?, 4), updated_at = ? WHERE id = ?')
+    .run(delta, Date.now(), itemId);
+}
+
+async function recordTransaction({ itemId, txType, qty, txDate, workOrderId = null, reference = '', notes = '', user }) {
+  const item = await db.prepare('SELECT * FROM warehouse_items WHERE id = ? AND active = 1').get(util.toInt(itemId));
+  if (!item) throw util.notFound('الصنف غير موجود في المستودع.');
+
+  if (!['receipt', 'issue', 'return', 'adjustment'].includes(txType)) {
+    throw util.badRequest('نوع الحركة غير صحيح.');
+  }
+
+  const q = numVal(qty, NaN);
+  if (!Number.isFinite(q) || q === 0) throw util.badRequest('يجب إدخال كمية صحيحة غير صفرية.');
+  if (txType !== 'adjustment' && q < 0) throw util.badRequest('الكمية يجب أن تكون موجبة.');
+
+  if (txType === 'issue' && item.on_hand < q) {
+    throw util.badRequest(`الكمية المتاحة في المستودع غير كافية (${item.on_hand} ${item.unit}).`);
+  }
+
+  let wo = null;
+  if (workOrderId) {
+    wo = await db.prepare('SELECT id, wo_number FROM work_orders WHERE id = ?').get(util.toInt(workOrderId));
+    if (!wo) throw util.badRequest('أمر العمل المحدد غير موجود.');
+  }
+
+  const dateStr = util.isDateStr(txDate) ? txDate : util.todayKey();
+  const monthKey = dateStr.slice(0, 7);
+  const ref = String(reference || (wo ? `WO #${wo.wo_number}` : '')).trim().slice(0, 120);
+  const noteStr = String(notes || '').trim().slice(0, 500);
+  const now = Date.now();
+
+  let txId = null;
+  let updatedItem = null;
+
+  await tx(async () => {
+    const info = await db.prepare(`
+      INSERT INTO warehouse_transactions
+        (item_id, tx_type, qty, tx_date, month_key, work_order_id, reference, notes, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(item.id, txType, q, dateStr, monthKey, wo ? wo.id : null, ref || null, noteStr || null, user.username, now);
+    txId = info.lastInsertRowid;
+
+    await applyStockDelta(item.id, txType, q);
+    updatedItem = await db.prepare('SELECT * FROM warehouse_items WHERE id = ?').get(item.id);
+
+    if (wo) {
+      const actionLabel = txType === 'issue' ? 'صرف مادة من المستودع' : txType === 'return' ? 'إرجاع مادة للمستودع' : 'حركة مستودع';
+      await db.prepare(`
+        INSERT INTO wo_history (work_order_id, user_id, username, action, message, changes_json, created_at)
+        VALUES (?, ?, ?, 'note', ?, ?, ?)
+      `).run(
+        wo.id,
+        user.id,
+        user.username,
+        `${actionLabel}: ${item.description} (${q} ${item.unit})${item.item_code ? ` [${item.item_code}]` : ''}`,
+        null,
+        now
+      );
+    }
+  });
+
+  const typeAr = { receipt: 'وارد', issue: 'منصرف', return: 'مرتجع', adjustment: 'تسوية' }[txType] || txType;
+  await audit(user, `حركة مستودع (${typeAr})`, 'warehouse_item', item.id, `${item.item_code || ''} ${item.description}: ${q} ${item.unit}${wo ? ` — WO #${wo.wo_number}` : ''}`);
+
+  return { id: txId, item: updatedItem };
+}
+
+module.exports = (route) => {
+  // ---------- ملخص المستودع والمؤشرات ----------
+  route('GET', '/api/warehouse/summary', {}, async (ctx) => {
+    const monthsRows = await db.prepare(`
+      SELECT DISTINCT month_key FROM warehouse_transactions ORDER BY month_key DESC
+    `).all();
+    const months = monthsRows.map((r) => r.month_key);
+    const activeMonth = validMonth(ctx.query.month) || months[0] || currentMonthKey();
+
+    const itemStats = await db.prepare(`
+      SELECT
+        COUNT(*) AS totalItems,
+        COALESCE(SUM(on_hand), 0) AS totalOnHand,
+        COALESCE(SUM(open_balance), 0) AS totalOpen,
+        SUM(CASE WHEN on_hand <= 0 THEN 1 ELSE 0 END) AS outOfStock,
+        SUM(CASE WHEN on_hand > 0 AND ((min_stock > 0 AND on_hand <= min_stock) OR (min_stock = 0 AND on_hand <= 3)) THEN 1 ELSE 0 END) AS lowStock
+      FROM warehouse_items WHERE active = 1
+    `).get();
+
+    const monthStats = await db.prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END), 0) AS received,
+        COALESCE(SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END), 0) AS issued,
+        COALESCE(SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END), 0) AS returned,
+        COUNT(*) AS txCount
+      FROM warehouse_transactions WHERE month_key = ?
+    `).get(activeMonth);
+
+    return {
+      month: activeMonth,
+      months: months.length ? months : [activeMonth],
+      totalItems: Number(itemStats.totalItems || 0),
+      totalOnHand: Number(itemStats.totalOnHand || 0),
+      totalOpen: Number(itemStats.totalOpen || 0),
+      outOfStock: Number(itemStats.outOfStock || 0),
+      lowStock: Number(itemStats.lowStock || 0),
+      monthReceived: Number(monthStats.received || 0),
+      monthIssued: Number(monthStats.issued || 0),
+      monthReturned: Number(monthStats.returned || 0),
+      monthTxCount: Number(monthStats.txCount || 0),
+    };
+  });
+
+  // ---------- قائمة أصناف المستودع ----------
+  route('GET', '/api/warehouse/items', {}, async (ctx) => {
+    const q = ctx.query;
+    const page = Math.max(1, util.toInt(q.page, 1));
+    const size = util.clamp(util.toInt(q.size, 50), 1, 2000);
+    const month = validMonth(q.month) || currentMonthKey();
+
+    const where = ['i.active = 1'];
+    const params = [];
+
+    const search = String(q.q || '').trim();
+    if (search) {
+      where.push('(i.item_code LIKE ? OR i.description LIKE ? OR i.locator LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+
+    if (q.stock === 'out') {
+      where.push('i.on_hand <= 0');
+    } else if (q.stock === 'low') {
+      where.push('i.on_hand > 0 AND ((i.min_stock > 0 AND i.on_hand <= i.min_stock) OR (i.min_stock = 0 AND i.on_hand <= 3))');
+    } else if (q.stock === 'in') {
+      where.push('i.on_hand > 0');
+    }
+
+    if (q.hasMonthActivity === '1') {
+      where.push('EXISTS (SELECT 1 FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ?)');
+      params.push(month);
+    } else if (q.hasMonthActivity === 'receipt') {
+      where.push("EXISTS (SELECT 1 FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'receipt')");
+      params.push(month);
+    } else if (q.hasMonthActivity === 'issue') {
+      where.push("EXISTS (SELECT 1 FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'issue')");
+      params.push(month);
+    }
+
+    const total = (await db.prepare(`SELECT COUNT(*) AS c FROM warehouse_items i WHERE ${where.join(' AND ')}`).get(...params)).c;
+
+    const orderMap = {
+      sn: 'COALESCE(i.sn, 999999) ASC, i.id ASC',
+      code: 'i.item_code ASC, i.id ASC',
+      desc: 'i.description ASC',
+      on_hand_asc: 'i.on_hand ASC, i.id ASC',
+      on_hand_desc: 'i.on_hand DESC, i.id ASC',
+      recent: 'i.updated_at DESC, i.id DESC',
+    };
+    const orderBy = orderMap[q.sort] || orderMap.sn;
+
+    const rows = await db.prepare(`
+      SELECT
+        i.*,
+        COALESCE((SELECT SUM(t.qty) FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'receipt'), 0) AS month_receipt,
+        COALESCE((SELECT SUM(t.qty) FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'issue'), 0) AS month_issue,
+        COALESCE((SELECT SUM(t.qty) FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'return'), 0) AS month_return
+      FROM warehouse_items i
+      WHERE ${where.join(' AND ')}
+      ORDER BY ${orderBy}
+      LIMIT ? OFFSET ?
+    `).all(month, month, month, ...params, size, (page - 1) * size);
+
+    return {
+      items: rows,
+      total: Number(total || 0),
+      page,
+      size,
+      pages: Math.max(1, Math.ceil(Number(total || 0) / size)),
+      month,
+    };
+  });
+
+  // ---------- إضافة صنف جديد ----------
+  route('POST', '/api/warehouse/items', { action: 'warehouse.manage' }, async (ctx) => {
+    const body = await ctx.json();
+    const desc = String(body.description || '').trim();
+    if (!desc) throw util.badRequest('وصف المادة مطلوب.');
+
+    const itemCode = String(body.itemCode || '').trim().slice(0, 60);
+    const locator = String(body.locator || '').trim().slice(0, 80);
+    const unit = String(body.unit || 'PC').trim().toUpperCase().slice(0, 20) || 'PC';
+    const openBalance = Math.max(0, numVal(body.openBalance, 0));
+    const minStock = Math.max(0, numVal(body.minStock, 0));
+    const notes = String(body.notes || '').trim().slice(0, 500);
+    const now = Date.now();
+
+    const maxSnRow = await db.prepare('SELECT MAX(sn) AS m FROM warehouse_items').get();
+    const nextSn = (maxSnRow && maxSnRow.m ? Number(maxSnRow.m) : 0) + 1;
+
+    const info = await db.prepare(`
+      INSERT INTO warehouse_items (sn, locator, item_code, description, unit, open_balance, min_stock, on_hand, notes, active, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(nextSn, locator || null, itemCode || null, desc, unit, openBalance, minStock, openBalance, notes || null, now, now);
+
+    const created = await db.prepare('SELECT * FROM warehouse_items WHERE id = ?').get(info.lastInsertRowid);
+    await audit(ctx.user, 'إضافة صنف للمستودع', 'warehouse_item', created.id, `${itemCode} ${desc}`);
+    return { item: created };
+  });
+
+  // ---------- تعديل صنف ----------
+  route('PATCH', '/api/warehouse/items/:id', { action: 'warehouse.manage' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const existing = await db.prepare('SELECT * FROM warehouse_items WHERE id = ? AND active = 1').get(id);
+    if (!existing) throw util.notFound('الصنف غير موجود.');
+
+    const body = await ctx.json();
+    const desc = body.description !== undefined ? String(body.description).trim() : existing.description;
+    if (!desc) throw util.badRequest('وصف المادة مطلوب.');
+
+    const itemCode = body.itemCode !== undefined ? String(body.itemCode).trim().slice(0, 60) : (existing.item_code || '');
+    const locator = body.locator !== undefined ? String(body.locator).trim().slice(0, 80) : (existing.locator || '');
+    const unit = body.unit !== undefined ? (String(body.unit).trim().toUpperCase().slice(0, 20) || 'PC') : existing.unit;
+    const minStock = body.minStock !== undefined ? Math.max(0, numVal(body.minStock, 0)) : existing.min_stock;
+    const notes = body.notes !== undefined ? String(body.notes).trim().slice(0, 500) : (existing.notes || '');
+
+    await db.prepare(`
+      UPDATE warehouse_items
+      SET locator = ?, item_code = ?, description = ?, unit = ?, min_stock = ?, notes = ?, updated_at = ?
+      WHERE id = ?
+    `).run(locator || null, itemCode || null, desc, unit, minStock, notes || null, Date.now(), id);
+
+    const updated = await db.prepare('SELECT * FROM warehouse_items WHERE id = ?').get(id);
+    await audit(ctx.user, 'تعديل صنف في المستودع', 'warehouse_item', id, `${itemCode} ${desc}`);
+    return { item: updated };
+  });
+
+  // ---------- حذف/إيقاف صنف ----------
+  route('DELETE', '/api/warehouse/items/:id', { action: 'warehouse.manage' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const existing = await db.prepare('SELECT * FROM warehouse_items WHERE id = ?').get(id);
+    if (!existing) throw util.notFound('الصنف غير موجود.');
+
+    await db.prepare('UPDATE warehouse_items SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
+    await audit(ctx.user, 'حذف صنف من المستودع', 'warehouse_item', id, `${existing.item_code || ''} ${existing.description}`);
+    return { ok: true };
+  });
+
+  // ---------- تفاصيل صنف وسجل حركاته ----------
+  route('GET', '/api/warehouse/items/:id/transactions', {}, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const item = await db.prepare('SELECT * FROM warehouse_items WHERE id = ?').get(id);
+    if (!item) throw util.notFound('الصنف غير موجود.');
+
+    const transactions = await db.prepare(`
+      SELECT t.*, w.wo_number
+      FROM warehouse_transactions t
+      LEFT JOIN work_orders w ON w.id = t.work_order_id
+      WHERE t.item_id = ?
+      ORDER BY t.tx_date DESC, t.id DESC
+      LIMIT 300
+    `).all(id);
+
+    return { item, transactions };
+  });
+
+  // ---------- سجل الحركات (الوارد والمنصرف الشهري) ----------
+  route('GET', '/api/warehouse/transactions', {}, async (ctx) => {
+    const q = ctx.query;
+    const where = ['1=1'];
+    const params = [];
+
+    const month = validMonth(q.month);
+    if (month) { where.push('t.month_key = ?'); params.push(month); }
+    if (q.txType && ['receipt', 'issue', 'return', 'adjustment'].includes(q.txType)) {
+      where.push('t.tx_type = ?'); params.push(q.txType);
+    }
+    if (q.itemId) { where.push('t.item_id = ?'); params.push(util.toInt(q.itemId)); }
+    if (q.workOrderId) { where.push('t.work_order_id = ?'); params.push(util.toInt(q.workOrderId)); }
+    const search = String(q.q || '').trim();
+    if (search) {
+      where.push('(i.item_code LIKE ? OR i.description LIKE ? OR t.reference LIKE ? OR t.notes LIKE ? OR w.wo_number LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like, like, like);
+    }
+
+    const limit = util.clamp(util.toInt(q.limit, 250), 1, 1000);
+    const items = await db.prepare(`
+      SELECT
+        t.*,
+        i.item_code, i.description, i.locator, i.unit, i.on_hand,
+        w.wo_number
+      FROM warehouse_transactions t
+      JOIN warehouse_items i ON i.id = t.item_id
+      LEFT JOIN work_orders w ON w.id = t.work_order_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY t.tx_date DESC, t.id DESC
+      LIMIT ?
+    `).all(...params, limit);
+
+    return { items };
+  });
+
+  // ---------- تسجيل حركة (وارد / منصرف / مرتجع / تسوية) ----------
+  route('POST', '/api/warehouse/transactions', { action: 'warehouse.issue' }, async (ctx) => {
+    const body = await ctx.json();
+    const txType = String(body.txType || 'issue');
+    if ((txType === 'receipt' || txType === 'adjustment') && !ctx.user.role.match(/^(admin|store_manager)$/) && !require('../permissions').can(ctx.user, 'warehouse.manage')) {
+      throw util.forbidden('إضافة الوارد أو تسوية الجرد من صلاحيات رئيس المستودع أو مدير النظام.');
+    }
+    return recordTransaction({
+      itemId: body.itemId,
+      txType,
+      qty: body.qty,
+      txDate: body.txDate,
+      workOrderId: body.workOrderId || null,
+      reference: body.reference || '',
+      notes: body.notes || '',
+      user: ctx.user,
+    });
+  });
+
+  // ---------- إلغاء/حذف حركة مع عكس أثرها على الرصيد ----------
+  route('DELETE', '/api/warehouse/transactions/:id', { action: 'warehouse.issue' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const existing = await db.prepare('SELECT t.*, i.description, i.item_code, i.unit FROM warehouse_transactions t JOIN warehouse_items i ON i.id = t.item_id WHERE t.id = ?').get(id);
+    if (!existing) throw util.notFound('الحركة غير موجودة.');
+
+    await tx(async () => {
+      await db.prepare('DELETE FROM warehouse_transactions WHERE id = ?').run(id);
+      await reverseStockDelta(existing.item_id, existing.tx_type, existing.qty);
+    });
+
+    await audit(ctx.user, 'إلغاء حركة مستودع', 'warehouse_item', existing.item_id, `${existing.tx_type}: ${existing.qty} ${existing.unit} (${existing.description})`);
+    return { ok: true };
+  });
+
+  // ---------- ملخص الأشهر (وش وصل ووش انصرف كل شهر) ----------
+  route('GET', '/api/warehouse/monthly', {}, async () => {
+    const rows = await db.prepare(`
+      SELECT
+        month_key AS month,
+        COUNT(*) AS txCount,
+        SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END) AS received,
+        SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END) AS issued,
+        SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END) AS returned,
+        SUM(CASE WHEN tx_type = 'adjustment' THEN qty ELSE 0 END) AS adjusted
+      FROM warehouse_transactions
+      GROUP BY month_key
+      ORDER BY month_key DESC
+    `).all();
+    return { months: rows };
+  });
+
+  // ---------- تصدير Excel (.xlsx) كامل ----------
+  route('GET', '/api/warehouse/export', { action: 'warehouse.export', stream: true }, async (ctx) => {
+    const month = validMonth(ctx.query.month) || currentMonthKey();
+
+    const items = await db.prepare(`
+      SELECT
+        i.*,
+        COALESCE((SELECT SUM(t.qty) FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'receipt'), 0) AS month_receipt,
+        COALESCE((SELECT SUM(t.qty) FROM warehouse_transactions t WHERE t.item_id = i.id AND t.month_key = ? AND t.tx_type = 'issue'), 0) AS month_issue
+      FROM warehouse_items i
+      WHERE i.active = 1
+      ORDER BY COALESCE(i.sn, 999999) ASC, i.id ASC
+    `).all(month, month);
+
+    const txs = await db.prepare(`
+      SELECT t.*, i.item_code, i.description, i.locator, i.unit, w.wo_number
+      FROM warehouse_transactions t
+      JOIN warehouse_items i ON i.id = t.item_id
+      LEFT JOIN work_orders w ON w.id = t.work_order_id
+      WHERE t.month_key = ?
+      ORDER BY t.tx_date DESC, t.id DESC
+    `).all(month);
+
+    const monthly = await db.prepare(`
+      SELECT
+        month_key AS month,
+        COUNT(*) AS txCount,
+        SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END) AS received,
+        SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END) AS issued,
+        SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END) AS returned
+      FROM warehouse_transactions
+      GROUP BY month_key
+      ORDER BY month_key DESC
+    `).all();
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'SRACO Maintenance Platform';
+    wb.created = new Date();
+
+    const headerStyle = {
+      font: { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 },
+      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B2530' } },
+      alignment: { horizontal: 'center', vertical: 'middle' },
+      border: {
+        top: { style: 'thin' }, bottom: { style: 'thin' },
+        left: { style: 'thin' }, right: { style: 'thin' },
+      },
+    };
+
+    // Sheet 1: Inventory
+    const ws1 = wb.addWorksheet('الجرد والمخزون', { views: [{ rightToLeft: true }] });
+    ws1.columns = [
+      { header: 'م', key: 'sn', width: 7 },
+      { header: 'الموقع / الرف', key: 'locator', width: 16 },
+      { header: 'رقم الصنف', key: 'item_code', width: 15 },
+      { header: 'وصف المادة', key: 'description', width: 46 },
+      { header: 'الوحدة', key: 'unit', width: 10 },
+      { header: 'الرصيد الافتتاحي', key: 'open_balance', width: 15 },
+      { header: `وارد (${month})`, key: 'month_receipt', width: 15 },
+      { header: `منصرف (${month})`, key: 'month_issue', width: 15 },
+      { header: 'المتبقي (On Hand)', key: 'on_hand', width: 16 },
+      { header: 'ملاحظات', key: 'notes', width: 24 },
+    ];
+    ws1.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    ws1.getRow(1).height = 24;
+    for (const it of items) {
+      ws1.addRow({
+        sn: it.sn || '',
+        locator: it.locator || '',
+        item_code: it.item_code || '',
+        description: it.description,
+        unit: it.unit || 'PC',
+        open_balance: Number(it.open_balance || 0),
+        month_receipt: Number(it.month_receipt || 0),
+        month_issue: Number(it.month_issue || 0),
+        on_hand: Number(it.on_hand || 0),
+        notes: it.notes || '',
+      });
+    }
+    const totRow = ws1.addRow({
+      description: 'الإجمالي',
+      open_balance: items.reduce((s, x) => s + Number(x.open_balance || 0), 0),
+      month_receipt: items.reduce((s, x) => s + Number(x.month_receipt || 0), 0),
+      month_issue: items.reduce((s, x) => s + Number(x.month_issue || 0), 0),
+      on_hand: items.reduce((s, x) => s + Number(x.on_hand || 0), 0),
+    });
+    totRow.font = { bold: true };
+    ws1.autoFilter = 'A1:J1';
+
+    // Sheet 2: Monthly Transactions
+    const ws2 = wb.addWorksheet(`حركات ${month}`, { views: [{ rightToLeft: true }] });
+    ws2.columns = [
+      { header: 'التاريخ', key: 'tx_date', width: 13 },
+      { header: 'نوع الحركة', key: 'tx_type_ar', width: 14 },
+      { header: 'رقم الصنف', key: 'item_code', width: 14 },
+      { header: 'وصف المادة', key: 'description', width: 42 },
+      { header: 'الكمية', key: 'qty', width: 11 },
+      { header: 'الوحدة', key: 'unit', width: 9 },
+      { header: 'أمر العمل', key: 'wo_number', width: 14 },
+      { header: 'المرجع', key: 'reference', width: 18 },
+      { header: 'ملاحظات', key: 'notes', width: 26 },
+      { header: 'بواسطة', key: 'created_by', width: 15 },
+    ];
+    ws2.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    ws2.getRow(1).height = 24;
+    const typeLabel = { receipt: 'وارد', issue: 'منصرف', return: 'مرتجع', adjustment: 'تسوية' };
+    for (const t of txs) {
+      ws2.addRow({
+        tx_date: t.tx_date,
+        tx_type_ar: typeLabel[t.tx_type] || t.tx_type,
+        item_code: t.item_code || '',
+        description: t.description,
+        qty: Number(t.qty || 0),
+        unit: t.unit || 'PC',
+        wo_number: t.wo_number ? `#${t.wo_number}` : '',
+        reference: t.reference || '',
+        notes: t.notes || '',
+        created_by: t.created_by || '',
+      });
+    }
+    ws2.autoFilter = 'A1:J1';
+
+    // Sheet 3: Monthly Summary
+    const ws3 = wb.addWorksheet('ملخص الأشهر', { views: [{ rightToLeft: true }] });
+    ws3.columns = [
+      { header: 'الشهر', key: 'month', width: 14 },
+      { header: 'إجمالي الوارد', key: 'received', width: 16 },
+      { header: 'إجمالي المنصرف', key: 'issued', width: 16 },
+      { header: 'إجمالي المرتجع', key: 'returned', width: 16 },
+      { header: 'عدد الحركات', key: 'txCount', width: 14 },
+    ];
+    ws3.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    ws3.getRow(1).height = 24;
+    for (const m of monthly) {
+      ws3.addRow({
+        month: m.month,
+        received: Number(m.received || 0),
+        issued: Number(m.issued || 0),
+        returned: Number(m.returned || 0),
+        txCount: Number(m.txCount || 0),
+      });
+    }
+
+    const buf = await wb.xlsx.writeBuffer();
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="SRACO-Warehouse-${month}.xlsx"`,
+      'Content-Length': buf.byteLength,
+      'Cache-Control': 'no-store',
+    });
+    ctx.res.end(Buffer.from(buf));
+    await audit(ctx.user, 'تصدير المستودع Excel', 'warehouse_item', null, `month=${month}, items=${items.length}`);
+  });
+
+  // ---------- مواد أمر العمل (ربط المستودع بأوامر العمل) ----------
+  route('GET', '/api/work-orders/:id/materials', {}, async (ctx) => {
+    const woId = util.toInt(ctx.params.id);
+    const items = await db.prepare(`
+      SELECT t.*, i.item_code, i.description, i.locator, i.unit, i.on_hand
+      FROM warehouse_transactions t
+      JOIN warehouse_items i ON i.id = t.item_id
+      WHERE t.work_order_id = ?
+      ORDER BY t.tx_date DESC, t.id DESC
+    `).all(woId);
+    return { items };
+  });
+
+  route('POST', '/api/work-orders/:id/materials', { action: 'warehouse.issue' }, async (ctx) => {
+    const woId = util.toInt(ctx.params.id);
+    const body = await ctx.json();
+    return recordTransaction({
+      itemId: body.itemId,
+      txType: body.txType === 'return' ? 'return' : 'issue',
+      qty: body.qty,
+      txDate: body.txDate,
+      workOrderId: woId,
+      reference: body.reference || '',
+      notes: body.notes || '',
+      user: ctx.user,
+    });
+  });
+};

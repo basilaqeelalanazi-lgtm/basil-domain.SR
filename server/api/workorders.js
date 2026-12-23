@@ -393,12 +393,26 @@ module.exports = (route) => {
       contract = (await db.prepare('SELECT c.*, ctr.name AS contractor_name FROM contracts c JOIN contractors ctr ON ctr.id = c.contractor_id WHERE c.id = ?').get(wo.contract_id));
     }
 
+    let materials = [];
+    try {
+      materials = (await db.prepare(`
+        SELECT t.*, i.item_code, i.description, i.locator, i.unit, i.on_hand
+        FROM warehouse_transactions t
+        JOIN warehouse_items i ON i.id = t.item_id
+        WHERE t.work_order_id = ?
+        ORDER BY t.tx_date DESC, t.id DESC
+      `).all(wo.id));
+    } catch (_) {
+      materials = [];
+    }
+
     return {
       order: detail,
       history,
       notes,
       attachments,
       visits,
+      materials,
       contractor,
       contract,
       relatedOrders,

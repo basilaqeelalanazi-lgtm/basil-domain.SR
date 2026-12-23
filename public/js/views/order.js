@@ -298,6 +298,26 @@ export async function renderDetail(el, ctx) {
       </tr>`).join('')}</tbody></table></div>`;
   }
 
+  function materialsHtml() {
+    const list = data.materials || [];
+    const addBtn = state.perms.canWarehouseIssue
+      ? `<button type="button" class="btn btn-sm btn-primary mb-3" id="wo-mat-add">${icon('plus')} صرف مادة من المستودع</button>`
+      : '';
+    if (!list.length) return addBtn + emptyState({ iconName: 'warehouse', title: 'لا توجد مواد مصروفة على هذا الأمر' });
+    return addBtn + `<div class="table-wrap"><table class="data">
+      <thead><tr><th>التاريخ</th><th>النوع</th><th>رقم الصنف</th><th>المادة</th><th>الكمية</th><th>ملاحظات</th><th>بواسطة</th><th></th></tr></thead>
+      <tbody>${list.map((m) => `<tr>
+        <td class="cell-nowrap mono fs-11">${esc(fmtDayKey(m.tx_date))}</td>
+        <td><span class="badge ${m.tx_type === 'return' ? 'badge-sky' : 'badge-rose'}">${m.tx_type === 'return' ? 'مرتجع' : 'منصرف'}</span></td>
+        <td class="mono fs-11">${esc(m.item_code || '—')}</td>
+        <td>${esc(m.description)}</td>
+        <td class="mono" style="font-weight:700">${fmtNum(m.qty)} <span class="fs-11 text-muted">${esc(m.unit || '')}</span></td>
+        <td class="fs-11">${esc(m.notes || '—')}</td>
+        <td class="fs-11">${esc(m.created_by || '—')}</td>
+        <td class="cell-actions">${state.perms.canWarehouseIssue ? `<button type="button" class="row-icon-btn danger" data-del-mat="${m.id}" title="إلغاء وإرجاع الكمية للمستودع">${icon('trash')}</button>` : ''}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
   function paint() {
     const o = data.order;
     const perms = state.perms;
@@ -387,11 +407,13 @@ export async function renderDetail(el, ctx) {
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${canVisits ? '' : ' hidden'}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'materials' ? 'active' : ''}" data-tab="materials">${icon('warehouse')} المواد المصروفة <span class="n">${fmtNum((data.materials || []).length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
             <div class="tab-panel ${activeTab === 'notes' ? '' : 'hidden'}" data-panel="notes">${notesHtml()}</div>
             <div class="tab-panel ${activeTab === 'visits' ? '' : 'hidden'}" data-panel="visits">${visitsHtml()}</div>
+            <div class="tab-panel ${activeTab === 'materials' ? '' : 'hidden'}" data-panel="materials">${materialsHtml()}</div>
             <div class="tab-panel ${activeTab === 'files' ? '' : 'hidden'}" data-panel="files"><div id="att-holder"></div></div>
           </section>
         </div>
@@ -458,6 +480,127 @@ export async function renderDetail(el, ctx) {
         } catch (err) { errorToast(err); setLoading(noteAdd, false); }
       });
     }
+
+    const matAddBtn = el.querySelector('#wo-mat-add');
+    if (matAddBtn) {
+      matAddBtn.addEventListener('click', () => {
+        let selectedItem = null;
+        let searchTimer = null;
+        const m = modal({
+          title: 'صرف مادة من المستودع',
+          sub: `ربط بأمر العمل #${data.order.wo_number} (تُخصم الكمية تلقائياً من رصيد المستودع)`,
+          size: 'wide',
+          body: `<div id="wm-err" class="alert alert-error hidden mb-3"></div>
+            <div class="field mb-3">
+              <label>ابحث عن المادة (رقم الصنف / الوصف / الرف)</label>
+              <input class="input" id="wm-search" type="search" placeholder="مثال: 40004631 أو DRILL أو LED…" autocomplete="off">
+            </div>
+            <div id="wm-results" class="panel" style="max-height:220px;overflow:auto;margin-bottom:12px">
+              <div class="p-3 fs-12 text-muted">اكتب للبحث في مواد المستودع…</div>
+            </div>
+            <div id="wm-picked" class="hidden" style="padding:10px 12px;border-radius:8px;background:var(--surface-2, #f1f5f9);margin-bottom:12px"></div>
+            <div class="form-grid">
+              <div class="field">
+                <label>الكمية المصروفة <span class="req">*</span></label>
+                <input class="input mono" id="wm-qty" type="number" step="any" min="0.01" placeholder="1">
+              </div>
+              <div class="field">
+                <label>ملاحظات</label>
+                <input class="input" id="wm-notes" type="text" maxlength="300" placeholder="اختياري">
+              </div>
+            </div>`,
+          footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+            <button type="button" class="btn btn-primary" data-ok>${icon('check')} صرف وخصم من المستودع</button>`,
+        });
+        const errBox = m.body.querySelector('#wm-err');
+        const resultsBox = m.body.querySelector('#wm-results');
+        const pickedBox = m.body.querySelector('#wm-picked');
+
+        async function runSearch(term) {
+          try {
+            const res = await api.get(`/api/warehouse/items?size=20&stock=in&q=${encodeURIComponent(term || '')}`);
+            if (!res.items.length) {
+              resultsBox.innerHTML = `<div class="p-3 fs-12 text-muted">لا توجد مواد متوفرة مطابقة.</div>`;
+              return;
+            }
+            resultsBox.innerHTML = res.items.map((it) => `
+              <button type="button" class="btn btn-ghost" data-pick="${it.id}" style="width:100%;justify-content:space-between;border-radius:0;border-bottom:1px solid var(--border);text-align:right;padding:8px 12px">
+                <span><b class="mono">${esc(it.item_code || '—')}</b> — ${esc(it.description)}</span>
+                <span class="badge badge-emerald mono">${fmtNum(it.on_hand)} ${esc(it.unit || 'PC')}</span>
+              </button>
+            `).join('');
+            const byId = new Map(res.items.map((x) => [x.id, x]));
+            resultsBox.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+              selectedItem = byId.get(Number(b.dataset.pick));
+              pickedBox.classList.remove('hidden');
+              pickedBox.innerHTML = `المادة المختارة: <b>${esc(selectedItem.description)}</b> <span class="mono">(${esc(selectedItem.item_code || '—')})</span> — المتاح بالمستودع: <b class="mono">${fmtNum(selectedItem.on_hand)} ${esc(selectedItem.unit || 'PC')}</b>`;
+              m.body.querySelector('#wm-qty').max = String(selectedItem.on_hand);
+              m.body.querySelector('#wm-qty').focus();
+            }));
+          } catch (err) {
+            resultsBox.innerHTML = `<div class="p-3 fs-12 text-muted">${esc(err.message || 'تعذر البحث')}</div>`;
+          }
+        }
+
+        m.body.querySelector('#wm-search').addEventListener('input', (e) => {
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(() => runSearch(e.target.value.trim()), 200);
+        });
+        runSearch('');
+
+        m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+        m.foot.querySelector('[data-ok]').addEventListener('click', async (e) => {
+          errBox.classList.add('hidden');
+          if (!selectedItem) {
+            errBox.textContent = 'اختر مادة من قائمة المستودع أولاً.';
+            errBox.classList.remove('hidden');
+            return;
+          }
+          const qty = Number(m.body.querySelector('#wm-qty').value);
+          if (!Number.isFinite(qty) || qty <= 0) {
+            errBox.textContent = 'أدخل كمية صحيحة أكبر من صفر.';
+            errBox.classList.remove('hidden');
+            return;
+          }
+          const btn = e.currentTarget;
+          setLoading(btn, true);
+          try {
+            await api.post(`/api/work-orders/${data.order.id}/materials`, {
+              itemId: selectedItem.id,
+              txType: 'issue',
+              qty,
+              notes: m.body.querySelector('#wm-notes').value.trim(),
+            });
+            toast('تم صرف المادة وخصمها من المستودع.', 'success');
+            m.close();
+            activeTab = 'materials';
+            await load();
+          } catch (err) {
+            errBox.textContent = err.message || 'تعذر صرف المادة.';
+            errBox.classList.remove('hidden');
+            setLoading(btn, false);
+          }
+        });
+      });
+    }
+
+    el.querySelectorAll('[data-del-mat]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'إلغاء صرف المادة',
+          message: 'سيتم حذف المادة من أمر العمل وإرجاع الكمية إلى رصيد المستودع.',
+          confirmText: 'حذف وإرجاع للمستودع',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api.del(`/api/warehouse/transactions/${b.dataset.delMat}`);
+          toast('تم إلغاء الصرف وإرجاع الكمية للمستودع.', 'success');
+          activeTab = 'materials';
+          await load();
+        } catch (err) { errorToast(err); }
+      });
+    });
 
     const statusBtn = el.querySelector('#btn-status');
     if (statusBtn) {

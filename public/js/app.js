@@ -8,6 +8,7 @@ import { ROUTE_SECTION } from './sections.js';
 
 import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
+import { render as warehouseView } from './views/warehouse.js';
 import { renderDetail as orderDetailView, renderForm as orderFormView } from './views/order.js';
 import { render as visitsView } from './views/visits.js';
 import { render as scheduleView } from './views/schedule.js';
@@ -42,6 +43,7 @@ const ROUTES = [
   { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', section: 'ops', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView, perm: 'canCreateWo' },
   { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', section: 'ops', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
   { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', section: 'ops', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView, perm: 'canEditWo' },
+  { re: /^\/warehouse\/?$/, name: 'warehouse', nav: 'warehouse', section: 'ops', title: 'المستودع', crumbs: 'إدارة المواد والوارد والمنصرف الشهري', view: warehouseView },
   { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', section: 'contractors', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
   { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', section: 'contractors', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },
   { re: /^\/contractors\/?$/, name: 'contractors', nav: 'contractors', section: 'contractors', title: 'مقاولو الباطن', crumbs: 'ملفات وسجلات المقاولين', view: contractorsView },
@@ -147,7 +149,7 @@ function fillUserUI() {
   $('#global-search')?.classList.toggle('hidden', !sectionAllowed('work-orders'));
 }
 
-const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+const SECTION_HOME_ORDER = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 
 function sectionAllowed(key) {
   const p = state.perms;

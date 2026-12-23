@@ -4,23 +4,26 @@ const ROLES = {
   ADMIN: 'admin',
   TECHNICIAN: 'technician',
   STAFF: 'staff',
+  STORE_MANAGER: 'store_manager',
 };
 
 const ROLE_LABELS = {
   admin: 'مدير النظام',
   technician: 'فني',
   staff: 'موظف',
+  store_manager: 'رئيس المستودع',
 };
 
 const MAX_WO_ATTACHMENTS = 4;
 const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
-const SECTION_KEYS = ['dashboard', 'work-orders', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+const SECTION_KEYS = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
 const SECTION_SET = new Set(SECTION_KEYS);
 const SECTION_APIS = [
   ['dashboard', /^\/api\/dashboard(?:\/|$)/],
   ['work-orders', /^\/api\/work-orders(?:\/|$)/],
+  ['warehouse', /^\/api\/warehouse(?:\/|$)/],
   ['contractors', /^\/api\/(?:contractors|drive)(?:\/|$)/],
   ['contracts', /^\/api\/contracts(?:\/|$)/],
   ['visits', /^\/api\/visits(?:\/|$)/],
@@ -49,6 +52,8 @@ function deriveLegacySections({ role, isOwner = false, showDashboard = false, sh
     base = SECTION_KEYS.slice();
   } else if (role === ROLES.TECHNICIAN) {
     base = ['work-orders'];
+  } else if (role === ROLES.STORE_MANAGER) {
+    base = ['warehouse', 'work-orders'];
   } else if (role === ROLES.STAFF) {
     base = ['work-orders'];
     if (showDashboard) base.push('dashboard');
@@ -77,10 +82,12 @@ function canSection(user, sectionKey) {
 function hiddenSectionBlock(user, pathname) {
   if (!user || user.isOwner) return false;
   const allowed = allowedSections(user);
+  // السماح بجلب أو صرف مواد المستودع من داخل صفحة أمر العمل لمن لديه صلاحية أوامر العمل
+  if (/^\/api\/warehouse\/items(?:\/\d+)?$/.test(pathname) && allowed.has('work-orders')) return false;
   for (const [key, re] of SECTION_APIS) {
     if (re.test(pathname) && !allowed.has(key)) return true;
   }
-  if (pathname === '/api/lookups' && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => !allowed.has(k))) return true;
+  if (pathname === '/api/lookups' && ['work-orders', 'warehouse', 'contractors', 'contracts', 'visits'].every((k) => !allowed.has(k))) return true;
   if (/^\/api\/attachments(?:\/|$)/.test(pathname) && ['work-orders', 'contractors', 'contracts', 'visits'].every((k) => !allowed.has(k))) return true;
   return false;
 }
@@ -89,6 +96,7 @@ const ADMIN_ACTIONS = new Set([
   'wo.create', 'wo.edit', 'wo.delete', 'wo.archive', 'wo.status', 'wo.deliver', 'wo.note',
   'visit.create', 'visit.edit', 'visit.delete',
   'contractor.manage', 'contract.manage',
+  'warehouse.manage', 'warehouse.issue', 'warehouse.export',
   'user.manage', 'user.create', 'user.disable', 'activity.view', 'activity.delete', 'export', 'backup', 'attach.upload', 'attach.delete', 'legacy.import', 'drive.sync',
 ]);
 
@@ -108,6 +116,23 @@ function actionSet(user) {
     }
     if (!allowed.has('users')) set.delete('user.manage');
     if (!allowed.has('import-legacy')) set.delete('legacy.import');
+    if (!allowed.has('warehouse')) {
+      set.delete('warehouse.manage');
+      set.delete('warehouse.export');
+    }
+    return set;
+  }
+  if (user.role === ROLES.STORE_MANAGER) {
+    const set = new Set(['warehouse.manage', 'warehouse.issue', 'warehouse.export', 'export']);
+    if (allowed.has('work-orders')) {
+      set.add('wo.note');
+      set.add('attach.upload');
+      if (user.canCreateWo) set.add('wo.create');
+      if (user.canEditWo) set.add('wo.edit');
+      if (user.canDeliverWo) set.add('wo.deliver');
+      if (user.canDeleteWoAttachments) set.add('attach.delete');
+    }
+    if (allowed.has('activity')) set.add('activity.view');
     return set;
   }
   if (user.role === ROLES.TECHNICIAN) {
@@ -121,6 +146,12 @@ function actionSet(user) {
   }
   if (user.role === ROLES.STAFF) {
     const set = new Set(['wo.status', 'wo.note', 'attach.upload']);
+    if (allowed.has('warehouse')) {
+      set.add('warehouse.issue');
+      set.add('warehouse.export');
+    } else if (allowed.has('work-orders') && user.canEditWo) {
+      set.add('warehouse.issue');
+    }
     if (user.canCreateWo) set.add('wo.create');
     if (user.canEditWo) set.add('wo.edit');
     if (user.canDeliverWo) set.add('wo.deliver');
@@ -139,21 +170,21 @@ function can(user, action) {
 /** هل يملك المستخدم وصولاً لموقع معيّن (Eye / Dhahran)؟ */
 function canSite(user, siteId) {
   if (!user) return false;
-  if (user.role === ROLES.ADMIN) return true;
+  if (user.role === ROLES.ADMIN || user.role === ROLES.STORE_MANAGER) return true;
   return Array.isArray(user.allowedSites) && user.allowedSites.includes(siteId);
 }
 
 /** المواقع المسموحة للاستعلامات */
 function allowedSites(user) {
   if (!user) return [];
-  if (user.role === ROLES.ADMIN) return null; // كل المواقع
+  if (user.role === ROLES.ADMIN || user.role === ROLES.STORE_MANAGER) return null; // كل المواقع
   return user.allowedSites || [];
 }
 
 function canCloseWo(user) {
   if (!user) return false;
   if (user.role === ROLES.ADMIN) return true;
-  if (user.role === ROLES.STAFF) return !!user.canCloseWo;
+  if (user.role === ROLES.STAFF || user.role === ROLES.STORE_MANAGER) return !!user.canCloseWo;
   return false;
 }
 
@@ -168,7 +199,7 @@ function workOrderAttachmentLimit(user) {
 function canReopenWo(user) {
   if (!user) return false;
   if (user.role === ROLES.ADMIN) return true;
-  if (user.role === ROLES.STAFF) return !!user.canEditWo;
+  if (user.role === ROLES.STAFF || user.role === ROLES.STORE_MANAGER) return !!user.canEditWo;
   return false;
 }
 
@@ -191,6 +222,9 @@ function permissionsPayload(user) {
     canVisitDelete: can(user, 'visit.delete'),
     canManageContractors: can(user, 'contractor.manage'),
     canManageContracts: can(user, 'contract.manage'),
+    canWarehouseManage: can(user, 'warehouse.manage') && allowed.has('warehouse'),
+    canWarehouseIssue: can(user, 'warehouse.issue'),
+    canWarehouseExport: can(user, 'warehouse.export') && allowed.has('warehouse'),
     canManageUsers: can(user, 'user.manage') && allowed.has('users'),
     canCreateUsers: can(user, 'user.create') && allowed.has('users'),
     canDisableUsers: can(user, 'user.disable') && allowed.has('users'),
@@ -203,6 +237,7 @@ function permissionsPayload(user) {
     canDeleteAttachments: can(user, 'attach.delete'),
     woOnly: user.role === ROLES.TECHNICIAN && allowed.size === 1 && allowed.has('work-orders'),
     showDashboard: allowed.has('dashboard'),
+    showWarehouse: allowed.has('warehouse'),
     showContractors: allowed.has('contractors') || allowed.has('contracts') || allowed.has('visits'),
     showAdmin: allowed.has('reports') || allowed.has('activity') || (user.role === ROLES.ADMIN && (allowed.has('users') || allowed.has('import-legacy'))),
     allowedSections: allowedList,
@@ -215,7 +250,8 @@ const TECHNICIAN_GET = [
   /^\/api\/auth\/me$/,
   /^\/api\/lookups$/,
   /^\/api\/dashboard$/,
-  /^\/api\/work-orders(?:\/\d+)?$/,
+  /^\/api\/work-orders(?:\/\d+)?(?:\/materials)?$/,
+  /^\/api\/warehouse\/items(?:\/\d+)?$/,
   /^\/api\/contractors(?:\/\d+(?:\/activity)?)?$/,
   /^\/api\/drive\/(?:status|files(?:\/[\w-]+\/content)?)$/,
   /^\/api\/contracts(?:\/\d+)?$/,
@@ -244,7 +280,7 @@ function canAccess(user, method, pathname) {
     }
     return false;
   }
-  if (user.role === ROLES.STAFF) {
+  if (user.role === ROLES.STAFF || user.role === ROLES.STORE_MANAGER) {
     return true;
   }
   return false;

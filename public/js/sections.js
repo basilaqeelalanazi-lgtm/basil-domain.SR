@@ -1,6 +1,7 @@
 export const SECTION_DEFS = [
   { key: 'dashboard', group: 'الرئيسية', label: 'لوحة التحكم' },
   { key: 'work-orders', group: 'العمليات', label: 'أوامر العمل' },
+  { key: 'warehouse', group: 'العمليات', label: 'المستودع' },
   { key: 'contractors', group: 'المقاولات', label: 'مقاولو الباطن' },
   { key: 'contracts', group: 'المقاولات', label: 'العقود' },
   { key: 'visits', group: 'المقاولات', label: 'زيارات المقاولين' },
@@ -16,6 +17,7 @@ export const ROUTE_SECTION = {
   'order-new': 'work-orders',
   'order-detail': 'work-orders',
   'order-edit': 'work-orders',
+  'warehouse': 'warehouse',
   'contractors': 'contractors',
   'contractor-profile': 'contractors',
   'contracts': 'contracts',
