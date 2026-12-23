@@ -125,7 +125,7 @@ function serveStatic(req, res, pathname) {
   const headers = securityHeaders({
     'Content-Type': type,
     ETag: etag,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    'Cache-Control': ['.html', '.js', '.css'].includes(ext) ? 'no-cache' : 'public, max-age=3600',
   });
 
   const gzipable = ['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt'].includes(ext);
