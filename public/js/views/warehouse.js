@@ -23,9 +23,9 @@ function todayIso() {
 function stockBadge(item) {
   const onh = Number(item.on_hand || 0);
   const min = Number(item.min_stock || 0);
-  if (onh <= 0) return '<span class="badge badge-rose">Out of Stock</span>';
-  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber">Low</span>';
-  return '<span class="badge badge-emerald">In Stock</span>';
+  if (onh <= 0) return '<span class="badge badge-rose" data-no-translate>انتهى من المخزون</span>';
+  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber" data-no-translate>قليل</span>';
+  return '<span class="badge badge-emerald" data-no-translate>متاح</span>';
 }
 
 export async function render(el) {
@@ -62,26 +62,26 @@ export async function render(el) {
       `,
     })}
 
-    <div class="kpi-grid" id="wh-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">
-      <button type="button" class="panel" id="kpi-all-btn" style="padding:14px 16px;text-align:left;cursor:pointer">
-        <div class="fs-11 text-muted">All</div>
+    <div class="kpi-grid" id="wh-kpis" data-no-translate style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">
+      <button type="button" class="panel" id="kpi-all-btn" style="padding:14px 16px;text-align:right;cursor:pointer">
+        <div class="fs-11 text-muted">الكل</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px" id="kpi-items">—</div>
-        <div class="fs-11 text-muted" style="margin-top:2px">On Hand: <span id="kpi-onhand">—</span></div>
+        <div class="fs-11 text-muted" style="margin-top:2px">المتبقي: <span id="kpi-onhand">—</span></div>
       </button>
-      <button type="button" class="panel" id="kpi-rec-btn" style="padding:14px 16px;text-align:left;cursor:pointer">
-        <div class="fs-11 text-muted" id="kpi-rec-lbl">Received</div>
+      <button type="button" class="panel" id="kpi-rec-btn" style="padding:14px 16px;text-align:right;cursor:pointer">
+        <div class="fs-11 text-muted" id="kpi-rec-lbl">تم الاستلام</div>
         <div style="font-size:22px;font-weight:700;color:var(--emerald, #059669);margin-top:4px" id="kpi-rec">—</div>
       </button>
-      <button type="button" class="panel" id="kpi-ret-btn" style="padding:14px 16px;text-align:left;cursor:pointer">
-        <div class="fs-11 text-muted" id="kpi-ret-lbl">Returned</div>
+      <button type="button" class="panel" id="kpi-ret-btn" style="padding:14px 16px;text-align:right;cursor:pointer">
+        <div class="fs-11 text-muted" id="kpi-ret-lbl">عاد</div>
         <div style="font-size:22px;font-weight:700;color:var(--sky, #0284c7);margin-top:4px" id="kpi-ret">—</div>
       </button>
-      <button type="button" class="panel" id="kpi-low-btn" style="padding:14px 16px;text-align:left;cursor:pointer;border:1px solid #fde68a;background:#fffbeb">
-        <div class="fs-11" style="color:#92400e">Low</div>
+      <button type="button" class="panel" id="kpi-low-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fde68a;background:#fffbeb">
+        <div class="fs-11" style="color:#92400e">قليل</div>
         <div style="font-size:22px;font-weight:700;color:#b45309;margin-top:4px" id="kpi-low">—</div>
       </button>
-      <button type="button" class="panel" id="kpi-out-btn" style="padding:14px 16px;text-align:left;cursor:pointer;border:1px solid #fecdd3;background:#fff1f2">
-        <div class="fs-11" style="color:#9f1239">Out of Stock</div>
+      <button type="button" class="panel" id="kpi-out-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fecdd3;background:#fff1f2">
+        <div class="fs-11" style="color:#9f1239">انتهى من المخزون</div>
         <div style="font-size:22px;font-weight:700;color:#be123c;margin-top:4px" id="kpi-out">—</div>
       </button>
     </div>
@@ -99,11 +99,11 @@ export async function render(el) {
             <input type="search" id="wh-q" placeholder="Search by item name, code, or locator..." autocomplete="off">
           </div>
           <select class="select" id="wh-month" title="Month"></select>
-          <select class="select" id="wh-stock" title="Stock Status">
-            <option value="all">All Status</option>
-            <option value="in">In Stock</option>
-            <option value="low">Low</option>
-            <option value="out">Out of Stock</option>
+          <select class="select" id="wh-stock" data-no-translate title="الحالة">
+            <option value="all">الكل</option>
+            <option value="in">متاح</option>
+            <option value="low">قليل</option>
+            <option value="out">انتهى من المخزون</option>
           </select>
           <select class="select" id="wh-act" title="Month Activity">
             <option value="">All Activity</option>
@@ -141,7 +141,7 @@ export async function render(el) {
                 <th></th>
               </tr>
             </thead>
-            <tbody id="wh-items-body">${skeletonRows(8, 12)}</tbody>
+            <tbody id="wh-items-body" data-no-translate>${skeletonRows(8, 12)}</tbody>
           </table>
         </div>
         <div class="toolbar" style="padding:10px 16px;border-top:1px solid var(--border);justify-content:space-between">
@@ -256,9 +256,9 @@ export async function render(el) {
       el.querySelector('#kpi-out').textContent = fmtNum(s.outOfStock);
       const lowEl = el.querySelector('#kpi-low');
       if (lowEl) lowEl.textContent = fmtNum(s.lowStock || 0);
-      el.querySelector('#kpi-rec-lbl').textContent = `Received (${s.month})`;
+      el.querySelector('#kpi-rec-lbl').textContent = `تم الاستلام (${s.month})`;
       const retLbl = el.querySelector('#kpi-ret-lbl');
-      if (retLbl) retLbl.textContent = `Returned (${s.month})`;
+      if (retLbl) retLbl.textContent = `عاد (${s.month})`;
     } catch (err) { errorToast(err); }
   }
 

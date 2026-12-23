@@ -8,7 +8,7 @@ import { ROUTE_SECTION } from './sections.js';
 
 import { render as dashboardView } from './views/dashboard.js';
 import { render as workOrdersView } from './views/workorders.js';
-import { render as warehouseView } from './views/warehouse.js?v=20261223d';
+import { render as warehouseView } from './views/warehouse.js?v=20261223e';
 import { renderDetail as orderDetailView, renderForm as orderFormView } from './views/order.js';
 import { render as visitsView } from './views/visits.js';
 import { render as scheduleView } from './views/schedule.js';
