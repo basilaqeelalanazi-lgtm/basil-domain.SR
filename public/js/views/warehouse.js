@@ -24,7 +24,7 @@ function stockBadge(item) {
   const onh = Number(item.on_hand || 0);
   const min = Number(item.min_stock || 0);
   if (onh <= 0) return '<span class="badge badge-rose">نفدت الكمية (Out of Stock)</span>';
-  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber">قليل الباقي</span>';
+  if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return '<span class="badge badge-amber">قليل الباقي (Low)</span>';
   return '<span class="badge badge-emerald">متوفر</span>';
 }
 
@@ -75,7 +75,7 @@ export async function render(el) {
         <div style="font-size:22px;font-weight:700;color:var(--rose, #e11d48);margin-top:4px" id="kpi-iss">—</div>
       </div>
       <button type="button" class="panel" id="kpi-low-btn" style="padding:14px 16px;text-align:right;cursor:pointer;border:1px solid #fde68a;background:#fffbeb">
-        <div class="fs-11" style="color:#92400e">قليل الباقي</div>
+        <div class="fs-11" style="color:#92400e">قليل الباقي (Low)</div>
         <div style="font-size:22px;font-weight:700;color:#b45309;margin-top:4px" id="kpi-low">—</div>
         <div class="fs-11" style="color:#92400e;margin-top:2px">اضغط للعرض</div>
       </button>
@@ -102,7 +102,7 @@ export async function render(el) {
           <select class="select" id="wh-stock">
             <option value="all">كل الحالات</option>
             <option value="in">متوفر</option>
-            <option value="low">قليل الباقي</option>
+            <option value="low">قليل الباقي (Low)</option>
             <option value="out">نفدت الكمية (Out of Stock)</option>
           </select>
           <select class="select" id="wh-act">
@@ -295,11 +295,11 @@ export async function render(el) {
               تنبيه المخزون:
               ${outCount > 0 ? `<span style="margin-inline-start:6px">${fmtNum(outCount)} صنف نفدت كميته (Out of Stock)</span>` : ''}
               ${outCount > 0 && lowCount > 0 ? `<span style="margin-inline:6px">•</span>` : ''}
-              ${lowCount > 0 ? `<span style="color:#92400e">${fmtNum(lowCount)} صنف قليل الباقي</span>` : ''}
+              ${lowCount > 0 ? `<span style="color:#92400e">${fmtNum(lowCount)} صنف قليل الباقي (Low)</span>` : ''}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               ${outCount > 0 ? `<button type="button" class="btn btn-sm" id="wh-alert-out" style="border-color:#fda4af;color:#9f1239;background:#fff">عرض نفدت الكمية</button>` : ''}
-              ${lowCount > 0 ? `<button type="button" class="btn btn-sm" id="wh-alert-low" style="border-color:#fcd34d;color:#92400e;background:#fff">عرض قليل الباقي</button>` : ''}
+              ${lowCount > 0 ? `<button type="button" class="btn btn-sm" id="wh-alert-low" style="border-color:#fcd34d;color:#92400e;background:#fff">عرض قليل الباقي (Low)</button>` : ''}
               <button type="button" class="btn btn-sm" id="wh-alert-all">عرض الكل</button>
             </div>`;
           alertBar.classList.remove('hidden');
@@ -708,7 +708,7 @@ export async function render(el) {
       const onh = Number(it.on_hand || 0);
       const min = Number(it.min_stock || 0);
       if (onh <= 0) return 'نفدت الكمية (Out of Stock)';
-      if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return 'قليل الباقي';
+      if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return 'قليل الباقي (Low)';
       return 'متوفر';
     };
     const html = `
