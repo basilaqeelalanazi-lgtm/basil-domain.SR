@@ -745,4 +745,101 @@ module.exports = (route) => {
       user: ctx.user,
     });
   });
+
+  // ---------- صرف سريع متعدد المواد لأمر عمل + آيدي العامل ----------
+  route('POST', '/api/warehouse/quick-issue', { action: 'warehouse.issue' }, async (ctx) => {
+    const body = await ctx.json();
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (!rawItems.length) {
+      throw util.badRequest('أضف مادة واحدة على الأقل للصرف.');
+    }
+
+    const woInput = String(body.workOrderNumber || '').trim();
+    const workerId = String(body.workerId || '').trim().slice(0, 80);
+    const extraNotes = String(body.notes || '').trim().slice(0, 300);
+    const dateStr = util.isDateStr(body.txDate) ? body.txDate : util.todayKey();
+    const monthKey = dateStr.slice(0, 7);
+
+    let wo = null;
+    if (body.workOrderId) {
+      wo = await db.prepare('SELECT id, wo_number FROM work_orders WHERE id = ?').get(util.toInt(body.workOrderId));
+    }
+    if (!wo && woInput) {
+      const cleanWo = woInput.replace(/^WO\s*#?\s*/i, '').trim();
+      wo = await db.prepare('SELECT id, wo_number FROM work_orders WHERE wo_number = ? OR wo_number = ? LIMIT 1').get(woInput, cleanWo);
+    }
+
+    const merged = new Map();
+    for (const r of rawItems) {
+      const itemId = util.toInt(r.itemId);
+      const qty = numVal(r.qty, NaN);
+      if (!itemId || !Number.isFinite(qty) || qty <= 0) {
+        throw util.badRequest('تأكد من صحة الكمية لكل مادة (يجب أن تكون أكبر من صفر).');
+      }
+      merged.set(itemId, Math.round(((merged.get(itemId) || 0) + qty) * 10000) / 10000);
+    }
+
+    const entries = [];
+    for (const [itemId, qty] of merged.entries()) {
+      const item = await db.prepare('SELECT * FROM warehouse_items WHERE id = ? AND active = 1').get(itemId);
+      if (!item) throw util.notFound(`الصنف غير موجود (ID: ${itemId}).`);
+      if (Number(item.on_hand) < qty) {
+        throw util.badRequest(`الكمية المتاحة من "${item.description}" غير كافية (المتبقي: ${item.on_hand} ${item.unit}).`);
+      }
+      entries.push({ item, qty });
+    }
+
+    const refParts = [];
+    if (wo) refParts.push(`WO #${wo.wo_number}`);
+    else if (woInput) refParts.push(woInput);
+    if (workerId) refParts.push(`ID: ${workerId}`);
+    const reference = refParts.join(' | ').slice(0, 120) || null;
+
+    const noteParts = [];
+    if (workerId) noteParts.push(`آيدي العامل: ${workerId}`);
+    if (extraNotes) noteParts.push(extraNotes);
+    const notes = noteParts.join(' — ').slice(0, 500) || null;
+
+    const now = Date.now();
+    await tx(async () => {
+      for (const { item, qty } of entries) {
+        await db.prepare(`
+          INSERT INTO warehouse_transactions
+            (item_id, tx_type, qty, tx_date, month_key, work_order_id, reference, notes, created_by, created_at)
+          VALUES (?, 'issue', ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(item.id, qty, dateStr, monthKey, wo ? wo.id : null, reference, notes, ctx.user.username, now);
+        await applyStockDelta(item.id, 'issue', qty);
+      }
+
+      if (wo) {
+        const listText = entries.map(({ item, qty }) => `${item.description} (${qty} ${item.unit})`).join('، ');
+        await db.prepare(`
+          INSERT INTO wo_history (work_order_id, user_id, username, action, message, changes_json, created_at)
+          VALUES (?, ?, ?, 'note', ?, ?, ?)
+        `).run(
+          wo.id,
+          ctx.user.id,
+          ctx.user.username,
+          `صرف مواد من المستودع${workerId ? ` [آيدي العامل: ${workerId}]` : ''}: ${listText}`,
+          null,
+          now
+        );
+      }
+    });
+
+    await audit(
+      ctx.user,
+      'صرف سريع من المستودع',
+      'warehouse_item',
+      null,
+      `${reference || 'بدون مرجع'} — ${entries.length} مادة`
+    );
+
+    return {
+      ok: true,
+      count: entries.length,
+      workOrder: wo ? { id: wo.id, wo_number: wo.wo_number } : null,
+      reference,
+    };
+  });
 };

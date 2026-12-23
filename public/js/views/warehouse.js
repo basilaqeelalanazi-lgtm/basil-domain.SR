@@ -51,9 +51,10 @@ export async function render(el) {
       title: 'المستودع (Store)',
       sub: 'متابعة أرصدة المواد المتبقية، الوارد والمنصرف الشهري، والربط بأوامر العمل.',
       actions: `
+        ${canIssue ? `<button type="button" class="btn btn-primary" id="wh-quick-issue">${icon('send')} صرف مواد لأمر عمل</button>` : ''}
         <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة الجدول</button>
         ${canExport ? `<button type="button" class="btn" id="wh-export">${icon('download')} تصدير Excel</button>` : ''}
-        ${canManage ? `<button type="button" class="btn btn-primary" id="wh-add-item">${icon('plus')} صنف جديد</button>` : ''}
+        ${canManage ? `<button type="button" class="btn" id="wh-add-item">${icon('plus')} صنف جديد</button>` : ''}
       `,
     })}
 
@@ -711,6 +712,243 @@ export async function render(el) {
     printHtml(html);
   }
 
+  function openQuickIssueModal() {
+    let selectedWo = null;
+    let woTimer = null;
+    let matTimer = null;
+    const basket = [];
+
+    const m = modal({
+      title: 'صرف مواد سريع لأمر عمل',
+      sub: 'اكتب رقم أمر العمل وآيدي العامل، ثم أضف المواد المطلوبة وسيتم الخصم من المستودع مباشرة.',
+      size: 'wide',
+      body: `<div id="qi-err" class="alert alert-error hidden mb-3"></div>
+        <div class="form-grid" style="margin-bottom:14px">
+          ${field('1. رقم أمر العمل (Work Order #)', `
+            <div style="position:relative">
+              <input class="input mono" id="qi-wo" placeholder="مثال: 1234 أو ابحث برقم الأمر…" autocomplete="off">
+              <div id="qi-wo-results" class="hidden" style="position:absolute;top:100%;left:0;right:0;z-index:20;background:var(--surface,#fff);border:1px solid var(--border);border-radius:8px;max-height:170px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.12)"></div>
+            </div>
+            <div id="qi-wo-status" class="fs-11 text-muted mt-1"></div>
+          `)}
+          ${field('2. آيدي العامل (Worker ID)', `<input class="input mono" id="qi-worker" placeholder="مثال: 10482 أو الرقم الوظيفي" autocomplete="off">`)}
+          ${field('تاريخ الصرف', `<input class="input mono" id="qi-date" type="date" value="${esc(todayIso())}">`)}
+          ${field('ملاحظة (اختياري)', `<input class="input" id="qi-notes" placeholder="تفاصيل إضافية…">`)}
+        </div>
+
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-2,#f8fafc);margin-bottom:14px">
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px">3. ابحث وأضف المواد من المستودع</div>
+          <div style="position:relative">
+            <input class="input" id="qi-search" placeholder="اكتب رقم الصنف أو اسم المادة أو رقم الرف…" autocomplete="off">
+            <div id="qi-results" class="hidden" style="position:absolute;top:100%;left:0;right:0;z-index:20;background:var(--surface,#fff);border:1px solid var(--border);border-radius:8px;max-height:220px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.14)"></div>
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--surface-2,#f8fafc);border-bottom:1px solid var(--border)">
+            <strong style="font-size:13px">المواد المختارة للصرف</strong>
+            <span class="fs-11 text-muted" id="qi-count">0 مادة</span>
+          </div>
+          <div id="qi-basket"></div>
+        </div>`,
+      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+        <button type="button" class="btn btn-primary" data-save>${icon('send')} صرف المواد وخصم من المستودع</button>`,
+    });
+
+    const errBox = m.body.querySelector('#qi-err');
+    const woInput = m.body.querySelector('#qi-wo');
+    const woResults = m.body.querySelector('#qi-wo-results');
+    const woStatus = m.body.querySelector('#qi-wo-status');
+    const searchInput = m.body.querySelector('#qi-search');
+    const searchResults = m.body.querySelector('#qi-results');
+    const basketWrap = m.body.querySelector('#qi-basket');
+    const countLbl = m.body.querySelector('#qi-count');
+
+    function renderBasket() {
+      countLbl.textContent = `${basket.length} ${basket.length === 1 ? 'مادة' : 'مواد'}`;
+      if (!basket.length) {
+        basketWrap.innerHTML = `<div class="text-muted fs-12" style="padding:18px;text-align:center">لم تُضف أي مواد بعد — ابحث بالأعلى واختر المادة لإضافتها.</div>`;
+        return;
+      }
+      basketWrap.innerHTML = `<div class="table-wrap"><table class="table" style="margin:0">
+        <thead><tr>
+          <th>رقم الصنف</th>
+          <th>وصف المادة</th>
+          <th>المتبقي</th>
+          <th style="width:120px">الكمية</th>
+          <th style="width:44px"></th>
+        </tr></thead>
+        <tbody>
+          ${basket.map((entry, idx) => `<tr>
+            <td class="mono fs-11">${esc(entry.item.item_code || '—')}</td>
+            <td><div style="font-weight:500">${esc(entry.item.description)}</div><div class="fs-11 text-muted mono">${esc(entry.item.locator || '')}</div></td>
+            <td class="mono">${fmtNum(entry.item.on_hand)} <span class="fs-11 text-muted">${esc(entry.item.unit || 'PC')}</span></td>
+            <td><input class="input mono" type="number" min="0.01" step="any" max="${esc(entry.item.on_hand)}" value="${esc(entry.qty)}" data-qi-qty="${idx}" style="padding:6px 8px"></td>
+            <td><button type="button" class="row-icon-btn danger" data-qi-rm="${idx}" title="حذف">${icon('trash')}</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+
+      basketWrap.querySelectorAll('[data-qi-qty]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const i = Number(inp.dataset.qiQty);
+          basket[i].qty = Number(inp.value) || 0;
+        });
+      });
+      basketWrap.querySelectorAll('[data-qi-rm]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          basket.splice(Number(btn.dataset.qiRm), 1);
+          renderBasket();
+        });
+      });
+    }
+
+    renderBasket();
+
+    woInput.addEventListener('input', () => {
+      selectedWo = null;
+      const val = woInput.value.trim();
+      woStatus.textContent = '';
+      clearTimeout(woTimer);
+      if (!val) { woResults.classList.add('hidden'); return; }
+      woTimer = setTimeout(async () => {
+        try {
+          const res = await api.get(`/api/work-orders?q=${encodeURIComponent(val)}&size=6`);
+          const list = res.items || [];
+          const cleanVal = val.replace(/^WO\s*#?\s*/i, '').trim();
+          const exact = list.find((w) => String(w.wo_number) === cleanVal);
+          if (exact) {
+            selectedWo = exact;
+            woStatus.innerHTML = `<span style="color:var(--emerald,#059669);font-weight:600">تم الربط بأمر العمل #${esc(exact.wo_number)}</span>`;
+          }
+          if (!list.length) {
+            woResults.classList.add('hidden');
+            woStatus.textContent = 'سيتم تسجيل الرقم كمرجع في سجل الصرف.';
+            return;
+          }
+          woResults.innerHTML = list.map((w) => `
+            <div data-wo-id="${w.id}" data-wo-num="${esc(w.wo_number)}" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:12px">
+              <strong class="mono">WO #${esc(w.wo_number)}</strong>
+              <span class="text-muted"> — ${esc(w.title || w.category || '')}</span>
+            </div>`).join('');
+          woResults.classList.remove('hidden');
+          woResults.querySelectorAll('[data-wo-id]').forEach((row) => {
+            row.addEventListener('click', () => {
+              selectedWo = { id: Number(row.dataset.woId), wo_number: row.dataset.woNum };
+              woInput.value = row.dataset.woNum;
+              woStatus.innerHTML = `<span style="color:var(--emerald,#059669);font-weight:600">تم الربط بأمر العمل #${esc(row.dataset.woNum)}</span>`;
+              woResults.classList.add('hidden');
+            });
+          });
+        } catch (_) { woResults.classList.add('hidden'); }
+      }, 220);
+    });
+
+    searchInput.addEventListener('input', () => {
+      const val = searchInput.value.trim();
+      clearTimeout(matTimer);
+      if (!val) { searchResults.classList.add('hidden'); return; }
+      matTimer = setTimeout(async () => {
+        try {
+          const res = await api.get(`/api/warehouse/items?q=${encodeURIComponent(val)}&stock=in&size=10`);
+          const list = res.items || [];
+          if (!list.length) {
+            searchResults.innerHTML = `<div class="text-muted fs-12" style="padding:10px 12px">لا توجد مواد متوفرة مطابقة.</div>`;
+            searchResults.classList.remove('hidden');
+            return;
+          }
+          searchResults.innerHTML = list.map((it) => `
+            <div data-pick="${it.id}" style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">
+              <div>
+                <div style="font-weight:600">${esc(it.description)}</div>
+                <div class="fs-11 text-muted mono">${esc(it.item_code || '—')} • ${esc(it.locator || '—')}</div>
+              </div>
+              <div class="mono" style="white-space:nowrap;font-weight:700;color:var(--emerald,#059669)">${fmtNum(it.on_hand)} ${esc(it.unit || 'PC')} +</div>
+            </div>`).join('');
+          searchResults.classList.remove('hidden');
+          const byId = new Map(list.map((x) => [x.id, x]));
+          searchResults.querySelectorAll('[data-pick]').forEach((row) => {
+            row.addEventListener('click', () => {
+              const it = byId.get(Number(row.dataset.pick));
+              if (!it) return;
+              const existing = basket.find((b) => b.item.id === it.id);
+              if (existing) {
+                existing.qty = Math.min(Number(it.on_hand), Number(existing.qty || 0) + 1);
+              } else {
+                basket.push({ item: it, qty: 1 });
+              }
+              searchInput.value = '';
+              searchResults.classList.add('hidden');
+              renderBasket();
+            });
+          });
+        } catch (_) { searchResults.classList.add('hidden'); }
+      }, 200);
+    });
+
+    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+    m.foot.querySelector('[data-save]').addEventListener('click', async (e) => {
+      errBox.classList.add('hidden');
+      const woNum = woInput.value.trim();
+      const workerId = m.body.querySelector('#qi-worker').value.trim();
+      const txDate = m.body.querySelector('#qi-date').value || todayIso();
+      const notes = m.body.querySelector('#qi-notes').value.trim();
+
+      if (!woNum) {
+        errBox.textContent = 'اكتب رقم أمر العمل أولاً.';
+        errBox.classList.remove('hidden');
+        woInput.focus();
+        return;
+      }
+      if (!workerId) {
+        errBox.textContent = 'اكتب آيدي العامل (Worker ID) أولاً.';
+        errBox.classList.remove('hidden');
+        m.body.querySelector('#qi-worker').focus();
+        return;
+      }
+      if (!basket.length) {
+        errBox.textContent = 'أضف مادة واحدة على الأقل للصرف.';
+        errBox.classList.remove('hidden');
+        searchInput.focus();
+        return;
+      }
+      for (const b of basket) {
+        if (!b.qty || b.qty <= 0) {
+          errBox.textContent = `أدخل كمية صحيحة للمادة: ${b.item.description}`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (b.qty > Number(b.item.on_hand)) {
+          errBox.textContent = `الكمية المطلوبة من "${b.item.description}" أكبر من المتبقي (${b.item.on_hand}).`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+      }
+
+      const btn = e.currentTarget;
+      setLoading(btn, true);
+      try {
+        const res = await api.post('/api/warehouse/quick-issue', {
+          workOrderId: selectedWo?.id || null,
+          workOrderNumber: woNum,
+          workerId,
+          txDate,
+          notes,
+          items: basket.map((b) => ({ itemId: b.item.id, qty: b.qty })),
+        });
+        toast(`تم صرف ${res.count} ${res.count === 1 ? 'مادة' : 'مواد'} وخصمها من المستودع بنجاح.`, 'success');
+        m.close();
+        await reloadAll();
+        await loadQtyTable();
+      } catch (err) {
+        errBox.textContent = err.message || 'تعذر تنفيذ عملية الصرف.';
+        errBox.classList.remove('hidden');
+        setLoading(btn, false);
+      }
+    });
+  }
+
+  el.querySelector('#wh-quick-issue')?.addEventListener('click', openQuickIssueModal);
   el.querySelector('#wh-export')?.addEventListener('click', () => {
     window.location.href = `/api/warehouse/export?month=${encodeURIComponent(activeMonth || '')}`;
   });
