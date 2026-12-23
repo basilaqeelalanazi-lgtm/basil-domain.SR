@@ -115,11 +115,11 @@ module.exports = (route) => {
 
     const itemStats = await db.prepare(`
       SELECT
-        COUNT(*) AS totalItems,
-        COALESCE(SUM(on_hand), 0) AS totalOnHand,
-        COALESCE(SUM(open_balance), 0) AS totalOpen,
-        SUM(CASE WHEN on_hand <= 0 THEN 1 ELSE 0 END) AS outOfStock,
-        SUM(CASE WHEN on_hand > 0 AND ((min_stock > 0 AND on_hand <= min_stock) OR (min_stock = 0 AND on_hand <= 3)) THEN 1 ELSE 0 END) AS lowStock
+        COUNT(*) AS total_items,
+        COALESCE(SUM(on_hand), 0) AS total_on_hand,
+        COALESCE(SUM(open_balance), 0) AS total_open,
+        SUM(CASE WHEN on_hand <= 0 THEN 1 ELSE 0 END) AS out_of_stock,
+        SUM(CASE WHEN on_hand > 0 AND ((min_stock > 0 AND on_hand <= min_stock) OR (min_stock = 0 AND on_hand <= 3)) THEN 1 ELSE 0 END) AS low_stock
       FROM warehouse_items WHERE active = 1
     `).get();
 
@@ -128,22 +128,22 @@ module.exports = (route) => {
         COALESCE(SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END), 0) AS received,
         COALESCE(SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END), 0) AS issued,
         COALESCE(SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END), 0) AS returned,
-        COUNT(*) AS txCount
+        COUNT(*) AS tx_count
       FROM warehouse_transactions WHERE month_key = ?
     `).get(activeMonth);
 
     return {
       month: activeMonth,
       months: months.length ? months : [activeMonth],
-      totalItems: Number(itemStats.totalItems || 0),
-      totalOnHand: Number(itemStats.totalOnHand || 0),
-      totalOpen: Number(itemStats.totalOpen || 0),
-      outOfStock: Number(itemStats.outOfStock || 0),
-      lowStock: Number(itemStats.lowStock || 0),
+      totalItems: Number(itemStats.total_items || 0),
+      totalOnHand: Number(itemStats.total_on_hand || 0),
+      totalOpen: Number(itemStats.total_open || 0),
+      outOfStock: Number(itemStats.out_of_stock || 0),
+      lowStock: Number(itemStats.low_stock || 0),
       monthReceived: Number(monthStats.received || 0),
       monthIssued: Number(monthStats.issued || 0),
       monthReturned: Number(monthStats.returned || 0),
-      monthTxCount: Number(monthStats.txCount || 0),
+      monthTxCount: Number(monthStats.tx_count || 0),
     };
   });
 
@@ -379,7 +379,7 @@ module.exports = (route) => {
     const rows = await db.prepare(`
       SELECT
         month_key AS month,
-        COUNT(*) AS txCount,
+        COUNT(*) AS tx_count,
         SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END) AS received,
         SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END) AS issued,
         SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END) AS returned,
@@ -388,7 +388,16 @@ module.exports = (route) => {
       GROUP BY month_key
       ORDER BY month_key DESC
     `).all();
-    return { months: rows };
+    return {
+      months: rows.map((r) => ({
+        month: r.month,
+        txCount: Number(r.tx_count || 0),
+        received: Number(r.received || 0),
+        issued: Number(r.issued || 0),
+        returned: Number(r.returned || 0),
+        adjusted: Number(r.adjusted || 0),
+      })),
+    };
   });
 
   // ---------- تصدير Excel (.xlsx) كامل ----------
@@ -417,7 +426,7 @@ module.exports = (route) => {
     const monthly = await db.prepare(`
       SELECT
         month_key AS month,
-        COUNT(*) AS txCount,
+        COUNT(*) AS tx_count,
         SUM(CASE WHEN tx_type = 'receipt' THEN qty ELSE 0 END) AS received,
         SUM(CASE WHEN tx_type = 'issue' THEN qty ELSE 0 END) AS issued,
         SUM(CASE WHEN tx_type = 'return' THEN qty ELSE 0 END) AS returned
@@ -530,7 +539,7 @@ module.exports = (route) => {
         received: Number(m.received || 0),
         issued: Number(m.issued || 0),
         returned: Number(m.returned || 0),
-        txCount: Number(m.txCount || 0),
+        txCount: Number(m.tx_count || 0),
       });
     }
 
