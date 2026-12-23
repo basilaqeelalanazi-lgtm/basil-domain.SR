@@ -1,6 +1,7 @@
 'use strict';
 
 const ExcelJS = require('exceljs');
+const XLSX = require('xlsx');
 const { db, tx } = require('../../db');
 const util = require('../util');
 const { audit } = require('../audit');
@@ -539,6 +540,182 @@ module.exports = (route) => {
     });
     ctx.res.end(Buffer.from(buf));
     await audit(ctx.user, 'تصدير المستودع Excel', 'warehouse_item', null, `month=${month}, items=${items.length}`);
+  });
+
+  // ---------- استيراد ملف Excel (MRT) مباشرة إلى قاعدة البيانات (لمدير النظام ميثاق فقط) ----------
+  route('POST', '/api/warehouse/import', { action: 'warehouse.manage' }, async (ctx) => {
+    if (!ctx.user?.isOwner) {
+      throw util.forbidden('استيراد ملفات المستودع متاح فقط لمدير النظام (ميثاق).');
+    }
+    const { fields, files } = await ctx.multipart();
+    const file = files?.[0];
+    if (!file || !file.data || !file.data.length) {
+      throw util.badRequest('يرجى اختيار ملف Excel (.xlsx).');
+    }
+    const monthKey = validMonth(fields?.month) || '2026-12';
+    const replace = fields?.replace === '1' || fields?.replace === 'true';
+
+    let wb;
+    try {
+      wb = XLSX.read(file.data, { type: 'buffer' });
+    } catch (_) {
+      throw util.badRequest('تعذر قراءة ملف Excel. تأكد من أن الصيغة .xlsx صحيحة.');
+    }
+
+    const toNum = (v) => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      const n = Number(String(v ?? '').trim());
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    const unitsMap = new Map();
+    const clName = wb.SheetNames.find((n) => /CLEANING/i.test(n));
+    if (clName) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[clName], { header: 1, defval: null });
+      for (let r = 7; r < rows.length; r++) {
+        const code = rows[r]?.[1];
+        const unit = rows[r]?.[4];
+        if (code != null && unit != null) {
+          const c = String(code).trim();
+          const u = String(unit).trim().toUpperCase();
+          if (c && u) unitsMap.set(c, u);
+        }
+      }
+    }
+
+    const mainName = wb.SheetNames.find((n) => /MAIN SUMMARY/i.test(n)) || wb.SheetNames[0];
+    const mainRows = XLSX.utils.sheet_to_json(wb.Sheets[mainName], { header: 1, defval: null });
+    const parsedItems = [];
+    for (let r = 5; r < mainRows.length; r++) {
+      const row = mainRows[r] || [];
+      const sn = row[0];
+      const loc = row[1];
+      const code = row[2];
+      const desc = row[3];
+      if (code == null && desc == null) continue;
+      const codeStr = code != null ? String(code).trim() : '';
+      const descStr = desc != null ? String(desc).trim() : '';
+      if (!codeStr && !descStr) continue;
+      if (/^(TOTAL|GRAND TOTAL)$/i.test(descStr)) continue;
+      parsedItems.push({
+        sn: Number.isFinite(Number(sn)) ? Number(sn) : parsedItems.length + 1,
+        loc: loc != null ? String(loc).trim() : '',
+        code: codeStr,
+        desc: descStr,
+        unit: unitsMap.get(codeStr) || 'PC',
+        open: toNum(row[4]),
+        rec: toNum(row[5]),
+        iss: toNum(row[6]),
+        onh: toNum(row[7]),
+      });
+    }
+
+    if (!parsedItems.length) {
+      throw util.badRequest('لم يتم العثور على أصناف صالحة داخل ملف Excel.');
+    }
+
+    const snToIdx = new Map(parsedItems.map((it, i) => [it.sn, i]));
+    const codeDescToIdx = new Map(parsedItems.map((it, i) => [`${it.code}||${it.desc.toUpperCase()}`, i]));
+    const codeToIdxs = new Map();
+    parsedItems.forEach((it, i) => {
+      const arr = codeToIdxs.get(it.code) || [];
+      arr.push(i);
+      codeToIdxs.set(it.code, arr);
+    });
+
+    const parsedTxs = [];
+    const recName = wb.SheetNames.find((n) => /^RECEIVE$/i.test(n.trim()));
+    const recSumByIdx = new Map();
+    if (recName) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[recName], { header: 1, defval: null });
+      for (let r = 4; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const sn = row[0];
+        const code = row[1];
+        if (code == null) continue;
+        const codeStr = String(code).trim();
+        const descStr = String(row[2] || '').trim();
+        const daily = [];
+        for (let d = 1; d <= 31; d++) {
+          const val = toNum(row[2 + d]);
+          if (val > 0) daily.push([d, val]);
+        }
+        if (!daily.length) continue;
+        let idx = codeDescToIdx.get(`${codeStr}||${descStr.toUpperCase()}`);
+        if (idx === undefined) {
+          const cidxs = codeToIdxs.get(codeStr) || [];
+          if (cidxs.length === 1) idx = cidxs[0];
+          else if (snToIdx.has(Number(sn))) idx = snToIdx.get(Number(sn));
+        }
+        if (idx === undefined) continue;
+        const remark = String(row[35] || '').trim() || null;
+        for (const [d, val] of daily) {
+          parsedTxs.push({ idx, type: 'receipt', qty: val, date: `${monthKey}-${String(d).padStart(2, '0')}`, note: remark });
+          recSumByIdx.set(idx, (recSumByIdx.get(idx) || 0) + val);
+        }
+      }
+    }
+    parsedItems.forEach((it, i) => {
+      const diff = it.rec - (recSumByIdx.get(i) || 0);
+      if (diff > 0.001) {
+        parsedTxs.push({ idx: i, type: 'receipt', qty: diff, date: `${monthKey}-01`, note: 'Imported from MAIN SUMMARY' });
+      }
+    });
+
+    const issName = wb.SheetNames.find((n) => /^ISSUE$/i.test(n.trim()));
+    if (issName) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[issName], { header: 1, defval: null });
+      for (let r = 4; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const sn = Number(row[0]);
+        if (row[1] == null || !snToIdx.has(sn)) continue;
+        const idx = snToIdx.get(sn);
+        const remark = String(row[35] || '').trim() || null;
+        for (let d = 1; d <= 31; d++) {
+          const val = toNum(row[2 + d]);
+          if (val > 0) {
+            parsedTxs.push({ idx, type: 'issue', qty: val, date: `${monthKey}-${String(d).padStart(2, '0')}`, note: remark });
+          }
+        }
+      }
+    }
+
+    const now = Date.now();
+    await tx(async () => {
+      if (replace) {
+        await db.prepare('DELETE FROM warehouse_transactions').run();
+        await db.prepare('DELETE FROM warehouse_items').run();
+      }
+      const insItem = db.prepare(`
+        INSERT INTO warehouse_items
+          (sn, locator, item_code, description, unit, open_balance, min_stock, on_hand, notes, active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, 1, ?, ?)
+      `);
+      const ids = [];
+      for (const it of parsedItems) {
+        const info = await insItem.run(it.sn, it.loc || null, it.code || null, it.desc, it.unit || 'PC', it.open, it.onh, now, now);
+        ids.push(info.lastInsertRowid);
+      }
+      const insTx = db.prepare(`
+        INSERT INTO warehouse_transactions
+          (item_id, tx_type, qty, tx_date, month_key, work_order_id, reference, notes, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+      `);
+      const refLabel = `MRT-${monthKey}`;
+      for (const t of parsedTxs) {
+        const itemId = ids[t.idx];
+        if (!itemId) continue;
+        await insTx.run(itemId, t.type, t.qty, t.date, monthKey, refLabel, t.note || null, ctx.user.username, now);
+      }
+    });
+
+    await audit(ctx.user, 'استيراد المستودع Excel', 'warehouse_item', null, `month=${monthKey}, items=${parsedItems.length}, txs=${parsedTxs.length}`);
+    return {
+      ok: true,
+      month: monthKey,
+      items: parsedItems.length,
+      transactions: parsedTxs.length,
+    };
   });
 
   // ---------- مواد أمر العمل (ربط المستودع بأوامر العمل) ----------

@@ -32,6 +32,7 @@ export async function render(el) {
   const canManage = !!state.perms.canWarehouseManage;
   const canIssue = !!state.perms.canWarehouseIssue;
   const canExport = !!state.perms.canWarehouseExport;
+  const isOwner = !!state.user?.isOwner;
 
   let activeTab = 'items';
   let activeMonth = '';
@@ -51,6 +52,7 @@ export async function render(el) {
       sub: 'متابعة أرصدة المواد المتبقية، الوارد والمنصرف الشهري، والربط بأوامر العمل.',
       actions: `
         <button type="button" class="btn" id="wh-print-top">${icon('printer')} طباعة الجدول</button>
+        ${isOwner ? `<button type="button" class="btn" id="wh-import">${icon('upload')} استيراد Excel</button>` : ''}
         ${canExport ? `<button type="button" class="btn" id="wh-export">${icon('download')} تصدير Excel</button>` : ''}
         ${canManage ? `<button type="button" class="btn btn-primary" id="wh-add-item">${icon('plus')} صنف جديد</button>` : ''}
       `,
@@ -211,7 +213,7 @@ export async function render(el) {
           <thead>
             <tr>
               <th>م</th>
-              <th>الرف</th>
+              <th>الرف / الموقع</th>
               <th>رقم الصنف</th>
               <th>وصف المادة</th>
               <th>الوحدة</th>
@@ -219,9 +221,10 @@ export async function render(el) {
               <th>وارد الشهر</th>
               <th>منصرف الشهر</th>
               <th>المتبقي</th>
+              <th>الحالة</th>
             </tr>
           </thead>
-          <tbody id="wh-qty-body">${skeletonRows(5, 9)}</tbody>
+          <tbody id="wh-qty-body">${skeletonRows(5, 10)}</tbody>
         </table>
       </div>
     </section>
@@ -607,7 +610,7 @@ export async function render(el) {
       el.querySelector('#wh-qt-onh').textContent = fmtNum(totOnh);
 
       if (!qtyItems.length) {
-        tbody.innerHTML = `<tr><td colspan="9">${emptyState({ iconName: 'warehouse', title: 'لا توجد أصناف مطابقة لهذا النطاق' })}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10">${emptyState({ iconName: 'warehouse', title: 'لا توجد أصناف مطابقة لهذا النطاق' })}</td></tr>`;
         return;
       }
 
@@ -621,12 +624,14 @@ export async function render(el) {
         <td class="mono" style="color:${Number(it.month_receipt) > 0 ? 'var(--emerald, #059669)' : 'inherit'}">${Number(it.month_receipt) > 0 ? '+' + fmtNum(it.month_receipt) : '0'}</td>
         <td class="mono" style="color:${Number(it.month_issue) > 0 ? 'var(--rose, #e11d48)' : 'inherit'}">${Number(it.month_issue) > 0 ? '-' + fmtNum(it.month_issue) : '0'}</td>
         <td class="mono" style="font-weight:700">${fmtNum(it.on_hand)}</td>
+        <td>${stockBadge(it)}</td>
       </tr>`).join('') + `<tr style="font-weight:700;background:var(--surface-2, #f8fafc)">
         <td colspan="5">الإجمالي (${fmtNum(qtyItems.length)} صنف)</td>
         <td class="mono">${fmtNum(totOpen)}</td>
         <td class="mono" style="color:var(--emerald, #059669)">+${fmtNum(totRec)}</td>
         <td class="mono" style="color:var(--rose, #e11d48)">-${fmtNum(totIss)}</td>
         <td class="mono">${fmtNum(totOnh)}</td>
+        <td>—</td>
       </tr>`;
     } catch (err) { errorToast(err); }
   }
@@ -638,6 +643,13 @@ export async function render(el) {
     const totIss = qtyItems.reduce((s, x) => s + Number(x.month_issue || 0), 0);
     const totOnh = qtyItems.reduce((s, x) => s + Number(x.on_hand || 0), 0);
     const nowStr = new Date().toLocaleString('ar-SA');
+    const statusText = (it) => {
+      const onh = Number(it.on_hand || 0);
+      const min = Number(it.min_stock || 0);
+      if (onh <= 0) return 'نفذت الكمية';
+      if ((min > 0 && onh <= min) || (min === 0 && onh <= 3)) return 'منخفض';
+      return 'متوفر';
+    };
     const html = `
       <div dir="rtl" style="font-family:Arial,sans-serif;color:#0f172a;padding:12px">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0b2530;padding-bottom:10px;margin-bottom:14px">
@@ -661,7 +673,7 @@ export async function render(el) {
           <thead>
             <tr style="background:#0b2530;color:#fff">
               <th style="border:1px solid #cbd5e1;padding:6px">م</th>
-              <th style="border:1px solid #cbd5e1;padding:6px">الرف</th>
+              <th style="border:1px solid #cbd5e1;padding:6px">الرف / الموقع</th>
               <th style="border:1px solid #cbd5e1;padding:6px">رقم الصنف</th>
               <th style="border:1px solid #cbd5e1;padding:6px;text-align:right">وصف المادة</th>
               <th style="border:1px solid #cbd5e1;padding:6px">الوحدة</th>
@@ -669,6 +681,7 @@ export async function render(el) {
               <th style="border:1px solid #cbd5e1;padding:6px">وارد الشهر</th>
               <th style="border:1px solid #cbd5e1;padding:6px">منصرف الشهر</th>
               <th style="border:1px solid #cbd5e1;padding:6px">المتبقي</th>
+              <th style="border:1px solid #cbd5e1;padding:6px">الحالة</th>
             </tr>
           </thead>
           <tbody>
@@ -682,6 +695,7 @@ export async function render(el) {
               <td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${fmtNum(it.month_receipt)}</td>
               <td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${fmtNum(it.month_issue)}</td>
               <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;font-weight:700">${fmtNum(it.on_hand)}</td>
+              <td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${statusText(it)}</td>
             </tr>`).join('')}
             <tr style="background:#f1f5f9;font-weight:700">
               <td colspan="5" style="border:1px solid #cbd5e1;padding:6px;text-align:center">الإجمالي</td>
@@ -689,6 +703,7 @@ export async function render(el) {
               <td style="border:1px solid #cbd5e1;padding:6px;text-align:center">${fmtNum(totRec)}</td>
               <td style="border:1px solid #cbd5e1;padding:6px;text-align:center">${fmtNum(totIss)}</td>
               <td style="border:1px solid #cbd5e1;padding:6px;text-align:center">${fmtNum(totOnh)}</td>
+              <td style="border:1px solid #cbd5e1;padding:6px;text-align:center">—</td>
             </tr>
           </tbody>
         </table>
@@ -697,9 +712,64 @@ export async function render(el) {
     printHtml(html);
   }
 
+  function openImportModal() {
+    const m = modal({
+      title: 'استيراد بيانات المستودع من Excel',
+      sub: 'ارفع ملف MRT (.xlsx) لإضافة الأصناف وحركات الوارد والمنصرف مباشرة إلى قاعدة البيانات.',
+      size: 'narrow',
+      body: `<div id="wh-imp-err" class="alert alert-error hidden mb-3"></div>
+        <div class="form-grid">
+          ${field('ملف Excel (.xlsx)', `<input class="input" id="wh-imp-file" type="file" accept=".xlsx,.xls" required>`, { span: true, required: true })}
+          ${field('الشهر (YYYY-MM)', `<input class="input mono" id="wh-imp-month" type="text" value="${esc(activeMonth || '2026-12')}" placeholder="2026-12">`, { span: true })}
+          <div class="field span-2">
+            <label class="checkbox"><input type="checkbox" id="wh-imp-replace" checked> استبدال الأصناف والحركات الحالية بالملف الجديد</label>
+          </div>
+        </div>`,
+      footer: `<button type="button" class="btn" data-cancel>إلغاء</button>
+        <button type="button" class="btn btn-primary" data-save>${icon('upload')} بدء الاستيراد</button>`,
+    });
+    const errBox = m.body.querySelector('#wh-imp-err');
+    m.foot.querySelector('[data-cancel]').addEventListener('click', m.close);
+    m.foot.querySelector('[data-save]').addEventListener('click', async (e) => {
+      errBox.classList.add('hidden');
+      const fileInput = m.body.querySelector('#wh-imp-file');
+      const file = fileInput.files?.[0];
+      if (!file) {
+        errBox.textContent = 'اختر ملف Excel أولاً.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('month', m.body.querySelector('#wh-imp-month').value.trim() || '2026-12');
+      fd.append('replace', m.body.querySelector('#wh-imp-replace').checked ? '1' : '0');
+      const btn = e.currentTarget;
+      setLoading(btn, true);
+      try {
+        const res = await fetch('/api/warehouse/import', {
+          method: 'POST',
+          headers: { 'X-CSRF': '1' },
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error?.message || 'تعذر استيراد الملف.');
+        activeMonth = data.month;
+        toast(`تم استيراد ${fmtNum(data.items)} صنف و${fmtNum(data.transactions)} حركة بنجاح.`, 'success');
+        m.close();
+        await reloadAll();
+        await loadQtyTable();
+      } catch (err) {
+        errBox.textContent = err.message || 'تعذر استيراد الملف.';
+        errBox.classList.remove('hidden');
+        setLoading(btn, false);
+      }
+    });
+  }
+
   el.querySelector('#wh-export')?.addEventListener('click', () => {
     window.location.href = `/api/warehouse/export?month=${encodeURIComponent(activeMonth || '')}`;
   });
+  el.querySelector('#wh-import')?.addEventListener('click', openImportModal);
   el.querySelector('#wh-print-btn')?.addEventListener('click', printQtyTable);
   el.querySelector('#wh-print-top')?.addEventListener('click', printQtyTable);
   el.querySelector('#wh-qty-scope')?.addEventListener('change', loadQtyTable);
