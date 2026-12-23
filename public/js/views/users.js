@@ -414,14 +414,8 @@ export function openForm(user, onDone) {
     }
     sectionBoxes.forEach((b) => {
       const adminOnly = b.dataset.adminOnly === '1';
-      const alwaysForAdmin = b.value === 'warehouse' && role === 'admin';
-      if (alwaysForAdmin) {
-        b.checked = true;
-        b.disabled = true;
-      } else {
-        b.disabled = adminOnly && role !== 'admin';
-        if (b.disabled) b.checked = false;
-      }
+      b.disabled = adminOnly && role !== 'admin';
+      if (b.disabled) b.checked = false;
       const lbl = b.closest('label');
       if (lbl) lbl.style.opacity = b.disabled ? '0.65' : '';
     });

@@ -19,7 +19,7 @@ const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
 const SECTION_KEYS = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
-const ADMIN_ALWAYS_SECTIONS = new Set(['warehouse']);
+const ADMIN_ALWAYS_SECTIONS = new Set();
 const SECTION_SET = new Set(SECTION_KEYS);
 const SECTION_APIS = [
   ['dashboard', /^\/api\/dashboard(?:\/|$)/],

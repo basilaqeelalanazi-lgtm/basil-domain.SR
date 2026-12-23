@@ -42,7 +42,7 @@ export async function render(el) {
   let monthActivity = '';
   let sort = 'sn';
   let page = 1;
-  let pageSize = 50;
+  let pageSize = 2000;
   let totalPages = 1;
   let txTypeFilter = '';
   let txSearch = '';
@@ -111,11 +111,6 @@ export async function render(el) {
             <option value="receipt">Received</option>
             <option value="issue">Issued</option>
             <option value="return">Returned</option>
-          </select>
-          <select class="select" id="wh-size" title="Rows">
-            <option value="50">50 rows</option>
-            <option value="200">200 rows</option>
-            <option value="2000">Show All</option>
           </select>
           <select class="select" id="wh-sort" title="Sort">
             <option value="sn">Original Order</option>
@@ -1023,7 +1018,6 @@ export async function render(el) {
   el.querySelector('#wh-month').addEventListener('change', (e) => { activeMonth = e.target.value; page = 1; reloadAll(); });
   el.querySelector('#wh-stock').addEventListener('change', (e) => { stockFilter = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-act').addEventListener('change', (e) => { monthActivity = e.target.value; page = 1; loadItems(); });
-  el.querySelector('#wh-size')?.addEventListener('change', (e) => { pageSize = Number(e.target.value) || 50; page = 1; loadItems(); });
   el.querySelector('#wh-sort').addEventListener('change', (e) => { sort = e.target.value; page = 1; loadItems(); });
   el.querySelector('#wh-prev').addEventListener('click', () => { if (page > 1) { page--; loadItems(); } });
   el.querySelector('#wh-next').addEventListener('click', () => { if (page < totalPages) { page++; loadItems(); } });
