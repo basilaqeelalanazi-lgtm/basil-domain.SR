@@ -311,6 +311,7 @@ module.exports = (route) => {
 
     const month = validMonth(q.month);
     if (month) { where.push('t.month_key = ?'); params.push(month); }
+    if (q.txDate && util.isDateStr(q.txDate)) { where.push('t.tx_date = ?'); params.push(q.txDate); }
     if (q.txType && ['receipt', 'issue', 'return', 'adjustment'].includes(q.txType)) {
       where.push('t.tx_type = ?'); params.push(q.txType);
     }
@@ -357,6 +358,43 @@ module.exports = (route) => {
       notes: body.notes || '',
       user: ctx.user,
     });
+  });
+
+  // ---------- تعديل حركة مسجلة مع تحديث الرصيد تلقائياً ----------
+  route('PATCH', '/api/warehouse/transactions/:id', { action: 'warehouse.issue' }, async (ctx) => {
+    const id = util.toInt(ctx.params.id);
+    const existing = await db.prepare('SELECT t.*, i.description, i.item_code, i.unit, i.on_hand FROM warehouse_transactions t JOIN warehouse_items i ON i.id = t.item_id WHERE t.id = ?').get(id);
+    if (!existing) throw util.notFound('Transaction not found.');
+
+    const body = await ctx.json();
+    const newQty = body.qty !== undefined ? numVal(body.qty, NaN) : Number(existing.qty);
+    if (!Number.isFinite(newQty) || newQty === 0) throw util.badRequest('Enter a valid non-zero quantity.');
+    if (existing.tx_type !== 'adjustment' && newQty < 0) throw util.badRequest('Quantity must be positive.');
+
+    if (existing.tx_type === 'issue') {
+      const availableAfterUndo = Number(existing.on_hand) + Number(existing.qty);
+      if (availableAfterUndo < newQty) {
+        throw util.badRequest(`Insufficient stock (Available: ${availableAfterUndo} ${existing.unit}).`);
+      }
+    }
+
+    const newDate = body.txDate !== undefined && util.isDateStr(body.txDate) ? body.txDate : existing.tx_date;
+    const newMonth = newDate.slice(0, 7);
+    const newRef = body.reference !== undefined ? (String(body.reference || '').trim().slice(0, 120) || null) : existing.reference;
+    const newNotes = body.notes !== undefined ? (String(body.notes || '').trim().slice(0, 500) || null) : existing.notes;
+
+    await tx(async () => {
+      await reverseStockDelta(existing.item_id, existing.tx_type, existing.qty);
+      await db.prepare(`
+        UPDATE warehouse_transactions
+        SET qty = ?, tx_date = ?, month_key = ?, reference = ?, notes = ?
+        WHERE id = ?
+      `).run(newQty, newDate, newMonth, newRef, newNotes, id);
+      await applyStockDelta(existing.item_id, existing.tx_type, newQty);
+    });
+
+    await audit(ctx.user, 'تعديل حركة مستودع', 'warehouse_item', existing.item_id, `${existing.tx_type}: ${existing.qty} -> ${newQty} ${existing.unit} (${existing.description})`);
+    return { ok: true };
   });
 
   // ---------- إلغاء/حذف حركة مع عكس أثرها على الرصيد ----------
