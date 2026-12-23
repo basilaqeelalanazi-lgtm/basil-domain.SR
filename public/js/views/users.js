@@ -406,14 +406,24 @@ export function openForm(user, onDone) {
     form.querySelector('#uf-admin-user-box').style.display = role === 'admin' ? '' : 'none';
     form.querySelector('#uf-staff-actions').style.display = role === 'staff' ? '' : 'none';
     if (!sectionsDirty) {
-      sectionBoxes.forEach((b) => { b.checked = role === 'admin'; });
+      sectionBoxes.forEach((b) => {
+        if (role === 'admin') b.checked = true;
+        else if (role === 'store_manager') b.checked = (b.value === 'warehouse' || b.value === 'work-orders');
+        else b.checked = false;
+      });
     }
     sectionBoxes.forEach((b) => {
       const adminOnly = b.dataset.adminOnly === '1';
-      b.disabled = adminOnly && role !== 'admin';
-      if (b.disabled) b.checked = false;
+      const alwaysForAdmin = b.value === 'warehouse' && role === 'admin';
+      if (alwaysForAdmin) {
+        b.checked = true;
+        b.disabled = true;
+      } else {
+        b.disabled = adminOnly && role !== 'admin';
+        if (b.disabled) b.checked = false;
+      }
       const lbl = b.closest('label');
-      if (lbl) lbl.style.opacity = b.disabled ? '0.55' : '';
+      if (lbl) lbl.style.opacity = b.disabled ? '0.65' : '';
     });
     syncSelectAll();
   }

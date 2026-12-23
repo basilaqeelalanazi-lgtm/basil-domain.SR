@@ -19,6 +19,7 @@ const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
 const SECTION_KEYS = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
 const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
+const ADMIN_ALWAYS_SECTIONS = new Set(['warehouse']);
 const SECTION_SET = new Set(SECTION_KEYS);
 const SECTION_APIS = [
   ['dashboard', /^\/api\/dashboard(?:\/|$)/],
@@ -41,6 +42,9 @@ function parseList(value) {
 function normalizeAllowedSections(role, value, isOwner = false) {
   if (isOwner) return SECTION_KEYS.slice();
   const wanted = new Set(parseList(value).filter((k) => SECTION_SET.has(k)));
+  if (role === ROLES.ADMIN) {
+    for (const k of ADMIN_ALWAYS_SECTIONS) wanted.add(k);
+  }
   return SECTION_KEYS.filter((k) => wanted.has(k) && (role === ROLES.ADMIN || !ADMIN_ONLY_SECTIONS.has(k)));
 }
 
@@ -63,6 +67,9 @@ function deriveLegacySections({ role, isOwner = false, showDashboard = false, sh
     base = [];
   }
   const allowed = new Set(base.filter((k) => !hidden.has(k)));
+  if (role === ROLES.ADMIN) {
+    for (const k of ADMIN_ALWAYS_SECTIONS) allowed.add(k);
+  }
   return SECTION_KEYS.filter((k) => allowed.has(k) && (role === ROLES.ADMIN || !ADMIN_ONLY_SECTIONS.has(k)));
 }
 
@@ -82,7 +89,7 @@ function canSection(user, sectionKey) {
 function hiddenSectionBlock(user, pathname) {
   if (!user || user.isOwner) return false;
   const allowed = allowedSections(user);
-  // السماح بجلب أو صرف مواد المستودع من داخل صفحة أمر العمل لمن لديه صلاحية أوامر العمل
+  // السماح بجلب مواد المستودع من داخل صفحة أمر العمل لمن لديه صلاحية أوامر العمل
   if (/^\/api\/warehouse\/items(?:\/\d+)?$/.test(pathname) && allowed.has('work-orders')) return false;
   for (const [key, re] of SECTION_APIS) {
     if (re.test(pathname) && !allowed.has(key)) return true;
@@ -116,10 +123,10 @@ function actionSet(user) {
     }
     if (!allowed.has('users')) set.delete('user.manage');
     if (!allowed.has('import-legacy')) set.delete('legacy.import');
-    if (!allowed.has('warehouse')) {
-      set.delete('warehouse.manage');
-      set.delete('warehouse.export');
-    }
+    // المدراء يملكون الوصول الدائم للمستودع
+    set.add('warehouse.manage');
+    set.add('warehouse.issue');
+    set.add('warehouse.export');
     return set;
   }
   if (user.role === ROLES.STORE_MANAGER) {
@@ -140,6 +147,9 @@ function actionSet(user) {
     if (allowed.has('work-orders')) {
       set.add('attach.upload');
       if (user.canDeleteWoAttachments) set.add('attach.delete');
+    }
+    if (allowed.has('warehouse')) {
+      set.add('warehouse.export');
     }
     if (allowed.has('activity')) set.add('activity.view');
     return set;
@@ -251,7 +261,8 @@ const TECHNICIAN_GET = [
   /^\/api\/lookups$/,
   /^\/api\/dashboard$/,
   /^\/api\/work-orders(?:\/\d+)?(?:\/materials)?$/,
-  /^\/api\/warehouse\/items(?:\/\d+)?$/,
+  /^\/api\/warehouse\/(?:summary|monthly|transactions|export)$/,
+  /^\/api\/warehouse\/items(?:\/\d+(?:\/transactions)?)?$/,
   /^\/api\/contractors(?:\/\d+(?:\/activity)?)?$/,
   /^\/api\/drive\/(?:status|files(?:\/[\w-]+\/content)?)$/,
   /^\/api\/contracts(?:\/\d+)?$/,
@@ -293,6 +304,7 @@ module.exports = {
   MAX_WO_ATTACHMENTS_LIMIT,
   SECTION_KEYS,
   ADMIN_ONLY_SECTIONS,
+  ADMIN_ALWAYS_SECTIONS,
   normalizeAllowedSections,
   deriveLegacySections,
   allowedSections,
