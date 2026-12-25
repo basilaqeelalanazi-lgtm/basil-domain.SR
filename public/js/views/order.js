@@ -8,7 +8,7 @@ import {
   viewHeader, statusBadge, priorityBadge, visitStatusBadge, emptyState, modal, confirmDialog,
   toast, errorToast, setLoading, attachmentsSection, printHtml, openImageViewer, compressImage,
 } from '../ui.js';
-import { speakOrderNow } from '../sound.js';
+import { speakOrderNow, prefetchOrderAudio } from '../sound.js';
 
 const WO_DOC_SLOTS = [
   { key: 'wo_sheet', label: 'ورقة أمر العمل موقعة', hint: 'صورة أو PDF لورقة أمر العمل بعد التوقيع', icon: 'file' },
@@ -846,7 +846,12 @@ export async function renderDetail(el, ctx) {
     }
 
     const speakBtn = el.querySelector('#btn-speak');
-    if (speakBtn) speakBtn.addEventListener('click', () => speakOrderNow(o));
+    if (speakBtn) {
+      const warm = () => prefetchOrderAudio(o);
+      speakBtn.addEventListener('pointerenter', warm, { passive: true });
+      speakBtn.addEventListener('focus', warm, { passive: true });
+      speakBtn.addEventListener('click', () => speakOrderNow(o));
+    }
     el.querySelector('#btn-print').addEventListener('click', () => printDoc(data));
   }
 

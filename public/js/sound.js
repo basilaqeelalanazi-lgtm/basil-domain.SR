@@ -416,3 +416,19 @@ export function speakOrderNow(rawOrder) {
   if (!text) return;
   speakText(text, { interrupt: true, highlightId: null });
 }
+
+// تحميل مسبق صامت عند تمرير المؤشر فوق زر الصوت لتشغيل فوري عند الضغط
+const prefetchInFlight = new Set();
+export function prefetchOrderAudio(rawOrder) {
+  if (!rawOrder) return;
+  const order = normalizeOrder(rawOrder);
+  const lang = getLang();
+  const text = buildWorkOrderScript(order, lang);
+  if (!text) return;
+  const key = `${lang}|${text}`;
+  if (clientAudioCache.has(key) || prefetchInFlight.has(key)) return;
+  prefetchInFlight.add(key);
+  fetchTtsBuffer(text, lang)
+    .catch(() => { /* ignore prefetch errors */ })
+    .finally(() => { prefetchInFlight.delete(key); });
+}

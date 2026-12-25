@@ -14,8 +14,13 @@ const VOICES = {
 const MAX_TEXT = 600;
 const MAX_CACHE = 80;
 const MAX_ATTEMPTS = 3;
+const CONNECT_TIMEOUT_MS = 6000;
+const SYNTH_TIMEOUT_MS = 9000;
+
 const audioCache = new Map();
 const inFlight = new Map();
+// إبقاء اتصال WebSocket دافئاً لكل صوت لتفادي تأخير المصافحة عند كل ضغطة
+const warmClients = new Map();
 
 function sanitizeText(str) {
   return String(str || '')
@@ -60,18 +65,32 @@ function isValidMp3(buf) {
   return isId3 || isFrame;
 }
 
-async function synthesizeOnce(text, voice) {
-  const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 10000,
-    synthesisTimeoutMs: 25000,
-  });
-  try {
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(text));
+function dropWarmClient(voice, client) {
+  if (warmClients.get(voice) === client) {
+    warmClients.delete(voice);
+  }
+  try { client.close(); } catch (_) { /* ignore */ }
+}
 
+async function getWarmClient(voice) {
+  const existing = warmClients.get(voice);
+  if (existing) return existing;
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: CONNECT_TIMEOUT_MS,
+    synthesisTimeoutMs: SYNTH_TIMEOUT_MS,
+  });
+  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  warmClients.set(voice, tts);
+  return tts;
+}
+
+async function synthesizeOnce(text, voice) {
+  const tts = await getWarmClient(voice);
+  try {
+    const { audioStream } = tts.toStream(escapeXml(text));
     const chunks = [];
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('TTS timeout')), 25000);
+      const timer = setTimeout(() => reject(new Error('TTS timeout')), SYNTH_TIMEOUT_MS);
       audioStream.on('data', (chunk) => chunks.push(chunk));
       audioStream.on('end', () => { clearTimeout(timer); resolve(); });
       audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
@@ -82,8 +101,10 @@ async function synthesizeOnce(text, voice) {
       throw new Error(`Invalid or empty MP3 stream (${buffer.length} bytes)`);
     }
     return buffer;
-  } finally {
-    try { tts.close(); } catch (_) { /* ignore */ }
+  } catch (err) {
+    // عند أي خطأ، أعد بناء الاتصال الدافئ لهذا الصوت في المحاولة التالية
+    dropWarmClient(voice, tts);
+    throw err;
   }
 }
 
@@ -108,7 +129,7 @@ async function synthesizeBuffer(text, lang) {
         lastErr = err;
         console.warn('[tts] attempt', attempt, '/', MAX_ATTEMPTS, 'failed for', voice, '-', err && err.message ? err.message : err);
         if (attempt < MAX_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, attempt * 450));
+          await new Promise((r) => setTimeout(r, attempt * 150));
         }
       }
     }

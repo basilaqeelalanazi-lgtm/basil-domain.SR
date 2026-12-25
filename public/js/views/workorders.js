@@ -5,7 +5,7 @@ import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../uti
 import {
   viewHeader, statusBadge, priorityBadge, emptyState, skeletonRows, pagerHtml, bindPager, toast, errorToast,
 } from '../ui.js';
-import { speakOrderNow, isOrderSpeaking } from '../sound.js';
+import { speakOrderNow, prefetchOrderAudio, isOrderSpeaking } from '../sound.js';
 
 const SORTS = [
   { key: '', label: 'الأحدث إنشاءً' },
@@ -250,6 +250,12 @@ export async function render(el, ctx) {
       });
     });
     tableWrap.querySelectorAll('[data-speak]').forEach((b) => {
+      const warm = () => {
+        const row = res.items.find((x) => String(x.id) === String(b.dataset.speak));
+        if (row) prefetchOrderAudio(row);
+      };
+      b.addEventListener('pointerenter', warm, { passive: true });
+      b.addEventListener('focus', warm, { passive: true });
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         const row = res.items.find((x) => String(x.id) === String(b.dataset.speak));
