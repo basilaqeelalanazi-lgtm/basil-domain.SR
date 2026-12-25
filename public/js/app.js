@@ -45,7 +45,7 @@ const ROUTES = [
   { re: /^\/work-orders\/new\/?$/, name: 'order-new', nav: 'work-orders', section: 'ops', title: 'أمر عمل جديد', crumbs: 'إنشاء أمر عمل', view: orderFormView, perm: 'canCreateWo' },
   { re: /^\/work-orders\/(?<id>\d+)\/?$/, name: 'order-detail', nav: 'work-orders', section: 'ops', title: 'تفاصيل أمر العمل', crumbs: 'أوامر العمل', view: orderDetailView },
   { re: /^\/work-orders\/(?<id>\d+)\/edit\/?$/, name: 'order-edit', nav: 'work-orders', section: 'ops', title: 'تعديل أمر العمل', crumbs: 'أوامر العمل', view: orderFormView, perm: 'canEditWo' },
-  { re: /^\/word-reports\/?$/, name: 'word-reports', nav: 'word-reports', section: 'ops', title: 'التقارير', crumbs: 'توليد وحفظ تقارير Word في Google Drive', view: (el, ctx) => reportsView(el, { ...ctx, query: { ...ctx.query, mode: 'archive' }, standaloneArchive: true }), perm: 'canWordReports' },
+  { re: /^\/word-reports\/?$/, name: 'word-reports', nav: 'word-reports', section: 'ops', title: 'التقارير', crumbs: 'إنشاء وحفظ تقارير Word', view: (el, ctx) => reportsView(el, { ...ctx, query: { ...ctx.query, mode: 'archive' }, standaloneArchive: true }), perm: 'canWordReports' },
   { re: /^\/warehouse\/?$/, name: 'warehouse', nav: 'warehouse', section: 'ops', title: 'المستودع', crumbs: 'إدارة المواد والوارد والمنصرف الشهري', view: warehouseView },
   { re: /^\/visits\/?$/, name: 'visits', nav: 'visits', section: 'contractors', title: 'زيارات مقاولي الباطن', crumbs: 'تسجيل ومتابعة الزيارات', view: visitsView },
   { re: /^\/visits\/schedule\/?$/, name: 'visit-schedule', nav: 'visits', section: 'contractors', title: 'جدول الزيارات', crumbs: 'زيارات مقاولي الباطن', view: scheduleView },

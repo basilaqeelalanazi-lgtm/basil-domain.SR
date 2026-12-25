@@ -580,7 +580,7 @@ module.exports = (route) => {
     const fileName = `${title}.docx`;
 
     if (!drive.hasCredentials()) {
-      throw new util.HttpError(503, 'تخزين Google Drive غير مفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
+      throw new util.HttpError(503, 'الحفظ التلقائي غير مفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
     }
 
     const targetFolderId = await drive.ensureFolderPath(['تقارير أوامر العمل', String(yearNum), siteName]);
@@ -600,7 +600,7 @@ module.exports = (route) => {
         createdBy: String(ctx.user.username).slice(0, 100),
       },
     });
-    if (!uploaded || !uploaded.id) throw new Error('لم يُرجع Google Drive معرّف ملف التقرير.');
+    if (!uploaded || !uploaded.id) throw new Error('تعذر حفظ ملف التقرير. حاول مرة أخرى.');
     const driveFileId = uploaded.id;
     const driveWebLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
 
@@ -616,14 +616,14 @@ module.exports = (route) => {
     );
 
     const saved = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(Number(info.lastInsertRowid));
-    await audit(ctx.user, 'توليد وحفظ تقرير Word في Drive', 'report', saved ? saved.id : null, `${title} (${orders.length} طلب، ${imagesCount} صورة)`, ctx.ip);
+    await audit(ctx.user, 'توليد وحفظ تقرير Word', 'report', saved ? saved.id : null, `${title} (${orders.length} طلب، ${imagesCount} صورة)`, ctx.ip);
     return {
       report: saved,
-      message: `تم إنشاء التقرير وحفظه في Google Drive (${orders.length} أمر عمل · ${imagesCount} صورة).`,
+      message: `تم إنشاء التقرير وحفظه بنجاح (${orders.length} أمر عمل · ${imagesCount} صورة).`,
     };
   });
 
-  // تحميل تقرير محفوظ مباشرة من Google Drive
+  // تحميل تقرير محفوظ مباشرة من التخزين السحابي
   route('GET', '/api/reports/generated/:id/download', {}, async (ctx) => {
     if (!perms.canSection(ctx.user, 'word-reports')) {
       throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
@@ -631,7 +631,7 @@ module.exports = (route) => {
     const row = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(util.toInt(ctx.params.id));
     if (!row) throw util.notFound('التقرير غير موجود.');
     if (row.site_id && !perms.canSite(ctx.user, row.site_id)) throw util.forbidden();
-    if (!row.drive_file_id) throw util.notFound('الملف غير مرتبط بـ Google Drive.');
+    if (!row.drive_file_id) throw util.notFound('ملف التقرير غير متوفر.');
 
     const { buf } = await drive.download(row.drive_file_id);
     const safeAscii = `report-${row.id}-${row.month}.docx`;

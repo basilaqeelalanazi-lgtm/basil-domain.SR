@@ -373,13 +373,13 @@ export async function render(el, ctx) {
         <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
           <div>
             <div style="font-weight:700;font-size:15.5px">${icon('plus')} إنشاء تقرير جديد</div>
-            <div class="fs-12 text-muted" style="margin-top:2px">اختر المنشأة والقسم والفترة (من تاريخ إلى تاريخ) ليُنشئ ملف Word بصور قبل/بعد ويحفظه تلقائياً هنا وفي Google Drive.</div>
+            <div class="fs-12 text-muted" style="margin-top:2px">اختر المنشأة والقسم والفترة (من تاريخ إلى تاريخ) لإنشاء ملف Word بصور قبل/بعد وحفظه تلقائياً هنا.</div>
           </div>
           ${driveConfigured
-            ? `<span class="badge badge-emerald">${icon('check-circle')} Google Drive متصل</span>`
-            : `<span class="badge badge-amber">${icon('alert')} Google Drive غير مفعّل</span>`}
+            ? `<span class="badge badge-emerald">${icon('check-circle')} الحفظ التلقائي متصل</span>`
+            : `<span class="badge badge-amber">${icon('alert')} الحفظ التلقائي غير مفعّل</span>`}
         </div>
-        ${!driveConfigured ? `<div class="fs-12" style="padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;margin-bottom:12px">تخزين Google Drive غير مفعّل حالياً على الخادم.</div>` : ''}
+        ${!driveConfigured ? `<div class="fs-12" style="padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;margin-bottom:12px">الحفظ التلقائي غير مفعّل حالياً على الخادم.</div>` : ''}
         <form id="ar-gen-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;align-items:end">
           <div style="display:flex;flex-direction:column;gap:4px">
             <label class="fs-12 text-muted" style="font-weight:600">المنشأة</label>
@@ -404,7 +404,7 @@ export async function render(el, ctx) {
             <input type="date" class="input" id="ar-gen-to" value="${esc(genDateTo)}" required>
           </div>
           <button type="submit" class="btn btn-primary ${genBusy ? 'loading' : ''}" id="ar-gen-btn" style="height:38px;justify-content:center" ${genBusy || !driveConfigured ? 'disabled' : ''}>
-            ${icon('plus')} ${genBusy ? 'جاري الإنشاء...' : 'إنشاء وحفظ في Drive'}
+            ${icon('plus')} ${genBusy ? 'جاري الإنشاء...' : 'إنشاء وحفظ التقرير'}
           </button>
         </form>
       </section>`;
@@ -412,8 +412,7 @@ export async function render(el, ctx) {
     const savedReportsHtml = `
       <section class="panel" style="padding:16px;margin-bottom:18px">
         <div class="flex-center" style="justify-content:space-between;gap:10px;border-bottom:1px solid var(--border, #e2e8f0);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
-          <div style="font-weight:700;font-size:15px">${icon('folder')} التقارير المحفوظة في Google Drive <span class="badge badge-sky" style="margin-right:6px">${fmtNum(savedItems.length)}</span></div>
-          <span class="fs-11 text-muted">المسار في Drive: تقارير أوامر العمل / السنة / المنشأة</span>
+          <div style="font-weight:700;font-size:15px">${icon('folder')} التقارير المحفوظة <span class="badge badge-sky" style="margin-right:6px">${fmtNum(savedItems.length)}</span></div>
         </div>
         ${savedYearsList.length ? savedYearsList.map(([yr, fMap]) => `
           <div style="margin-bottom:14px">
@@ -435,7 +434,6 @@ export async function render(el, ctx) {
                     <td class="cell-nowrap">
                       <div class="flex-center" style="gap:6px">
                         <button type="button" class="btn btn-sm btn-primary" data-gen-dl="${r.id}">${icon('download')} تحميل</button>
-                        ${r.drive_web_link ? `<a class="btn btn-sm" href="${esc(r.drive_web_link)}" target="_blank" rel="noopener">${icon('external')} Drive</a>` : ''}
                         <button type="button" class="btn btn-sm" data-gen-del="${r.id}" data-gen-title="${esc(r.title)}" title="حذف">${icon('trash')}</button>
                       </div>
                     </td>
@@ -444,13 +442,13 @@ export async function render(el, ctx) {
               </div>
             `).join('')}
           </div>
-        `).join('') : emptyState({ iconName: 'folder', title: 'لا توجد تقارير محفوظة في Google Drive بعد', sub: 'استخدم النموذج بالأعلى لتوليد أول تقرير وحفظه تلقائياً.' })}
+        `).join('') : emptyState({ iconName: 'folder', title: 'لا توجد تقارير محفوظة بعد', sub: 'استخدم النموذج بالأعلى لإنشاء أول تقرير وحفظه تلقائياً.' })}
       </section>`;
 
     el.innerHTML = `
       ${viewHeader({
-        title: standaloneArchive ? 'التقارير' : 'تقارير Word — المحفوظة في Google Drive',
-        sub: 'توليد تقارير Word من صور قبل/بعد لأي فترة وحفظها هنا وفي Google Drive',
+        title: standaloneArchive ? 'التقارير' : 'التقارير المحفوظة',
+        sub: 'إنشاء تقارير Word من صور قبل/بعد لأي فترة وحفظها تلقائياً',
         actions: `<button type="button" class="btn btn-sm" id="ar-refresh">${icon('refresh')} تحديث</button>`,
       })}
       ${modeSwitchHtml()}
@@ -495,7 +493,7 @@ export async function render(el, ctx) {
             site: genSite,
             department: genDept,
           });
-          toast((res && res.message) || 'تم إنشاء التقرير وحفظه في Google Drive.', 'success');
+          toast((res && res.message) || 'تم إنشاء التقرير وحفظه تلقائياً.', 'success');
           genBusy = false;
           await load();
         } catch (err) {
@@ -508,7 +506,7 @@ export async function render(el, ctx) {
 
     el.querySelectorAll('[data-gen-dl]').forEach((b) => {
       b.addEventListener('click', () => {
-        toast('جاري تحميل التقرير من Google Drive...', 'info');
+        toast('جاري تحميل التقرير...', 'info');
         download(`/api/reports/generated/${b.dataset.genDl}/download`);
       });
     });
@@ -518,7 +516,7 @@ export async function render(el, ctx) {
         const title = b.dataset.genTitle || 'هذا التقرير';
         const ok = await confirmDialog({
           title: 'حذف التقرير المحفوظ',
-          message: `هل تريد حذف «${title}» من قائمة التقارير ومن Google Drive؟`,
+          message: `هل تريد حذف «${title}» من قائمة التقارير؟`,
           confirmText: 'حذف',
           danger: true,
         });
