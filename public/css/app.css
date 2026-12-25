@@ -1052,3 +1052,16 @@ tr.plan-off td { opacity: .55; }
   word-break: break-word;
 }
 .mr-file-doc { color: var(--text, #0f172a); }
+
+/* تلوين أمر العمل الجديد باللون الأزرق أثناء نطق الصوت تلقائياً */
+.wo-table tr.wo-speaking > td,
+.wo-speaking {
+  background: rgba(59, 130, 246, 0.16) !important;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.28);
+  transition: background-color 0.45s ease, box-shadow 0.45s ease;
+}
+[data-theme="dark"] .wo-table tr.wo-speaking > td,
+[data-theme="dark"] .wo-speaking {
+  background: rgba(96, 165, 250, 0.2) !important;
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+}

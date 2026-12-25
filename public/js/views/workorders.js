@@ -5,6 +5,7 @@ import { esc, icon, fmtNum, fmtDate, fmtDayKey, timeAgo, debounce } from '../uti
 import {
   viewHeader, statusBadge, priorityBadge, emptyState, skeletonRows, pagerHtml, bindPager, toast, errorToast,
 } from '../ui.js';
+import { speakOrderNow, isOrderSpeaking } from '../sound.js';
 
 const SORTS = [
   { key: '', label: 'الأحدث إنشاءً' },
@@ -207,7 +208,7 @@ export async function render(el, ctx) {
           <th>المقاول / العقد</th><th>الإنشاء / الاستحقاق</th><th>الارتباطات</th><th></th>
         </tr></thead>
         <tbody>
-          ${res.items.map((r) => `<tr class="clickable" data-id="${r.id}">
+          ${res.items.map((r) => `<tr class="clickable${isOrderSpeaking(r.id) ? ' wo-speaking' : ''}" data-id="${r.id}">
             <td>
               <div class="cell-main mono">#${esc(r.wo_number)}</div>
               <div class="cell-sub">${esc(siteShort(r.site_id))}${r.archived ? ' · مؤرشف' : ''}</div>
@@ -234,6 +235,7 @@ export async function render(el, ctx) {
               <div class="cell-sub">${esc(timeAgo(r.updated_at))}</div>
             </td>
             <td class="cell-actions">
+              <button type="button" class="row-icon-btn" data-speak="${r.id}" title="سماع أمر العمل">${icon('volume-on')}</button>
               <button type="button" class="row-icon-btn" data-open="${r.id}" title="عرض التفاصيل">${icon('chevron-left')}</button>
               ${canEdit ? `<button type="button" class="row-icon-btn" data-edit="${r.id}" title="تعديل">${icon('edit')}</button>` : ''}
             </td>
@@ -245,6 +247,13 @@ export async function render(el, ctx) {
       tr.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         location.hash = `#/work-orders/${tr.dataset.id}`;
+      });
+    });
+    tableWrap.querySelectorAll('[data-speak]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const row = res.items.find((x) => String(x.id) === String(b.dataset.speak));
+        if (row) speakOrderNow(row);
       });
     });
     tableWrap.querySelectorAll('[data-open]').forEach((b) => {

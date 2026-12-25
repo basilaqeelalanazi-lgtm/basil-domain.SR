@@ -8,6 +8,7 @@ import {
   viewHeader, statusBadge, priorityBadge, visitStatusBadge, emptyState, modal, confirmDialog,
   toast, errorToast, setLoading, attachmentsSection, printHtml, openImageViewer, compressImage,
 } from '../ui.js';
+import { speakOrderNow } from '../sound.js';
 
 const WO_DOC_SLOTS = [
   { key: 'wo_sheet', label: 'ورقة أمر العمل موقعة', hint: 'صورة أو PDF لورقة أمر العمل بعد التوقيع', icon: 'file' },
@@ -384,6 +385,7 @@ export async function renderDetail(el, ctx) {
             ${perms.canDeliver && o.status !== 'closed' ? `<button type="button" class="btn" id="btn-deliver">${icon('send')} تسليم</button>` : ''}
             ${perms.canEditWo ? `<a class="btn" href="#/work-orders/${o.id}/edit">${icon('edit')} تعديل</a>` : ''}
             ${perms.canUploadAttachments ? `<button type="button" class="btn" id="btn-attach">${icon('paperclip')} تقرير الإنجاز</button>` : ''}
+            <button type="button" class="btn" id="btn-speak">${icon('volume-on')} سماع الصوت</button>
             <button type="button" class="btn" id="btn-print">${icon('printer')} طباعة</button>
             ${perms.canArchiveWo ? `<button type="button" class="btn" id="btn-archive">${icon('archive')} ${o.archived ? 'استعادة' : 'أرشفة'}</button>` : ''}
             ${perms.canDeleteWo ? `<button type="button" class="btn btn-danger" id="btn-delete">${icon('trash')} حذف</button>` : ''}
@@ -843,6 +845,8 @@ export async function renderDetail(el, ctx) {
       });
     }
 
+    const speakBtn = el.querySelector('#btn-speak');
+    if (speakBtn) speakBtn.addEventListener('click', () => speakOrderNow(o));
     el.querySelector('#btn-print').addEventListener('click', () => printDoc(data));
   }
 

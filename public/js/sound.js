@@ -9,8 +9,12 @@ const LANG_LOCALE = {
 };
 
 const queue = [];
+const activeHighlightIds = new Set();
 let speaking = false;
 let currentAudio = null;
+let currentHighlightId = null;
+let playbackToken = 0;
+let nextTimer = null;
 let voicesCache = [];
 
 function loadVoices() {
@@ -38,13 +42,48 @@ export function isVoiceEnabled() {
   }
 }
 
+export function isOrderSpeaking(id) {
+  return activeHighlightIds.has(Number(id));
+}
+
+function syncRowHighlight(id, on) {
+  const numId = Number(id);
+  if (!numId || typeof document === 'undefined') return;
+  document.querySelectorAll(`tr[data-id="${numId}"]`).forEach((tr) => {
+    tr.classList.toggle('wo-speaking', !!on);
+  });
+  try {
+    window.dispatchEvent(new CustomEvent('sraco:wo-speaking', { detail: { id: numId, speaking: !!on } }));
+  } catch (_) { /* ignore */ }
+}
+
+function clearHighlight(id) {
+  if (!id) return;
+  const numId = Number(id);
+  activeHighlightIds.delete(numId);
+  syncRowHighlight(numId, false);
+}
+
+function clearAllHighlights() {
+  for (const id of [...activeHighlightIds]) {
+    clearHighlight(id);
+  }
+  currentHighlightId = null;
+}
+
 function stopCurrent() {
+  playbackToken += 1;
+  if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; }
   if (currentAudio) {
     try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (_) { /* ignore */ }
     currentAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+  }
+  if (currentHighlightId) {
+    clearHighlight(currentHighlightId);
+    currentHighlightId = null;
   }
 }
 
@@ -56,6 +95,7 @@ export function setVoiceEnabled(enabled) {
     queue.length = 0;
     speaking = false;
     stopCurrent();
+    clearAllHighlights();
   }
 }
 
@@ -95,7 +135,27 @@ function pickFallbackVoice(lang) {
   );
 }
 
-function buildWorkOrderScript(order, lang) {
+function normalizeOrder(order) {
+  if (!order) return null;
+  return {
+    id: order.id != null ? Number(order.id) : null,
+    woNumber: order.woNumber ?? order.wo_number ?? '',
+    siteId: order.siteId ?? order.site_id ?? '',
+    siteName: order.siteName ?? order.site_name ?? '',
+    department: order.department ?? '',
+    departmentEn: order.departmentEn ?? order.department_en ?? '',
+    location: order.location ?? '',
+    locationEn: order.locationEn ?? order.location_en ?? '',
+    office: order.office ?? '',
+    officeEn: order.officeEn ?? order.office_en ?? '',
+    description: order.description ?? '',
+    descriptionEn: order.descriptionEn ?? order.description_en ?? '',
+  };
+}
+
+function buildWorkOrderScript(rawOrder, lang) {
+  const order = normalizeOrder(rawOrder);
+  if (!order) return '';
   const sep = lang === 'ar' ? '، ' : ', ';
   const woNum = spellDigits(order.woNumber, sep);
   const ext = spellDigits(lang === 'en' ? (order.locationEn || order.location) : order.location, sep);
@@ -177,61 +237,104 @@ async function fetchTtsBlob(text, lang) {
   return blob;
 }
 
-async function playServerTts(text, lang, done) {
+async function playServerTts(text, lang, myToken, done) {
   let url = null;
+  let settled = false;
+  const safeDone = () => {
+    if (settled) return;
+    settled = true;
+    if (url) { URL.revokeObjectURL(url); url = null; }
+    done();
+  };
   try {
     let blob;
     try {
       blob = await fetchTtsBlob(text, lang);
     } catch (_) {
       await new Promise((r) => setTimeout(r, 400));
+      if (myToken !== playbackToken) { safeDone(); return; }
       blob = await fetchTtsBlob(text, lang);
     }
+    if (myToken !== playbackToken) { safeDone(); return; }
     url = URL.createObjectURL(blob);
 
     const audio = new Audio(url);
     currentAudio = audio;
     const finish = () => {
-      if (url) { URL.revokeObjectURL(url); url = null; }
       if (currentAudio === audio) currentAudio = null;
-      done();
+      safeDone();
     };
     audio.onended = finish;
     audio.onerror = finish;
     await audio.play();
   } catch (err) {
+    if (myToken !== playbackToken) { safeDone(); return; }
     console.error('[tts]', lang, err);
-    if (url) URL.revokeObjectURL(url);
     currentAudio = null;
-    playFallback(text, lang, done);
+    playFallback(text, lang, safeDone);
   }
 }
 
 function flushQueue() {
   if (speaking || !queue.length) return;
-  const { text, lang } = queue.shift();
+  if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; }
+  const { text, lang, highlightId } = queue.shift();
+  const myToken = ++playbackToken;
   speaking = true;
+  currentHighlightId = highlightId || null;
+  if (currentHighlightId) {
+    syncRowHighlight(currentHighlightId, true);
+  }
   const done = () => {
+    if (myToken !== playbackToken) return;
+    const finishedId = currentHighlightId;
+    currentHighlightId = null;
+    if (finishedId) clearHighlight(finishedId);
     speaking = false;
-    setTimeout(flushQueue, 200);
+    // فاصل واضح بين كل أمر عمل والذي يليه لمنع أي تداخل صوتي
+    nextTimer = setTimeout(() => {
+      nextTimer = null;
+      flushQueue();
+    }, 500);
   };
-  playServerTts(text, lang, done);
+  playServerTts(text, lang, myToken, done);
 }
 
-export function speakText(text, { interrupt = false } = {}) {
+export function speakText(text, { interrupt = false, highlightId = null } = {}) {
   if (!text) return;
   if (interrupt) {
     queue.length = 0;
     speaking = false;
     stopCurrent();
+    clearAllHighlights();
   }
-  queue.push({ text: String(text), lang: getLang() });
+  queue.push({ text: String(text), lang: getLang(), highlightId: highlightId ? Number(highlightId) : null });
   flushQueue();
 }
 
-export function announceWorkOrder(order) {
-  if (!order || !isVoiceEnabled()) return;
+// تشغيل تلقائي لأمر عمل جديد (يلوّن الصف بالأزرق حتى ينتهي الصوت)
+export function announceWorkOrder(rawOrder) {
+  if (!rawOrder || !isVoiceEnabled()) return;
+  const order = normalizeOrder(rawOrder);
+  if (order.id && (order.id === currentHighlightId || queue.some((item) => item.highlightId === order.id))) {
+    return;
+  }
   const lang = getLang();
   const text = buildWorkOrderScript(order, lang);
-  speakText(text);
+  if (!text) return;
+  if (order.id) {
+    activeHighlightIds.add(order.id);
+    syncRowHighlight(order.id, true);
+  }
+  speakText(text, { highlightId: order.id });
+}
+
+// تشغيل يدوي عند ضغط المستخدم على خانة الصوت داخل أمر عمل (بدون تغيير لونه)
+export function speakOrderNow(rawOrder) {
+  if (!rawOrder) return;
+  const order = normalizeOrder(rawOrder);
+  const lang = getLang();
+  const text = buildWorkOrderScript(order, lang);
+  if (!text) return;
+  speakText(text, { interrupt: true, highlightId: null });
 }
