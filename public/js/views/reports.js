@@ -80,7 +80,7 @@ export async function render(el, ctx) {
 
   let genDateFrom = `${todayKey().slice(0, 7)}-01`;
   let genDateTo = todayKey();
-  let genSite = site || (allowedSites.length === 1 ? allowedSites[0].id : '');
+  let genSite = site || (allowedSites.length ? allowedSites[0].id : '');
   let genDept = '';
   let genBusy = false;
   let idxSite = '';
@@ -507,8 +507,7 @@ export async function render(el, ctx) {
         <form id="ar-gen-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;align-items:end">
           <div style="display:flex;flex-direction:column;gap:4px">
             <label class="fs-12 text-muted" style="font-weight:600">المنشأة</label>
-            <select class="input" id="ar-gen-site">
-              <option value="">جميع المنشآت</option>
+            <select class="input" id="ar-gen-site" required>
               ${allowedSites.map((x) => `<option value="${esc(x.id)}" ${genSite === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
             </select>
           </div>
