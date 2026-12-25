@@ -8,6 +8,8 @@ const LANG_LOCALE = {
   hi: 'hi-IN',
 };
 
+const AR_DIGITS = ['صفر', 'واحد', 'اثنان', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة'];
+
 const queue = [];
 const activeHighlightIds = new Set();
 let speaking = false;
@@ -116,10 +118,13 @@ export function toggleVoice() {
   return next;
 }
 
-function spellDigits(value, sep) {
+function spellDigits(value, sep, lang = 'ar') {
   const s = String(value ?? '').trim();
   if (!s) return '';
-  if (/^\d+$/.test(s)) return s.split('').join(sep);
+  if (/^\d+$/.test(s)) {
+    if (lang === 'ar') return s.split('').map((d) => AR_DIGITS[Number(d)] ?? d).join('، ');
+    return s.split('').join(sep);
+  }
   return s;
 }
 
@@ -157,8 +162,8 @@ function buildWorkOrderScript(rawOrder, lang) {
   const order = normalizeOrder(rawOrder);
   if (!order) return '';
   const sep = lang === 'ar' ? '، ' : ', ';
-  const woNum = spellDigits(order.woNumber, sep);
-  const ext = spellDigits(lang === 'en' ? (order.locationEn || order.location) : order.location, sep);
+  const woNum = spellDigits(order.woNumber, sep, lang);
+  const ext = spellDigits(lang === 'en' ? (order.locationEn || order.location) : order.location, sep, lang);
   const rawDesc = lang === 'en' ? (order.descriptionEn || order.description || '') : (order.description || '');
   const rawSite = order.siteName || order.siteId || '';
   const rawOffice = lang === 'en' ? (order.officeEn || order.office || '') : (order.office || '');
@@ -193,13 +198,13 @@ function buildWorkOrderScript(rawOrder, lang) {
     if (office) parts.push(`कार्यालय: ${office}।`);
     parts.push('कृपया इस कार्य आदेश को जल्द से जल्द पूरा करें।');
   } else {
-    parts.push(`تنبيه رسمي. تم إصدار أمر عمل جديد برقم، ${woNum}.`);
+    // نفس صياغة العينة المعتمدة (3_hamdan_AE.mp3) بالضبط
+    parts.push(`تنبيه رسمي. تم إصدار أمر عمل جديد برقم ${woNum}.`);
     if (desc) parts.push(`الوصف: ${desc}.`);
     if (site) parts.push(`الموقع: ${site}.`);
     if (dept) parts.push(`القسم: ${dept}.`);
-    if (ext) parts.push(`الموقع أو التحويلة: ${ext}.`);
-    if (office) parts.push(`المكتب أو الوحدة: ${office}.`);
-    parts.push('يُرجى من الفريق المختص متابعة أمر العمل ومباشرته في أقرب وقت.');
+    if (ext) parts.push(`التحويلة: ${ext}.`);
+    if (office) parts.push(`الوحدة: ${office}.`);
   }
 
   return parts.join(' ');
@@ -228,10 +233,16 @@ async function fetchTtsBlob(text, lang) {
   const res = await fetch('/api/tts', {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF': '1',
+      'X-Requested-With': 'fetch',
+    },
     body: JSON.stringify({ text, lang }),
   });
   if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+  const voice = res.headers.get('X-TTS-Voice');
+  if (voice) console.info('[tts] voice:', voice);
   const blob = await res.blob();
   if (!blob || !blob.size) throw new Error('Empty TTS audio');
   return blob;
@@ -269,7 +280,7 @@ async function playServerTts(text, lang, myToken, done) {
     await audio.play();
   } catch (err) {
     if (myToken !== playbackToken) { safeDone(); return; }
-    console.error('[tts]', lang, err);
+    console.warn('[tts] fallback to browser voice:', lang, err);
     currentAudio = null;
     playFallback(text, lang, safeDone);
   }
