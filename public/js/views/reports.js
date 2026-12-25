@@ -20,13 +20,15 @@ const MONTHLY_SLOTS = [
 ];
 
 export async function render(el, ctx) {
-  let mode = ctx.query.mode === 'monthly' ? 'monthly' : 'daily';
+  let mode = ['monthly', 'archive'].includes(ctx.query.mode) ? ctx.query.mode : 'daily';
   let date = ctx.query.date || todayKey();
   let month = ctx.query.month || todayKey().slice(0, 7);
   let site = ctx.query.site || '';
   let department = ctx.query.department || '';
+  let selectedYear = ctx.query.year ? Number(ctx.query.year) : null;
   let dailyData = null;
   let monthlyData = null;
+  let archiveData = null;
   let tab = 'created';
 
   const allowedSites = state.user.role === 'admin'
@@ -40,14 +42,17 @@ export async function render(el, ctx) {
   function refreshUrl() {
     const qs = mode === 'monthly'
       ? qstring({ mode: 'monthly', month, site, department })
-      : qstring({ date, site });
+      : mode === 'archive'
+        ? qstring({ mode: 'archive', year: selectedYear || '', site })
+        : qstring({ date, site });
     history.replaceState(null, '', `#/reports${qs}`);
   }
 
   function modeSwitchHtml() {
     return `<div class="tabs mr-mode-tabs" style="margin-bottom:14px">
       <button type="button" class="tab ${mode === 'daily' ? 'active' : ''}" data-mode="daily">${icon('calendar')} التقرير اليومي</button>
-      <button type="button" class="tab ${mode === 'monthly' ? 'active' : ''}" data-mode="monthly">${icon('reports')} التقرير الشهري لكل الأقسام (3 ملفات)</button>
+      <button type="button" class="tab ${mode === 'monthly' ? 'active' : ''}" data-mode="monthly">${icon('reports')} التقرير الشهري لجميع الأقسام (3 ملفات)</button>
+      <button type="button" class="tab ${mode === 'archive' ? 'active' : ''}" data-mode="archive">${icon('folder')} تقارير Word (الأرشيف السنوي)</button>
     </div>`;
   }
 
@@ -169,7 +174,8 @@ export async function render(el, ctx) {
         title: 'التقرير الشهري لجميع الأقسام',
         sub: 'كل أمر عمل مع ملفاته الثلاثة: ورقة أمر العمل موقعة، قبل، بعد',
         actions: `
-          <button type="button" class="btn btn-primary" id="mr-print">${icon('printer')} طباعة التقرير الشهري (بضغطة زر)</button>
+          <button type="button" class="btn btn-primary" id="mr-docx">${icon('download')} تحميل Word (.docx)</button>
+          <button type="button" class="btn" id="mr-print">${icon('printer')} طباعة التقرير الشهري</button>
           ${state.perms.canExport ? `<button type="button" class="btn" id="mr-csv">${icon('download')} تصدير CSV</button>` : ''}`,
       })}
       ${modeSwitchHtml()}
@@ -286,9 +292,123 @@ export async function render(el, ctx) {
       el.querySelector('#mr-refresh').classList.add('loading');
       load(true);
     });
+    const docxBtn = el.querySelector('#mr-docx');
+    if (docxBtn) docxBtn.addEventListener('click', () => {
+      toast('جاري تجهيز ملف Word مع صور قبل وبعد...', 'info');
+      download(`/api/reports/monthly.docx${qstring({ month, site, department })}`);
+    });
     el.querySelector('#mr-print').addEventListener('click', printMonthlyReport);
     const csvBtn = el.querySelector('#mr-csv');
     if (csvBtn) csvBtn.addEventListener('click', () => download(`/api/reports/monthly.csv${qstring({ month, site, department })}`));
+  }
+
+  function paintArchive() {
+    if (!archiveData) return;
+    const years = archiveData.years || [];
+    if (!selectedYear && years.length) selectedYear = years[0].year;
+    const activeYear = years.find((y) => y.year === selectedYear) || years[0] || null;
+
+    const yearFoldersHtml = years.length ? `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+        ${years.map((y) => `
+          <button type="button" class="btn ${activeYear && activeYear.year === y.year ? 'btn-primary' : ''}" data-ar-year="${y.year}" style="padding:10px 18px;font-weight:700">
+            ${icon('folder')} ${esc(String(y.year))}
+            <span class="badge badge-slate" style="margin-right:6px">${fmtNum(y.totalOrders)}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const facilitiesHtml = activeYear && activeYear.facilities.length ? activeYear.facilities.map((f) => `
+      <section class="panel" style="padding:16px;margin-bottom:16px">
+        <div class="flex-center" style="justify-content:space-between;gap:10px;border-bottom:1px solid var(--border, #e2e8f0);padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap">
+          <div style="font-weight:700;font-size:15.5px">${icon('building')} ${esc(f.siteName)} <span class="fs-12 text-muted" style="font-weight:500">(${esc(String(activeYear.year))})</span></div>
+          <span class="badge badge-sky">${fmtNum(f.totalOrders)} أمر عمل</span>
+        </div>
+
+        <div style="margin-bottom:14px">
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('reports')} تقارير المنشأة الشاملة (جميع الأقسام) — ملف منفصل لكل شهر</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${f.months.map((m) => `
+              <button type="button" class="btn btn-sm btn-primary" data-docx-site="${esc(f.siteId)}" data-docx-month="${esc(m.month)}" data-docx-dept="">
+                ${icon('download')} ${esc(m.label)}
+                <span class="fs-11" style="opacity:.9">(${fmtNum(m.count)} · قبل ${fmtNum(m.withBefore)} / بعد ${fmtNum(m.withAfter)})</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('folder')} تقارير الأقسام (كل قسم منفصل مع الشهر)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px">
+            ${f.departments.map((d) => `
+              <div style="border:1px solid var(--border, #e2e8f0);border-radius:10px;padding:12px;background:var(--surface-2, #f8fafc)">
+                <div class="flex-center" style="justify-content:space-between;margin-bottom:8px">
+                  <strong style="font-size:13px">${esc(deptLabel(d.department) || d.department)}</strong>
+                  <span class="badge badge-slate">${fmtNum(d.totalOrders)} أمر</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${d.months.map((m) => `
+                    <button type="button" class="btn btn-sm" data-docx-site="${esc(f.siteId)}" data-docx-month="${esc(m.month)}" data-docx-dept="${esc(d.department)}">
+                      ${icon('download')} ${esc(m.label)} (${fmtNum(m.count)})
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </section>
+    `).join('') : emptyState({ iconName: 'folder', title: 'لا توجد تقارير متاحة لهذه السنة' });
+
+    el.innerHTML = `
+      ${viewHeader({
+        title: 'تقارير Word — الأرشيف السنوي',
+        sub: 'منظم حسب السنة ← المنشأة ← الأقسام، وكل تقرير في ملف Word منفصل لكل شهر بصور قبل وبعد',
+        actions: `<button type="button" class="btn btn-sm" id="ar-refresh">${icon('refresh')} تحديث</button>`,
+      })}
+      ${modeSwitchHtml()}
+
+      <div class="toolbar" style="margin-bottom:14px">
+        <div class="flex-center gap-2" style="flex-wrap:wrap">
+          <label class="fs-12 text-muted">تصفية المنشأة</label>
+          <select class="input" id="ar-site" style="max-width:240px">
+            <option value="">كل المنشآت</option>
+            ${allowedSites.map((x) => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      ${yearFoldersHtml}
+      ${facilitiesHtml}
+      <div class="fs-11 text-muted mt-3">تم التحديث: ${esc(fmtDateTime(archiveData.generatedAt))}</div>`;
+
+    bindModeSwitch();
+    el.querySelectorAll('[data-ar-year]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedYear = Number(b.dataset.arYear);
+        refreshUrl();
+        paintArchive();
+      });
+    });
+    el.querySelectorAll('[data-docx-month]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const sId = b.dataset.docxSite || '';
+        const mKey = b.dataset.docxMonth || '';
+        const dept = b.dataset.docxDept || '';
+        toast('جاري تجهيز ملف Word مع صور قبل وبعد...', 'info');
+        download(`/api/reports/monthly.docx${qstring({ month: mKey, site: sId, department: dept })}`);
+      });
+    });
+    el.querySelector('#ar-site').addEventListener('change', (e) => {
+      site = e.target.value;
+      refreshUrl();
+      load();
+    });
+    el.querySelector('#ar-refresh').addEventListener('click', () => {
+      el.querySelector('#ar-refresh').classList.add('loading');
+      load(true);
+    });
   }
 
   function bindModeSwitch() {
@@ -418,6 +538,9 @@ export async function render(el, ctx) {
       if (mode === 'monthly') {
         monthlyData = await api.get(`/api/reports/monthly${qstring({ month, site, department })}`);
         paintMonthly();
+      } else if (mode === 'archive') {
+        archiveData = await api.get(`/api/reports/archive${qstring({ site })}`);
+        paintArchive();
       } else {
         dailyData = await api.get(`/api/reports/daily${qstring({ date, site })}`);
         paintDaily();

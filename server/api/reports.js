@@ -1,11 +1,16 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+const config = require('../config');
+const drive = require('../drive');
 const { db } = require('../../db');
 const util = require('../util');
 const perms = require('../permissions');
 const { audit } = require('../audit');
 const { cache } = require('../cache');
 const departments = require('../departments');
+const { buildWordReport, ARABIC_MONTHS } = require('../docxReport');
 
 function siteFilter(user, requested, alias = 'w') {
   const allowed = perms.allowedSites(user);
@@ -251,5 +256,168 @@ module.exports = (route) => {
     });
     ctx.res.end(csv);
     await audit(ctx.user, 'تصدير التقرير الشهري', 'report', null, report.month, ctx.ip);
+  });
+
+  async function readAttachmentBuffer(att) {
+    if (!att || !att.id) return null;
+    const row = await db.prepare('SELECT stored_name, data FROM attachments WHERE id = ?').get(att.id);
+    if (!row) return null;
+    if (row.stored_name && row.stored_name.startsWith('gdrive:')) {
+      const res = await drive.download(row.stored_name.slice(7));
+      return res && res.buf ? res.buf : null;
+    }
+    if (row.data) return Buffer.from(row.data);
+    if (row.stored_name) {
+      const filePath = path.join(config.UPLOADS_DIR, row.stored_name);
+      if (fs.existsSync(filePath)) return fs.readFileSync(filePath);
+    }
+    return null;
+  }
+
+  // أرشيف هرمي: السنة ← المنشأة ← الأقسام ← الشهر
+  route('GET', '/api/reports/archive', {}, async (ctx) => {
+    const site = siteFilter(ctx.user, ctx.query.site || '');
+    const rows = await db.prepare(`
+      SELECT w.id, w.site_id, s.name_ar AS site_name, w.department, w.created_at
+      FROM work_orders w
+      LEFT JOIN sites s ON s.id = w.site_id
+      WHERE w.archived = 0${site.sql}
+      ORDER BY w.created_at DESC
+    `).all(...site.params);
+
+    const hasBefore = new Set();
+    const hasAfter = new Set();
+    if (rows.length) {
+      const chunkSize = 250;
+      for (let i = 0; i < rows.length; i += chunkSize) {
+        const ids = rows.slice(i, i + chunkSize).map((r) => r.id);
+        const atts = await db.prepare(`
+          SELECT entity_id, category
+          FROM attachments
+          WHERE entity_type = 'work_order'
+            AND category IN ('before', 'after')
+            AND mime LIKE 'image/%'
+            AND entity_id IN (${ids.map(() => '?').join(',')})
+        `).all(...ids);
+        for (const a of atts) {
+          if (a.category === 'before') hasBefore.add(a.entity_id);
+          if (a.category === 'after') hasAfter.add(a.entity_id);
+        }
+      }
+    }
+
+    const yearsMap = new Map();
+    const monthKey = (ms) => new Date(ms + 3 * 3600 * 1000).toISOString().slice(0, 7);
+    const monthLabel = (ym) => {
+      const [y, m] = ym.split('-');
+      return `${ARABIC_MONTHS[Number(m)] || m} ${y}`;
+    };
+
+    for (const r of rows) {
+      if (!r.created_at) continue;
+      const ym = monthKey(Number(r.created_at));
+      const year = Number(ym.slice(0, 4));
+      const sId = r.site_id || 'Unknown';
+      const sName = r.site_name || sId;
+      const dept = departments.canonicalDepartment(r.department) || r.department || 'غير محدد';
+      const wb = hasBefore.has(r.id) ? 1 : 0;
+      const wa = hasAfter.has(r.id) ? 1 : 0;
+
+      if (!yearsMap.has(year)) {
+        yearsMap.set(year, { year, totalOrders: 0, facilities: new Map() });
+      }
+      const yObj = yearsMap.get(year);
+      yObj.totalOrders += 1;
+
+      if (!yObj.facilities.has(sId)) {
+        yObj.facilities.set(sId, { siteId: sId, siteName: sName, totalOrders: 0, months: new Map(), departments: new Map() });
+      }
+      const fObj = yObj.facilities.get(sId);
+      fObj.totalOrders += 1;
+
+      if (!fObj.months.has(ym)) {
+        fObj.months.set(ym, { month: ym, label: monthLabel(ym), count: 0, withBefore: 0, withAfter: 0 });
+      }
+      const fm = fObj.months.get(ym);
+      fm.count += 1;
+      fm.withBefore += wb;
+      fm.withAfter += wa;
+
+      if (!fObj.departments.has(dept)) {
+        fObj.departments.set(dept, { department: dept, totalOrders: 0, months: new Map() });
+      }
+      const dObj = fObj.departments.get(dept);
+      dObj.totalOrders += 1;
+
+      if (!dObj.months.has(ym)) {
+        dObj.months.set(ym, { month: ym, label: monthLabel(ym), count: 0, withBefore: 0, withAfter: 0 });
+      }
+      const dm = dObj.months.get(ym);
+      dm.count += 1;
+      dm.withBefore += wb;
+      dm.withAfter += wa;
+    }
+
+    const years = Array.from(yearsMap.values())
+      .sort((a, b) => b.year - a.year)
+      .map((y) => ({
+        year: y.year,
+        totalOrders: y.totalOrders,
+        facilities: Array.from(y.facilities.values())
+          .sort((a, b) => a.siteName.localeCompare(b.siteName, 'ar'))
+          .map((f) => ({
+            siteId: f.siteId,
+            siteName: f.siteName,
+            totalOrders: f.totalOrders,
+            months: Array.from(f.months.values()).sort((a, b) => b.month.localeCompare(a.month)),
+            departments: Array.from(f.departments.values())
+              .sort((a, b) => b.totalOrders - a.totalOrders)
+              .map((d) => ({
+                department: d.department,
+                totalOrders: d.totalOrders,
+                months: Array.from(d.months.values()).sort((a, b) => b.month.localeCompare(a.month)),
+              })),
+          })),
+      }));
+
+    return { years, generatedAt: Date.now() };
+  });
+
+  // تصدير تقرير Word (.docx) بصور قبل وبعد (3 أوامر عمل لكل صفحة)
+  route('GET', '/api/reports/monthly.docx', {}, async (ctx) => {
+    const report = await buildMonthlyReport(ctx.user, ctx.query.month, ctx.query.site || '', ctx.query.department || '');
+    const [yearStr, monStr] = report.month.split('-');
+    const yearNum = Number(yearStr);
+    const monNum = Number(monStr);
+    const monthName = ARABIC_MONTHS[monNum] || monStr;
+
+    let siteName = 'جميع المنشآت';
+    if (report.site) {
+      const siteRow = await db.prepare('SELECT name_ar FROM sites WHERE id = ?').get(report.site);
+      siteName = (siteRow && siteRow.name_ar) || report.site;
+    }
+
+    const buf = await buildWordReport({
+      siteId: report.site || '',
+      siteName,
+      month: report.month,
+      year: yearNum,
+      department: report.department || '',
+      orders: report.orders,
+      getAttachmentBuffer: readAttachmentBuffer,
+    });
+
+    const deptLabelText = report.department ? report.department : 'جميع الأقسام';
+    const fileName = `تقرير أوامر العمل - ${siteName} - ${deptLabelText} - ${monthName} ${yearNum}.docx`;
+    const safeAscii = `work-orders-${report.site || 'all'}-${report.month}.docx`;
+
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Disposition': `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store',
+    });
+    ctx.res.end(buf);
+    await audit(ctx.user, 'تصدير تقرير Word', 'report', null, `${siteName} | ${deptLabelText} | ${report.month}`, ctx.ip);
   });
 };
