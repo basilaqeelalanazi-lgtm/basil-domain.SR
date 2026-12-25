@@ -489,14 +489,29 @@ module.exports = (route) => {
     const dayEnd = Number(dateTo.slice(8, 10));
     const monthName = ARABIC_MONTHS[monNum] || dateFrom.slice(5, 7);
 
+    const isFullYear = (
+      dateFrom === `${yearNum}-01-01`
+      && dateTo === `${yearNum}-12-31`
+    );
     const isSameFullMonth = (
-      dateFrom.slice(0, 7) === dateTo.slice(0, 7)
+      !isFullYear
+      && dateFrom.slice(0, 7) === dateTo.slice(0, 7)
       && dayStart === 1
       && dayEnd === new Date(yearNum, monNum, 0).getDate()
     );
-    const periodLabel = isSameFullMonth
-      ? `${monthName} ${yearNum}`
-      : (dateFrom === dateTo ? dateFrom : `من ${dateFrom} إلى ${dateTo}`);
+    // إذا كان شهراً كاملاً: يبقى الغلاف "شهر ديسمبر 2026"
+    // إذا كان سنة كاملة: يصبح الغلاف "سنة 2026"
+    // إذا كان نطاقاً مخصصاً: يصبح الغلاف "من YYYY-MM-DD إلى YYYY-MM-DD" بدون كلمة "شهر"
+    const coverPeriodLabel = isFullYear
+      ? `سنة ${yearNum}`
+      : isSameFullMonth
+        ? ''
+        : (dateFrom === dateTo ? `بتاريخ ${dateFrom}` : `من ${dateFrom} إلى ${dateTo}`);
+    const periodLabel = isFullYear
+      ? `سنة ${yearNum}`
+      : isSameFullMonth
+        ? `${monthName} ${yearNum}`
+        : (dateFrom === dateTo ? `بتاريخ ${dateFrom}` : `من ${dateFrom} إلى ${dateTo}`);
 
     const requestedSite = String(body.site || '').trim();
     const requestedDept = String(body.department || '').trim();
@@ -570,7 +585,7 @@ module.exports = (route) => {
       month: monthKey,
       year: yearNum,
       department: deptFilter || '',
-      periodLabel,
+      periodLabel: coverPeriodLabel,
       orders,
       getAttachmentBuffer: readAttachmentBuffer,
     });

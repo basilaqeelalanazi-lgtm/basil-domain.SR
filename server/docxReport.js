@@ -291,14 +291,23 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
     'قسم الكهرباء': coverDeptText,
   };
 
-  // استبدال {{Month}} و{{Year}} داخل المستند والرؤوس والتذييلات
+  // استبدال {{Month}} و{{Year}} وحذف (الشهري) وكلمة "شهر" عند وجود نطاق مخصص أو سنة كاملة
   const xmlTargets = Object.keys(zip.files).filter((f) =>
     f === 'word/document.xml' || /^word\/(?:header|footer)\d+\.xml$/.test(f),
   );
   for (const name of xmlTargets) {
     const file = zip.file(name);
     if (!file) continue;
-    const raw = await file.async('string');
+    let raw = await file.async('string');
+    if (hasCover && name === 'word/document.xml') {
+      // إزالة كلمة (الشهري) من عنوان الغلاف
+      raw = raw.replace(/<w:t xml:space="preserve"> \(<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>الشهري<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t xml:space="preserve">\) <\/w:t>/, '<w:t xml:space="preserve"> </w:t>');
+      raw = raw.replace(/\(الشهري\)/g, '');
+      // إزالة كلمة "شهر " قبل {{Month}} إذا كان التقرير سنة كاملة أو نطاق تاريخ مخصص
+      if (customPeriod) {
+        raw = raw.replace(/(<w:t xml:space="preserve">)شهر (<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>\{\{Month\}\})/, '$1$2');
+      }
+    }
     zip.file(name, replacePlaceholders(raw, replacements));
   }
 
