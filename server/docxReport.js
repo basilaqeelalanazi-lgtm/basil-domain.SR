@@ -376,9 +376,6 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
   bodyParts.push(buildParagraphXml(reportTitle, {
     sizePt: 13.5, bold: true, align: 'center', dir: 'rtl', spaceAfterPt: 2, pageBreakBefore: hasCover,
   }));
-  bodyParts.push(buildParagraphXml(`الفترة: ${displayPeriod} | عدد الطلبات: ${total}`, {
-    sizePt: 9, align: 'center', dir: 'rtl', color: '475569', spaceAfterPt: 2,
-  }));
   bodyParts.push(buildParagraphXml('─'.repeat(55), {
     sizePt: 7, align: 'center', dir: 'rtl', color: '94A3B8', spaceAfterPt: 3,
   }));
