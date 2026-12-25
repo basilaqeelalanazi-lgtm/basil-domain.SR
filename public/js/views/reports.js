@@ -61,6 +61,9 @@ export async function render(el, ctx) {
   let genSite = site || (allowedSites.length === 1 ? allowedSites[0].id : '');
   let genDept = '';
   let genBusy = false;
+  let idxSite = '';
+  let idxYear = null;
+  let idxDept = '';
 
   function formatBytes(n) {
     const b = Number(n) || 0;
@@ -356,17 +359,98 @@ export async function render(el, ctx) {
     const deptOptions = REPORT_DEPARTMENTS;
     const selectedDept = canonicalDepartment(genDept) || genDept;
 
-    // تجميع التقارير المحفوظة حسب السنة <- المنشأة
-    const savedYearsMap = new Map();
+    // فهرس منظم: المنشأة <- السنة <- القسم <- الملفات
+    const savedTree = new Map();
     for (const r of savedItems) {
-      const y = r.year || (r.month ? Number(String(r.month).slice(0, 4)) : 0);
-      if (!savedYearsMap.has(y)) savedYearsMap.set(y, new Map());
-      const fMap = savedYearsMap.get(y);
       const sKey = r.site_name || 'جميع المنشآت';
-      if (!fMap.has(sKey)) fMap.set(sKey, []);
-      fMap.get(sKey).push(r);
+      const yKey = Number(r.year || (r.month ? String(r.month).slice(0, 4) : 0));
+      const dKey = r.department ? (deptLabel(r.department) || r.department) : 'جميع الأقسام';
+      if (!savedTree.has(sKey)) savedTree.set(sKey, new Map());
+      const yMap = savedTree.get(sKey);
+      if (!yMap.has(yKey)) yMap.set(yKey, new Map());
+      const dMap = yMap.get(yKey);
+      if (!dMap.has(dKey)) dMap.set(dKey, []);
+      dMap.get(dKey).push(r);
     }
-    const savedYearsList = Array.from(savedYearsMap.entries()).sort((a, b) => b[0] - a[0]);
+
+    // التحقق من صلاحية المسار الحالي بعد الحذف أو التحديث
+    if (idxSite && !savedTree.has(idxSite)) { idxSite = ''; idxYear = null; idxDept = ''; }
+    if (idxSite && idxYear !== null && !savedTree.get(idxSite).has(idxYear)) { idxYear = null; idxDept = ''; }
+    if (idxSite && idxYear !== null && idxDept && !savedTree.get(idxSite).get(idxYear).has(idxDept)) { idxDept = ''; }
+
+    const countSiteFiles = (yMap) => {
+      let total = 0;
+      for (const dMap of yMap.values()) for (const arr of dMap.values()) total += arr.length;
+      return total;
+    };
+    const countYearFiles = (dMap) => {
+      let total = 0;
+      for (const arr of dMap.values()) total += arr.length;
+      return total;
+    };
+
+    const folderCard = (attrs, iconName, title, count, subText = '') => `
+      <button type="button" ${attrs} style="display:flex;align-items:center;gap:12px;text-align:right;padding:14px 16px;border:1px solid var(--border, #e2e8f0);border-radius:12px;background:var(--surface, #fff);cursor:pointer;width:100%;transition:border-color .15s,box-shadow .15s">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:var(--surface-2, #f1f5f9);color:var(--primary, #0284c7);flex-shrink:0">${icon(iconName)}</span>
+        <span style="min-width:0;flex:1">
+          <span style="display:block;font-weight:700;font-size:14px;color:var(--text, #0f172a)">${esc(title)}</span>
+          ${subText ? `<span style="display:block;font-size:11.5px;color:var(--muted, #64748b);margin-top:2px">${esc(subText)}</span>` : ''}
+        </span>
+        <span class="badge badge-sky">${fmtNum(count)} ملف</span>
+      </button>`;
+
+    const breadcrumbParts = [
+      `<button type="button" class="btn btn-sm" data-idx-crumb="root" style="padding:4px 10px">${icon('folder')} التقارير المحفوظة</button>`,
+    ];
+    if (idxSite) {
+      breadcrumbParts.push(`<span class="text-muted">‹</span><button type="button" class="btn btn-sm" data-idx-crumb="site" style="padding:4px 10px">${icon('building')} ${esc(idxSite)}</button>`);
+    }
+    if (idxSite && idxYear !== null) {
+      breadcrumbParts.push(`<span class="text-muted">‹</span><button type="button" class="btn btn-sm" data-idx-crumb="year" style="padding:4px 10px">${icon('calendar')} سنة ${esc(String(idxYear))}</button>`);
+    }
+    if (idxSite && idxYear !== null && idxDept) {
+      breadcrumbParts.push(`<span class="text-muted">‹</span><span class="badge badge-slate" style="padding:5px 10px;font-size:12px">${esc(idxDept)}</span>`);
+    }
+
+    let indexBodyHtml = '';
+    if (!savedItems.length) {
+      indexBodyHtml = emptyState({ iconName: 'folder', title: 'لا توجد تقارير محفوظة بعد', sub: 'استخدم النموذج بالأعلى لإنشاء أول تقرير وحفظه تلقائياً.' });
+    } else if (!idxSite) {
+      const siteEntries = Array.from(savedTree.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ar'));
+      indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">
+        ${siteEntries.map(([sName, yMap]) => folderCard(`data-idx-site="${esc(sName)}"`, 'building', sName, countSiteFiles(yMap), `${fmtNum(yMap.size)} سنة`)).join('')}
+      </div>`;
+    } else if (idxYear === null) {
+      const yearEntries = Array.from(savedTree.get(idxSite).entries()).sort((a, b) => b[0] - a[0]);
+      indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">
+        ${yearEntries.map(([yr, dMap]) => folderCard(`data-idx-year="${yr}"`, 'calendar', `سنة ${yr}`, countYearFiles(dMap), `${fmtNum(dMap.size)} قسم`)).join('')}
+      </div>`;
+    } else if (!idxDept) {
+      const deptEntries = Array.from(savedTree.get(idxSite).get(idxYear).entries()).sort((a, b) => a[0].localeCompare(b[0], 'ar'));
+      indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px">
+        ${deptEntries.map(([dName, rows]) => folderCard(`data-idx-dept="${esc(dName)}"`, 'folder', dName, rows.length, `سنة ${idxYear}`)).join('')}
+      </div>`;
+    } else {
+      const rows = savedTree.get(idxSite).get(idxYear).get(idxDept) || [];
+      indexBodyHtml = `<div class="table-wrap"><table class="data">
+        <thead><tr>
+          <th>التقرير</th><th>الفترة</th><th>الأوامر / الصور</th><th>الحجم</th><th>المنشئ والتاريخ</th><th>الإجراءات</th>
+        </tr></thead>
+        <tbody>${rows.map((r) => `<tr>
+          <td class="cell-main" style="min-width:210px">${esc(r.title)}</td>
+          <td class="cell-nowrap fs-11">${esc(r.month)} (${esc(String(r.day_start || 1))}–${esc(String(r.day_end || 31))})</td>
+          <td class="cell-nowrap fs-11">${fmtNum(r.orders_count)} أمر · ${fmtNum(r.images_count)} صورة</td>
+          <td class="cell-nowrap fs-11">${esc(formatBytes(r.file_size))}</td>
+          <td class="cell-nowrap fs-11">${esc(r.created_by || '—')} · ${esc(fmtDateTime(r.created_at))}</td>
+          <td class="cell-nowrap">
+            <div class="flex-center" style="gap:6px">
+              <button type="button" class="btn btn-sm btn-primary" data-gen-dl="${r.id}">${icon('download')} تحميل</button>
+              <button type="button" class="btn btn-sm" data-gen-del="${r.id}" data-gen-title="${esc(r.title)}" title="حذف">${icon('trash')}</button>
+            </div>
+          </td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+    }
 
     const generatorPanelHtml = `
       <section class="panel" style="padding:18px;margin-bottom:16px;border:1px solid var(--border, #cbd5e1)">
@@ -411,38 +495,14 @@ export async function render(el, ctx) {
 
     const savedReportsHtml = `
       <section class="panel" style="padding:16px;margin-bottom:18px">
-        <div class="flex-center" style="justify-content:space-between;gap:10px;border-bottom:1px solid var(--border, #e2e8f0);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
-          <div style="font-weight:700;font-size:15px">${icon('folder')} التقارير المحفوظة <span class="badge badge-sky" style="margin-right:6px">${fmtNum(savedItems.length)}</span></div>
-        </div>
-        ${savedYearsList.length ? savedYearsList.map(([yr, fMap]) => `
-          <div style="margin-bottom:14px">
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('calendar')} سنة ${esc(String(yr))}</div>
-            ${Array.from(fMap.entries()).map(([fName, rows]) => `
-              <div style="margin-bottom:10px">
-                <div class="fs-12 text-muted" style="font-weight:600;margin-bottom:6px">${icon('building')} ${esc(fName)}</div>
-                <div class="table-wrap"><table class="data">
-                  <thead><tr>
-                    <th>التقرير</th><th>القسم</th><th>الفترة</th><th>الأوامر / الصور</th><th>الحجم</th><th>المنشئ والتاريخ</th><th>الإجراءات</th>
-                  </tr></thead>
-                  <tbody>${rows.map((r) => `<tr>
-                    <td class="cell-main" style="min-width:200px">${esc(r.title)}</td>
-                    <td class="cell-nowrap">${esc(r.department ? (deptLabel(r.department) || r.department) : 'جميع الأقسام')}</td>
-                    <td class="cell-nowrap fs-11">${esc(r.month)} (${esc(String(r.day_start || 1))}–${esc(String(r.day_end || 31))})</td>
-                    <td class="cell-nowrap fs-11">${fmtNum(r.orders_count)} أمر · ${fmtNum(r.images_count)} صورة</td>
-                    <td class="cell-nowrap fs-11">${esc(formatBytes(r.file_size))}</td>
-                    <td class="cell-nowrap fs-11">${esc(r.created_by || '—')} · ${esc(fmtDateTime(r.created_at))}</td>
-                    <td class="cell-nowrap">
-                      <div class="flex-center" style="gap:6px">
-                        <button type="button" class="btn btn-sm btn-primary" data-gen-dl="${r.id}">${icon('download')} تحميل</button>
-                        <button type="button" class="btn btn-sm" data-gen-del="${r.id}" data-gen-title="${esc(r.title)}" title="حذف">${icon('trash')}</button>
-                      </div>
-                    </td>
-                  </tr>`).join('')}</tbody>
-                </table></div>
-              </div>
-            `).join('')}
+        <div class="flex-center" style="justify-content:space-between;gap:10px;border-bottom:1px solid var(--border, #e2e8f0);padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap">
+          <div class="flex-center" style="gap:6px;flex-wrap:wrap">
+            ${breadcrumbParts.join(' ')}
+            <span class="badge badge-sky" style="margin-right:4px">${fmtNum(savedItems.length)}</span>
           </div>
-        `).join('') : emptyState({ iconName: 'folder', title: 'لا توجد تقارير محفوظة بعد', sub: 'استخدم النموذج بالأعلى لإنشاء أول تقرير وحفظه تلقائياً.' })}
+          ${idxSite ? `<button type="button" class="btn btn-sm" id="ar-idx-back">${icon('chevron-right')} رجوع</button>` : ''}
+        </div>
+        ${indexBodyHtml}
       </section>`;
 
     el.innerHTML = `
@@ -529,6 +589,44 @@ export async function render(el, ctx) {
           errorToast(err);
         }
       });
+    });
+
+    el.querySelectorAll('[data-idx-site]').forEach((b) => {
+      b.addEventListener('click', () => {
+        idxSite = b.dataset.idxSite || '';
+        idxYear = null;
+        idxDept = '';
+        paintArchive();
+      });
+    });
+    el.querySelectorAll('[data-idx-year]').forEach((b) => {
+      b.addEventListener('click', () => {
+        idxYear = Number(b.dataset.idxYear);
+        idxDept = '';
+        paintArchive();
+      });
+    });
+    el.querySelectorAll('[data-idx-dept]').forEach((b) => {
+      b.addEventListener('click', () => {
+        idxDept = b.dataset.idxDept || '';
+        paintArchive();
+      });
+    });
+    el.querySelectorAll('[data-idx-crumb]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const level = b.dataset.idxCrumb;
+        if (level === 'root') { idxSite = ''; idxYear = null; idxDept = ''; }
+        else if (level === 'site') { idxYear = null; idxDept = ''; }
+        else if (level === 'year') { idxDept = ''; }
+        paintArchive();
+      });
+    });
+    const idxBack = el.querySelector('#ar-idx-back');
+    if (idxBack) idxBack.addEventListener('click', () => {
+      if (idxDept) idxDept = '';
+      else if (idxYear !== null) idxYear = null;
+      else if (idxSite) idxSite = '';
+      paintArchive();
     });
 
     el.querySelector('#ar-refresh').addEventListener('click', () => {
