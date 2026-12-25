@@ -73,7 +73,13 @@ export async function render(el, ctx) {
     return (state.meta.statuses.find((x) => x.key === key) || {}).ar || key;
   }
 
+  const standaloneArchive = !!ctx.standaloneArchive;
+
   function refreshUrl() {
+    if (standaloneArchive) {
+      history.replaceState(null, '', `#/word-reports${qstring({ year: selectedYear || '', site })}`);
+      return;
+    }
     const qs = mode === 'monthly'
       ? qstring({ mode: 'monthly', month, site, department })
       : mode === 'archive'
@@ -83,6 +89,7 @@ export async function render(el, ctx) {
   }
 
   function modeSwitchHtml() {
+    if (standaloneArchive) return '';
     return `<div class="tabs mr-mode-tabs" style="margin-bottom:14px">
       <button type="button" class="tab ${mode === 'daily' ? 'active' : ''}" data-mode="daily">${icon('calendar')} التقرير اليومي</button>
       <button type="button" class="tab ${mode === 'monthly' ? 'active' : ''}" data-mode="monthly">${icon('reports')} التقرير الشهري لجميع الأقسام (3 ملفات)</button>
