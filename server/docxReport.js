@@ -283,10 +283,12 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
     ? (rawDept.startsWith('قسم ') ? rawDept : `قسم ${rawDept}`)
     : 'جميع الأقسام';
 
+  // الغلاف يعرض "شهر <اسم الشهر> <السنة>" أو "سنة <السنة>" فقط (بدون نطاق تاريخ مخصص)
+  const isFullYearCover = /^سنة\s+\d{4}$/.test(customPeriod);
   const replacements = {
-    '{{Month}}': customPeriod ? customPeriod : monthName,
-    '{{Year}}': customPeriod ? '' : String(yearNum),
-    '{{Yesr}}': customPeriod ? '' : String(yearNum),
+    '{{Month}}': isFullYearCover ? customPeriod : monthName,
+    '{{Year}}': isFullYearCover ? '' : String(yearNum),
+    '{{Yesr}}': isFullYearCover ? '' : String(yearNum),
     '(قسم الكهرباء)': `(${coverDeptText})`,
     'قسم الكهرباء': coverDeptText,
   };
@@ -310,8 +312,8 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
         raw = raw.replace(/مستشفى الظهران العام/g, 'مستشفى الرعاية المديدة');
         raw = raw.replace(/مستشفى الظهران/g, 'مستشفى الرعاية المديدة');
       }
-      // إزالة كلمة "شهر " قبل {{Month}} إذا كان التقرير سنة كاملة أو نطاق تاريخ مخصص
-      if (customPeriod) {
+      // إزالة كلمة "شهر " قبل {{Month}} فقط إذا كان التقرير سنة كاملة
+      if (isFullYearCover) {
         raw = raw.replace(/(<w:t xml:space="preserve">)شهر (<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>\{\{Month\}\})/, '$1$2');
       }
     }
@@ -382,6 +384,9 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
   const bodyParts = [];
   bodyParts.push(buildParagraphXml(reportTitle, {
     sizePt: 13.5, bold: true, align: 'center', dir: 'rtl', spaceAfterPt: 2, pageBreakBefore: hasCover,
+  }));
+  bodyParts.push(buildParagraphXml(`الفترة: ${displayPeriod} | عدد الطلبات: ${total}`, {
+    sizePt: 9, align: 'center', dir: 'rtl', color: '475569', spaceAfterPt: 2,
   }));
   bodyParts.push(buildParagraphXml('─'.repeat(55), {
     sizePt: 7, align: 'center', dir: 'rtl', color: '94A3B8', spaceAfterPt: 3,
