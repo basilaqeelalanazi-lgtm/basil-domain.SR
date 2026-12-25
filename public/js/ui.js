@@ -388,8 +388,8 @@ export async function compressImage(file) {
  * opts: { entityType, entityId, items, reload }
  */
 export function attachmentsSection(container, opts) {
-  const { entityType, entityId, items = [], reload } = opts;
-  const canUpload = canUploadFor(entityType);
+  const { entityType, entityId, items = [], reload, allowUpload = true } = opts;
+  const canUpload = allowUpload && canUploadFor(entityType);
   const limit = entityType === 'work_order' ? (Number(state.perms.attachLimit) || 0) : 0;
   const remaining = limit ? Math.max(0, limit - items.length) : Infinity;
   const limitReached = limit > 0 && remaining <= 0;
@@ -425,7 +425,7 @@ export function attachmentsSection(container, opts) {
     }
   });
 
-  if (!canUpload) return;
+  if (!canUpload && !canUploadFor(entityType)) return;
 
   if (canUploadNow) {
     const input = container.querySelector('[data-att-input]');

@@ -605,6 +605,7 @@ export async function renderDetail(el, ctx) {
       entityId: data.order.id,
       items: otherAttachments(data.attachments),
       reload: load,
+      allowUpload: false,
     });
 
     const attachBtn = el.querySelector('#btn-attach');
