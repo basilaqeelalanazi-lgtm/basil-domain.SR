@@ -1,5 +1,5 @@
-import { api, qstring, download } from '../api.js';
-import { dataText, deptLabel } from '../i18n.js';
+import { api, qstring, download, loadLookups } from '../api.js';
+import { dataText, deptLabel, canonicalDepartment, buildDepartmentOptions } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDateTime, todayKey } from '../utils.js';
 import {
@@ -56,18 +56,10 @@ export async function render(el, ctx) {
     return `${b} B`;
   }
 
-  function getArchiveDepartments(targetSite) {
-    const set = new Set();
-    for (const y of (archiveData && archiveData.years) || []) {
-      for (const f of y.facilities || []) {
-        if (targetSite && f.siteId !== targetSite) continue;
-        for (const d of f.departments || []) {
-          if (d.department) set.add(d.department);
-        }
-      }
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
-  }
+  let lookups = { contractors: [], departments: [] };
+  const woDepartments = () => buildDepartmentOptions(
+    [...(state.meta.departments || []), ...(lookups.departments || [])],
+  );
 
   function statusLabelAr(key) {
     return (state.meta.statuses.find((x) => x.key === key) || {}).ar || key;
@@ -350,8 +342,9 @@ export async function render(el, ctx) {
     const activeYear = years.find((y) => y.year === selectedYear) || years[0] || null;
     const savedItems = (generatedData && generatedData.items) || [];
     const driveConfigured = !generatedData || generatedData.driveConfigured !== false;
-    const deptOptions = getArchiveDepartments(genSite);
-    if (genDept && !deptOptions.includes(genDept)) deptOptions.unshift(genDept);
+    const deptOptions = woDepartments();
+    const selectedDept = canonicalDepartment(genDept) || genDept;
+    if (selectedDept && !deptOptions.includes(selectedDept)) deptOptions.unshift(selectedDept);
 
     // تجميع التقارير المحفوظة حسب السنة <- المنشأة
     const savedYearsMap = new Map();
@@ -366,46 +359,48 @@ export async function render(el, ctx) {
     const savedYearsList = Array.from(savedYearsMap.entries()).sort((a, b) => b[0] - a[0]);
 
     const generatorPanelHtml = `
-      <section class="panel" style="padding:16px;margin-bottom:16px;border:1px solid var(--border, #cbd5e1)">
-        <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+      <section class="panel" style="padding:18px;margin-bottom:16px;border:1px solid var(--border, #cbd5e1)">
+        <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
           <div>
-            <div style="font-weight:700;font-size:15px">${icon('plus')} إنشاء تقرير Word جديد وحفظه في Google Drive</div>
-            <div class="fs-12 text-muted" style="margin-top:2px">يجمع أوامر العمل مع صور (قبل / بعد) التي رفعها الفنيون، وينشئ ملف Word منسّقاً ويحفظه في Google Drive ويضيفه لقائمة التقارير.</div>
+            <div style="font-weight:700;font-size:15.5px">${icon('plus')} إنشاء تقرير جديد</div>
+            <div class="fs-12 text-muted" style="margin-top:2px">اختر المنشأة والقسم والفترة ليُنشئ ملف Word بصور قبل/بعد ويحفظه تلقائياً هنا وفي Google Drive.</div>
           </div>
           ${driveConfigured
             ? `<span class="badge badge-emerald">${icon('check-circle')} Google Drive متصل</span>`
             : `<span class="badge badge-amber">${icon('alert')} Google Drive غير مفعّل</span>`}
         </div>
-        ${!driveConfigured ? `<div class="fs-12" style="padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;margin-bottom:12px">تخزين Google Drive غير مفعّل حالياً على الخادم. يمكنك استخدام التصدير المباشر من الأرشيف بالأسفل.</div>` : ''}
-        <form id="ar-gen-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        ${!driveConfigured ? `<div class="fs-12" style="padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;margin-bottom:12px">تخزين Google Drive غير مفعّل حالياً على الخادم. يمكنك استخدام التحميل المباشر بالأسفل.</div>` : ''}
+        <form id="ar-gen-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end">
           <div style="display:flex;flex-direction:column;gap:4px">
-            <label class="fs-11 text-muted">الشهر</label>
-            <input type="month" class="input" id="ar-gen-month" value="${esc(genMonth)}" required style="min-width:160px">
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            <label class="fs-11 text-muted">من يوم</label>
-            <input type="number" class="input" id="ar-gen-day-start" min="1" max="31" value="${esc(String(genDayStart))}" style="width:82px">
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            <label class="fs-11 text-muted">إلى يوم</label>
-            <input type="number" class="input" id="ar-gen-day-end" min="1" max="31" value="${esc(String(genDayEnd))}" style="width:82px">
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px;min-width:190px;flex:1">
-            <label class="fs-11 text-muted">المنشأة</label>
+            <label class="fs-12 text-muted" style="font-weight:600">المنشأة</label>
             <select class="input" id="ar-gen-site">
               <option value="">جميع المنشآت</option>
               ${allowedSites.map((x) => `<option value="${esc(x.id)}" ${genSite === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
             </select>
           </div>
-          <div style="display:flex;flex-direction:column;gap:4px;min-width:180px;flex:1">
-            <label class="fs-11 text-muted">القسم</label>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label class="fs-12 text-muted" style="font-weight:600">القسم</label>
             <select class="input" id="ar-gen-dept">
-              <option value="">جميع الأقسام</option>
-              ${deptOptions.map((d) => `<option value="${esc(d)}" ${genDept === d ? 'selected' : ''}>${esc(deptLabel(d) || d)}</option>`).join('')}
+              <option value="">كل الأقسام</option>
+              ${deptOptions.map((d) => `<option value="${esc(d)}" ${selectedDept === d ? 'selected' : ''}>${esc(deptLabel(d) || d)}</option>`).join('')}
             </select>
           </div>
-          <button type="submit" class="btn btn-primary ${genBusy ? 'loading' : ''}" id="ar-gen-btn" ${genBusy || !driveConfigured ? 'disabled' : ''}>
-            ${icon('plus')} ${genBusy ? 'جاري التوليد والحفظ...' : 'توليد التقرير وحفظه في Drive'}
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label class="fs-12 text-muted" style="font-weight:600">الشهر</label>
+            <input type="month" class="input" id="ar-gen-month" value="${esc(genMonth)}" required>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <label class="fs-12 text-muted" style="font-weight:600">من يوم</label>
+              <input type="number" class="input" id="ar-gen-day-start" min="1" max="31" value="${esc(String(genDayStart))}">
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <label class="fs-12 text-muted" style="font-weight:600">إلى يوم</label>
+              <input type="number" class="input" id="ar-gen-day-end" min="1" max="31" value="${esc(String(genDayEnd))}">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary ${genBusy ? 'loading' : ''}" id="ar-gen-btn" style="height:38px;justify-content:center" ${genBusy || !driveConfigured ? 'disabled' : ''}>
+            ${icon('plus')} ${genBusy ? 'جاري الإنشاء...' : 'إنشاء وحفظ في Drive'}
           </button>
         </form>
       </section>`;
@@ -503,8 +498,8 @@ export async function render(el, ctx) {
 
     el.innerHTML = `
       ${viewHeader({
-        title: 'تقارير Word — الأرشيف السنوي',
-        sub: 'توليد تقارير Word من صور قبل/بعد وحفظها في Google Drive أو تحميلها مباشرة',
+        title: standaloneArchive ? 'التقارير' : 'تقارير Word — الأرشيف السنوي',
+        sub: 'توليد تقارير Word من صور قبل/بعد وحفظها هنا وفي Google Drive',
         actions: `<button type="button" class="btn btn-sm" id="ar-refresh">${icon('refresh')} تحديث</button>`,
       })}
       ${modeSwitchHtml()}
@@ -512,19 +507,22 @@ export async function render(el, ctx) {
       ${generatorPanelHtml}
       ${savedReportsHtml}
 
-      <div style="font-weight:700;font-size:14.5px;margin:20px 0 10px">${icon('download')} التصدير المباشر حسب السنة ← المنشأة ← الأقسام</div>
-      <div class="toolbar" style="margin-bottom:14px">
-        <div class="flex-center gap-2" style="flex-wrap:wrap">
-          <label class="fs-12 text-muted">تصفية المنشأة</label>
-          <select class="input" id="ar-site" style="max-width:240px">
-            <option value="">كل المنشآت</option>
-            ${allowedSites.map((x) => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
-          </select>
+      <details class="panel" style="padding:12px 16px;margin-top:16px">
+        <summary style="cursor:pointer;font-weight:700;font-size:13.5px;user-select:none">${icon('download')} تحميل مباشر بدون حفظ في Drive (الأرشيف السنوي)</summary>
+        <div style="margin-top:14px">
+          <div class="toolbar" style="margin-bottom:14px">
+            <div class="flex-center gap-2" style="flex-wrap:wrap">
+              <label class="fs-12 text-muted">تصفية المنشأة</label>
+              <select class="input" id="ar-site" style="max-width:240px">
+                <option value="">كل المنشآت</option>
+                ${allowedSites.map((x) => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          ${yearFoldersHtml}
+          ${facilitiesHtml}
         </div>
-      </div>
-
-      ${yearFoldersHtml}
-      ${facilitiesHtml}
+      </details>
       <div class="fs-11 text-muted mt-3">تم التحديث: ${esc(fmtDateTime(archiveData.generatedAt))}</div>`;
 
     bindModeSwitch();
@@ -757,10 +755,12 @@ export async function render(el, ctx) {
         monthlyData = await api.get(`/api/reports/monthly${qstring({ month, site, department })}`);
         paintMonthly();
       } else if (mode === 'archive') {
-        const [arch, gen] = await Promise.all([
+        const [lk, arch, gen] = await Promise.all([
+          loadLookups().catch(() => ({ contractors: [], departments: [] })),
           api.get(`/api/reports/archive${qstring({ site })}`),
           api.get(`/api/reports/generated${qstring({ site })}`),
         ]);
+        lookups = lk || { contractors: [], departments: [] };
         archiveData = arch;
         generatedData = gen;
         paintArchive();

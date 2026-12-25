@@ -268,10 +268,17 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
     zip = createMinimalDocxZip();
   }
 
+  const rawDept = String(department || '').trim();
+  const coverDeptText = rawDept
+    ? (rawDept.startsWith('قسم ') ? rawDept : `قسم ${rawDept}`)
+    : 'جميع الأقسام';
+
   const replacements = {
     '{{Month}}': monthName,
     '{{Year}}': String(yearNum),
     '{{Yesr}}': String(yearNum),
+    '(قسم الكهرباء)': `(${coverDeptText})`,
+    'قسم الكهرباء': coverDeptText,
   };
 
   // استبدال {{Month}} و{{Year}} داخل المستند والرؤوس والتذييلات
