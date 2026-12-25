@@ -283,7 +283,8 @@ function canAccess(user, method, pathname) {
     if (method === 'POST') {
       return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname)
         || (pathname === '/api/attachments' && canSection(user, 'work-orders'))
-        || pathname === '/api/translate';
+        || pathname === '/api/translate'
+        || pathname === '/api/tts';
     }
     if (method === 'DELETE') {
       return pathname === '/api/auth/avatar'

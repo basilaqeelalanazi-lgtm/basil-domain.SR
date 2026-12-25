@@ -10,6 +10,7 @@ const LANG_LOCALE = {
 
 const queue = [];
 let speaking = false;
+let currentAudio = null;
 let voicesCache = [];
 
 function loadVoices() {
@@ -26,7 +27,7 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
 }
 
 export function isVoiceSupported() {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  return typeof window !== 'undefined' && (typeof Audio !== 'undefined' || 'speechSynthesis' in window);
 }
 
 export function isVoiceEnabled() {
@@ -37,21 +38,31 @@ export function isVoiceEnabled() {
   }
 }
 
+function stopCurrent() {
+  if (currentAudio) {
+    try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (_) { /* ignore */ }
+    currentAudio = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+  }
+}
+
 export function setVoiceEnabled(enabled) {
   try {
     localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0');
   } catch (_) { /* ignore */ }
-  if (!enabled && isVoiceSupported()) {
+  if (!enabled) {
     queue.length = 0;
     speaking = false;
-    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+    stopCurrent();
   }
 }
 
 export function toggleVoice() {
   const next = !isVoiceEnabled();
   setVoiceEnabled(next);
-  if (next && isVoiceSupported()) {
+  if (next) {
     speakText(
       L(
         'تم تفعيل التنبيهات الصوتية لأوامر العمل.',
@@ -68,12 +79,11 @@ export function toggleVoice() {
 function spellDigits(value, sep) {
   const s = String(value ?? '').trim();
   if (!s) return '';
-  // إذا كانت القيمة أرقاماً فقط، ننطقها خانة بخانة لوضوح أعلى
   if (/^\d+$/.test(s)) return s.split('').join(sep);
   return s;
 }
 
-function pickVoice(lang) {
+function pickFallbackVoice(lang) {
   const voices = voicesCache.length ? voicesCache : loadVoices();
   if (!voices.length) return null;
   const target = (LANG_LOCALE[lang] || 'ar-SA').toLowerCase();
@@ -132,48 +142,80 @@ function buildWorkOrderScript(order, lang) {
   return parts.join(' ');
 }
 
-function flushQueue() {
-  if (speaking || !queue.length || !isVoiceSupported()) return;
-  const text = queue.shift();
-  const lang = getLang();
+function playFallback(text, lang, done) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    done();
+    return;
+  }
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = LANG_LOCALE[lang] || 'ar-SA';
   utter.rate = 0.95;
-  utter.pitch = 1.0;
-
-  const voice = pickVoice(lang);
+  const voice = pickFallbackVoice(lang);
   if (voice) utter.voice = voice;
-
-  speaking = true;
-  utter.onend = () => {
-    speaking = false;
-    setTimeout(flushQueue, 250);
-  };
-  utter.onerror = () => {
-    speaking = false;
-    setTimeout(flushQueue, 250);
-  };
-
+  utter.onend = done;
+  utter.onerror = done;
   try {
     window.speechSynthesis.speak(utter);
   } catch (_) {
-    speaking = false;
+    done();
   }
 }
 
+async function playServerTts(text, lang, done) {
+  let url = null;
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, lang }),
+    });
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (!blob || !blob.size) throw new Error('Empty TTS audio');
+    url = URL.createObjectURL(blob);
+
+    const audio = new Audio(url);
+    currentAudio = audio;
+    const finish = () => {
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      if (currentAudio === audio) currentAudio = null;
+      done();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    await audio.play();
+  } catch (_) {
+    if (url) URL.revokeObjectURL(url);
+    currentAudio = null;
+    playFallback(text, lang, done);
+  }
+}
+
+function flushQueue() {
+  if (speaking || !queue.length) return;
+  const { text, lang } = queue.shift();
+  speaking = true;
+  const done = () => {
+    speaking = false;
+    setTimeout(flushQueue, 200);
+  };
+  playServerTts(text, lang, done);
+}
+
 export function speakText(text, { interrupt = false } = {}) {
-  if (!text || !isVoiceSupported()) return;
+  if (!text) return;
   if (interrupt) {
     queue.length = 0;
     speaking = false;
-    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+    stopCurrent();
   }
-  queue.push(String(text));
+  queue.push({ text: String(text), lang: getLang() });
   flushQueue();
 }
 
 export function announceWorkOrder(order) {
-  if (!order || !isVoiceEnabled() || !isVoiceSupported()) return;
+  if (!order || !isVoiceEnabled()) return;
   const lang = getLang();
   const text = buildWorkOrderScript(order, lang);
   speakText(text);

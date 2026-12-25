@@ -45,7 +45,7 @@ for (const mod of [
   './api/auth', './api/lookups', './api/sites', './api/dashboard', './api/workorders',
   './api/visits', './api/contractors', './api/contracts', './api/attachments',
   './api/users', './api/activity', './api/reports', './api/legacy', './api/drive', './api/translate',
-  './api/events', './api/warehouse',
+  './api/events', './api/warehouse', './api/tts',
 ]) {
   require(mod)(addRoute);
 }
@@ -232,7 +232,7 @@ async function handleApi(req, res, url) {
       if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
         && res.statusCode >= 200 && res.statusCode < 400
         && (!p.startsWith('/api/auth') || p === '/api/auth/avatar')
-        && !p.startsWith('/api/translate') && !p.startsWith('/api/events')) {
+        && !p.startsWith('/api/translate') && !p.startsWith('/api/events') && !p.startsWith('/api/tts')) {
         invalidateData();
         const rawCid = req.headers['x-client-id'];
         const cid = typeof rawCid === 'string' ? rawCid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || null : null;
