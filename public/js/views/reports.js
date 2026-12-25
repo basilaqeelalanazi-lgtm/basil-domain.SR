@@ -19,6 +19,21 @@ const MONTHLY_SLOTS = [
   { key: 'after', label: 'بعد' },
 ];
 
+const REPORT_DEPARTMENTS = [
+  'كهرباء',
+  'ميكانيكا',
+  'تكييف',
+  'إلكترونيات',
+  'سباكة',
+  'نجار',
+  'صباغ',
+  'بناء',
+  'لحام',
+  'أجهزة منزلية',
+  'غازات طبية',
+  'أخرى',
+];
+
 export async function render(el, ctx) {
   const canWordReports = !!state.perms.canWordReports;
   let mode = (ctx.query.mode === 'archive' && canWordReports)
@@ -342,9 +357,8 @@ export async function render(el, ctx) {
     const activeYear = years.find((y) => y.year === selectedYear) || years[0] || null;
     const savedItems = (generatedData && generatedData.items) || [];
     const driveConfigured = !generatedData || generatedData.driveConfigured !== false;
-    const deptOptions = woDepartments();
+    const deptOptions = REPORT_DEPARTMENTS;
     const selectedDept = canonicalDepartment(genDept) || genDept;
-    if (selectedDept && !deptOptions.includes(selectedDept)) deptOptions.unshift(selectedDept);
 
     // تجميع التقارير المحفوظة حسب السنة <- المنشأة
     const savedYearsMap = new Map();
