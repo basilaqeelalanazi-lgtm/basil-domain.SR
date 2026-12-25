@@ -523,6 +523,15 @@ export async function render(el, ctx) {
     const genToEl = el.querySelector('#ar-gen-to');
     const genSiteEl = el.querySelector('#ar-gen-site');
     const genDeptEl = el.querySelector('#ar-gen-dept');
+    const openDatePicker = (inp) => {
+      if (!inp) return;
+      inp.style.cursor = 'pointer';
+      inp.addEventListener('click', () => {
+        try { if (typeof inp.showPicker === 'function') inp.showPicker(); } catch (_) {}
+      });
+    };
+    openDatePicker(genFromEl);
+    openDatePicker(genToEl);
     if (genFromEl) genFromEl.addEventListener('change', (e) => { genDateFrom = e.target.value || `${todayKey().slice(0, 7)}-01`; });
     if (genToEl) genToEl.addEventListener('change', (e) => { genDateTo = e.target.value || todayKey(); });
     if (genSiteEl) genSiteEl.addEventListener('change', (e) => {
