@@ -302,8 +302,8 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
     if (!file) continue;
     let raw = await file.async('string');
     if (hasCover && name === 'word/document.xml') {
-      // إزالة كلمة (الشهري) من عنوان الغلاف
-      raw = raw.replace(/<w:t xml:space="preserve"> \(<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>الشهري<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t xml:space="preserve">\) <\/w:t>/, '<w:t xml:space="preserve"> </w:t>');
+      // إزالة كلمة (الشهري) من عنوان الغلاف ووضع اسم المنشأة في سطر جديد
+      raw = raw.replace(/<w:t xml:space="preserve"> \(<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>الشهري<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t xml:space="preserve">\) <\/w:t>/, '<w:br/>');
       raw = raw.replace(/\(الشهري\)/g, '');
       // استبدال "مستشفى الظهران العام" باسم المنشأة الجديد "مستشفى الرعاية المديدة"
       if (siteId === 'Dhahran') {
