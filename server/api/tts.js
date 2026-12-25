@@ -3,7 +3,7 @@
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 const util = require('../util');
 
-// أفضل الأصوات العصبية الرسمية المجانية لكل لغة مدعومة في النظام
+// الأصوات العصبية الرسمية المعتمدة لكل لغة مدعومة في النظام
 const VOICES = {
   ar: 'ar-AE-HamdanNeural',              // عربي خليجي رجالي رسمي (حمدان)
   en: 'en-US-AndrewMultilingualNeural',  // إنجليزي أمريكي طبيعي جداً (أندرو)
@@ -12,8 +12,19 @@ const VOICES = {
 };
 
 const MAX_TEXT = 600;
-const MAX_CACHE = 40;
+const MAX_CACHE = 80;
+const MAX_ATTEMPTS = 3;
 const audioCache = new Map();
+const inFlight = new Map();
+
+function sanitizeText(str) {
+  return String(str || '')
+    // إزالة محارف التحكم غير الصالحة في XML 1.0 حتى لا يرفض الخادم SSML
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_TEXT);
+}
 
 function escapeXml(str) {
   return String(str)
@@ -39,47 +50,83 @@ function cacheSet(key, buf) {
   }
 }
 
+function isValidMp3(buf) {
+  if (!buf || buf.length < 256) return false;
+  // MP3 قد يبدأ بـ ID3 أو إطار MPEG sync (0xFF 0xE0..0xFF)
+  const b0 = buf[0];
+  const b1 = buf[1];
+  const isId3 = b0 === 0x49 && b1 === 0x44 && buf[2] === 0x33;
+  const isFrame = b0 === 0xff && (b1 & 0xe0) === 0xe0;
+  return isId3 || isFrame;
+}
+
+async function synthesizeOnce(text, voice) {
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: 10000,
+    synthesisTimeoutMs: 25000,
+  });
+  try {
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(escapeXml(text));
+
+    const chunks = [];
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('TTS timeout')), 25000);
+      audioStream.on('data', (chunk) => chunks.push(chunk));
+      audioStream.on('end', () => { clearTimeout(timer); resolve(); });
+      audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
+    });
+
+    const buffer = Buffer.concat(chunks);
+    if (!isValidMp3(buffer)) {
+      throw new Error(`Invalid or empty MP3 stream (${buffer.length} bytes)`);
+    }
+    return buffer;
+  } finally {
+    try { tts.close(); } catch (_) { /* ignore */ }
+  }
+}
+
 async function synthesizeBuffer(text, lang) {
   const voice = VOICES[lang] || VOICES.ar;
   const key = `${voice}|${text}`;
   const cached = cacheGet(key);
   if (cached) return { buffer: cached, voice };
 
-  let lastErr;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const tts = new MsEdgeTTS();
-    try {
-      await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-      const { audioStream } = tts.toStream(escapeXml(text), { rate: '0%' });
-
-      const chunks = [];
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('TTS timeout')), 20000);
-        audioStream.on('data', (chunk) => chunks.push(chunk));
-        audioStream.on('end', () => { clearTimeout(timer); resolve(); });
-        audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
-      });
-
-      const buffer = Buffer.concat(chunks);
-      if (!buffer.length) throw new Error('Empty audio stream');
-      cacheSet(key, buffer);
-      return { buffer, voice };
-    } catch (err) {
-      lastErr = err;
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 350));
-      }
-    } finally {
-      try { tts.close(); } catch (_) { /* ignore */ }
-    }
+  if (inFlight.has(key)) {
+    return inFlight.get(key);
   }
-  throw lastErr;
+
+  const job = (async () => {
+    let lastErr;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      try {
+        const buffer = await synthesizeOnce(text, voice);
+        cacheSet(key, buffer);
+        return { buffer, voice };
+      } catch (err) {
+        lastErr = err;
+        console.warn('[tts] attempt', attempt, '/', MAX_ATTEMPTS, 'failed for', voice, '-', err && err.message ? err.message : err);
+        if (attempt < MAX_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, attempt * 450));
+        }
+      }
+    }
+    throw lastErr;
+  })();
+
+  inFlight.set(key, job);
+  try {
+    return await job;
+  } finally {
+    inFlight.delete(key);
+  }
 }
 
 module.exports = (route) => {
   route('POST', '/api/tts', { stream: true }, async (ctx) => {
     const body = await ctx.json();
-    const text = String(body && body.text ? body.text : '').trim().slice(0, MAX_TEXT);
+    const text = sanitizeText(body && body.text ? body.text : '');
     const rawLang = String(body && body.lang ? body.lang : 'ar').toLowerCase();
     const lang = VOICES[rawLang] ? rawLang : 'ar';
 
@@ -95,7 +142,7 @@ module.exports = (route) => {
       });
       ctx.res.end(buffer);
     } catch (err) {
-      console.error('[tts]', lang, err && err.message ? err.message : err);
+      console.error('[tts]', lang, VOICES[lang], err && err.message ? err.message : err);
       throw err;
     }
   });

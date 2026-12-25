@@ -235,7 +235,7 @@ function playFallback(text, lang, done) {
   }
 }
 
-async function fetchTtsBlob(text, lang) {
+async function fetchTtsBuffer(text, lang) {
   const res = await fetch('/api/tts', {
     method: 'POST',
     credentials: 'same-origin',
@@ -249,9 +249,33 @@ async function fetchTtsBlob(text, lang) {
   if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
   const voice = res.headers.get('X-TTS-Voice');
   if (voice) console.info('[tts] voice:', voice);
-  const blob = await res.blob();
-  if (!blob || !blob.size) throw new Error('Empty TTS audio');
-  return blob;
+  const buf = await res.arrayBuffer();
+  if (!buf || buf.byteLength < 256) throw new Error('Empty TTS audio');
+  return buf;
+}
+
+function bufferToDataUrl(buf) {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return `data:audio/mpeg;base64,${btoa(binary)}`;
+}
+
+async function playAudioSrc(src, myToken, onEnded) {
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.src = src;
+  currentAudio = audio;
+  const finish = () => {
+    if (currentAudio === audio) currentAudio = null;
+    onEnded();
+  };
+  audio.onended = finish;
+  audio.onerror = finish;
+  await audio.play();
 }
 
 async function playServerTts(text, lang, myToken, done) {
@@ -264,26 +288,29 @@ async function playServerTts(text, lang, myToken, done) {
     done();
   };
   try {
-    let blob;
+    let buf;
     try {
-      blob = await fetchTtsBlob(text, lang);
+      buf = await fetchTtsBuffer(text, lang);
     } catch (_) {
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 500));
       if (myToken !== playbackToken) { safeDone(); return; }
-      blob = await fetchTtsBlob(text, lang);
+      buf = await fetchTtsBuffer(text, lang);
     }
     if (myToken !== playbackToken) { safeDone(); return; }
-    url = URL.createObjectURL(blob);
 
-    const audio = new Audio(url);
-    currentAudio = audio;
-    const finish = () => {
-      if (currentAudio === audio) currentAudio = null;
-      safeDone();
-    };
-    audio.onended = finish;
-    audio.onerror = finish;
-    await audio.play();
+    const blob = new Blob([buf], { type: 'audio/mpeg' });
+    url = URL.createObjectURL(blob);
+    try {
+      await playAudioSrc(url, myToken, safeDone);
+    } catch (playErr) {
+      if (myToken !== playbackToken) { safeDone(); return; }
+      if (playErr && playErr.name === 'NotSupportedError') {
+        const dataUrl = bufferToDataUrl(buf);
+        await playAudioSrc(dataUrl, myToken, safeDone);
+      } else {
+        throw playErr;
+      }
+    }
   } catch (err) {
     if (myToken !== playbackToken) { safeDone(); return; }
     console.warn('[tts] fallback to browser voice:', lang, err);
