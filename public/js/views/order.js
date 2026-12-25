@@ -506,7 +506,6 @@ export async function renderDetail(el, ctx) {
               ${f ? `<a class="btn btn-sm" href="/api/attachments/${f.id}" title="تنزيل">${icon('download')}</a>` : ''}
               ${canUpload ? `
                 <button type="button" class="btn btn-sm" data-slot-cam="${slot.key}" title="تصوير">${icon('camera')}</button>
-                <button type="button" class="btn btn-sm" data-slot-drive="${slot.key}" title="اختيار من Google Drive">${icon('link')} من Drive</button>
                 <button type="button" class="btn btn-sm ${f ? '' : 'btn-primary'}" data-slot-pick="${slot.key}">${icon('plus')} ${f ? 'استبدال' : 'رفع'}</button>
               ` : ''}
               ${mayDelete ? `<button type="button" class="btn btn-sm btn-danger" data-slot-del="${f.id}" data-name="${esc(f.original_name)}" title="حذف">${icon('trash')}</button>` : ''}
@@ -552,79 +551,6 @@ export async function renderDetail(el, ctx) {
       }
     }
 
-    async function openDrivePicker(slotKey) {
-      const slotMeta = WO_DOC_SLOTS.find((s) => s.key === slotKey);
-      const slotLabel = slotMeta ? slotMeta.label : slotKey;
-      const bodyHtml = `
-        <div style="display:flex;flex-direction:column;gap:10px">
-          <div class="flex-center" style="gap:8px">
-            <input type="search" class="input" id="drv-pick-q" placeholder="ابحث باسم الملف أو المجلد..." style="flex:1">
-            <button type="button" class="btn btn-sm" id="drv-pick-search">${icon('search')} بحث</button>
-          </div>
-          <div id="drv-pick-list" style="max-height:340px;overflow:auto;display:grid;gap:6px">
-            <div class="fs-12 text-muted" style="padding:16px;text-align:center">جارٍ تحميل ملفات Google Drive…</div>
-          </div>
-        </div>`;
-      const m = modal({
-        title: `اختيار من Google Drive — ${slotLabel}`,
-        body: bodyHtml,
-        footer: `<button type="button" class="btn" data-close>إغلاق</button>`,
-      });
-      const listEl = m.el.querySelector('#drv-pick-list');
-      const qInput = m.el.querySelector('#drv-pick-q');
-
-      async function loadDriveList() {
-        listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:16px;text-align:center">جارٍ التحميل…</div>`;
-        try {
-          const q = qInput.value.trim();
-          const res = await api.get(`/api/drive/files${q ? `?q=${encodeURIComponent(q)}` : ''}`);
-          const files = (res.items || []).filter((f) => {
-            const mt = f.mime || '';
-            return mt.startsWith('image/') || mt === 'application/pdf';
-          });
-          if (!files.length) {
-            listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:18px;text-align:center">لا توجد صور أو ملفات PDF مطابقة. تأكد من مزامنة Google Drive من صفحة الملفات.</div>`;
-            return;
-          }
-          listEl.innerHTML = files.slice(0, 80).map((f) => `
-            <div class="flex-center" style="justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border, #e2e8f0);border-radius:8px">
-              <div style="min-width:0;flex:1">
-                <div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
-                <div class="fs-11 text-muted">${esc(f.folder_name || 'المجلد الجذر')}${f.size ? ` · ${esc(fmtBytes(f.size))}` : ''}</div>
-              </div>
-              <button type="button" class="btn btn-sm btn-primary" data-pick-drive-id="${esc(f.id)}">اختيار</button>
-            </div>`).join('');
-          listEl.querySelectorAll('[data-pick-drive-id]').forEach((b) => {
-            b.addEventListener('click', async () => {
-              setLoading(b, true);
-              try {
-                const linked = await api.post('/api/attachments/link-drive', {
-                  entityType: 'work_order',
-                  entityId: data.order.id,
-                  driveFileId: b.dataset.pickDriveId,
-                  category: slotKey,
-                  replace: true,
-                });
-                toast(linked.message || 'تم ربط الملف.', 'success');
-                m.close();
-                await load();
-              } catch (err) {
-                errorToast(err);
-                setLoading(b, false);
-              }
-            });
-          });
-        } catch (err) {
-          listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:16px;text-align:center">تعذر جلب الملفات.</div>`;
-          errorToast(err);
-        }
-      }
-
-      m.el.querySelector('#drv-pick-search').addEventListener('click', loadDriveList);
-      qInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadDriveList(); });
-      loadDriveList();
-    }
-
     container.querySelectorAll('[data-slot-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const inp = container.querySelector(`[data-slot-input="${btn.dataset.slotPick}"]`);
@@ -636,9 +562,6 @@ export async function renderDetail(el, ctx) {
         const inp = container.querySelector(`[data-slot-cam-input="${btn.dataset.slotCam}"]`);
         if (inp) inp.click();
       });
-    });
-    container.querySelectorAll('[data-slot-drive]').forEach((btn) => {
-      btn.addEventListener('click', () => openDrivePicker(btn.dataset.slotDrive));
     });
     container.querySelectorAll('[data-slot-input]').forEach((inp) => {
       inp.addEventListener('change', () => { handleSlotUpload(inp.dataset.slotInput, inp.files); inp.value = ''; });
