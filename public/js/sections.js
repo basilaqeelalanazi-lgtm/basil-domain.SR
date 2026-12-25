@@ -6,6 +6,7 @@ export const SECTION_DEFS = [
   { key: 'contracts', group: 'المقاولات', label: 'العقود' },
   { key: 'visits', group: 'المقاولات', label: 'زيارات المقاولين' },
   { key: 'reports', group: 'التحليلات والإدارة', label: 'التقارير اليومية' },
+  { key: 'word-reports', group: 'التحليلات والإدارة', label: 'تقارير Word (الأرشيف السنوي)' },
   { key: 'activity', group: 'التحليلات والإدارة', label: 'سجل العمليات' },
   { key: 'users', group: 'التحليلات والإدارة', label: 'المستخدمون والصلاحيات' },
   { key: 'import-legacy', group: 'التحليلات والإدارة', label: 'استيراد البيانات' },

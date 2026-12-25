@@ -276,6 +276,9 @@ module.exports = (route) => {
 
   // أرشيف هرمي: السنة ← المنشأة ← الأقسام ← الشهر
   route('GET', '/api/reports/archive', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
     const site = siteFilter(ctx.user, ctx.query.site || '');
     const rows = await db.prepare(`
       SELECT w.id, w.site_id, s.name_ar AS site_name, w.department, w.created_at
@@ -385,6 +388,9 @@ module.exports = (route) => {
 
   // تصدير تقرير Word (.docx) بصور قبل وبعد (3 أوامر عمل لكل صفحة)
   route('GET', '/api/reports/monthly.docx', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
     const report = await buildMonthlyReport(ctx.user, ctx.query.month, ctx.query.site || '', ctx.query.department || '');
     const [yearStr, monStr] = report.month.split('-');
     const yearNum = Number(yearStr);

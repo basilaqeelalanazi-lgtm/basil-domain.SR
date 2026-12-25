@@ -17,7 +17,7 @@ const ROLE_LABELS = {
 const MAX_WO_ATTACHMENTS = 4;
 const MAX_WO_ATTACHMENTS_LIMIT = 50;
 
-const SECTION_KEYS = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'activity', 'users', 'import-legacy'];
+const SECTION_KEYS = ['dashboard', 'work-orders', 'warehouse', 'contractors', 'contracts', 'visits', 'reports', 'word-reports', 'activity', 'users', 'import-legacy'];
 const ADMIN_ONLY_SECTIONS = new Set(['users', 'import-legacy']);
 const ADMIN_ALWAYS_SECTIONS = new Set();
 const SECTION_SET = new Set(SECTION_KEYS);
@@ -53,7 +53,8 @@ function deriveLegacySections({ role, isOwner = false, showDashboard = false, sh
   const hidden = new Set(parseList(hiddenSections));
   let base;
   if (role === ROLES.ADMIN) {
-    base = SECTION_KEYS.slice();
+    // تقارير Word والأرشيف السنوي لمدير ميثاق (المالك) فقط افتراضياً
+    base = SECTION_KEYS.filter((k) => k !== 'word-reports');
   } else if (role === ROLES.TECHNICIAN) {
     base = ['work-orders'];
   } else if (role === ROLES.STORE_MANAGER) {
@@ -91,6 +92,12 @@ function hiddenSectionBlock(user, pathname) {
   const allowed = allowedSections(user);
   // السماح بجلب مواد المستودع من داخل صفحة أمر العمل لمن لديه صلاحية أوامر العمل
   if (/^\/api\/warehouse\/items(?:\/\d+)?$/.test(pathname) && allowed.has('work-orders')) return false;
+  // تقارير Word والأرشيف السنوي محمية بصلاحية مستقلة (word-reports) لمدير ميثاق ومن يمنحها لهم
+  if (/^\/api\/reports\/(?:archive|monthly\.docx)(?:\/|$)/.test(pathname)) {
+    return !allowed.has('word-reports');
+  }
+  // السماح بالوصول إلى التقرير الشهري إذا كان لدى المستخدم صلاحية تقارير Word
+  if (pathname === '/api/reports/monthly' && allowed.has('word-reports')) return false;
   for (const [key, re] of SECTION_APIS) {
     if (re.test(pathname) && !allowed.has(key)) return true;
   }
@@ -249,7 +256,8 @@ function permissionsPayload(user) {
     showDashboard: allowed.has('dashboard'),
     showWarehouse: allowed.has('warehouse'),
     showContractors: allowed.has('contractors') || allowed.has('contracts') || allowed.has('visits'),
-    showAdmin: allowed.has('reports') || allowed.has('activity') || (user.role === ROLES.ADMIN && (allowed.has('users') || allowed.has('import-legacy'))),
+    canWordReports: allowed.has('word-reports'),
+    showAdmin: allowed.has('reports') || allowed.has('word-reports') || allowed.has('activity') || (user.role === ROLES.ADMIN && (allowed.has('users') || allowed.has('import-legacy'))),
     allowedSections: allowedList,
     hiddenSections: hiddenList,
     attachLimit: workOrderAttachmentLimit(user),
@@ -267,7 +275,7 @@ const TECHNICIAN_GET = [
   /^\/api\/drive\/(?:status|files(?:\/[\w-]+\/content)?)$/,
   /^\/api\/contracts(?:\/\d+)?$/,
   /^\/api\/visits(?:\/(?:schedule|plans|\d+))?$/,
-  /^\/api\/reports\/daily$/,
+  /^\/api\/reports\/(?:daily|monthly|archive|monthly\.docx)$/,
   /^\/api\/activity$/,
   /^\/api\/attachments\/\d+$/,
   /^\/api\/avatar\/\d+$/,

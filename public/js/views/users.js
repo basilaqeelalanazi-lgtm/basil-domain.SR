@@ -38,7 +38,10 @@ function initialUserSections(user) {
   const hidden = new Set(String(user.hidden_sections || '').split(',').map((s) => s.trim()).filter(Boolean));
   const out = new Set();
   if (user.role === 'admin') {
-    for (const s of SECTION_DEFS) if (!hidden.has(s.key)) out.add(s.key);
+    for (const s of SECTION_DEFS) {
+      if (s.key === 'word-reports' && !user.is_owner) continue;
+      if (!hidden.has(s.key)) out.add(s.key);
+    }
   } else if (user.role === 'store_manager') {
     for (const k of ['warehouse', 'work-orders']) if (!hidden.has(k)) out.add(k);
   } else if (user.role === 'technician') {

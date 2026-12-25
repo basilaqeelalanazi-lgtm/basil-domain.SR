@@ -20,7 +20,12 @@ const MONTHLY_SLOTS = [
 ];
 
 export async function render(el, ctx) {
-  let mode = ['monthly', 'archive'].includes(ctx.query.mode) ? ctx.query.mode : 'daily';
+  const canWordReports = !!state.perms.canWordReports;
+  let mode = (ctx.query.mode === 'archive' && canWordReports)
+    ? 'archive'
+    : ctx.query.mode === 'monthly'
+      ? 'monthly'
+      : 'daily';
   let date = ctx.query.date || todayKey();
   let month = ctx.query.month || todayKey().slice(0, 7);
   let site = ctx.query.site || '';
@@ -52,7 +57,7 @@ export async function render(el, ctx) {
     return `<div class="tabs mr-mode-tabs" style="margin-bottom:14px">
       <button type="button" class="tab ${mode === 'daily' ? 'active' : ''}" data-mode="daily">${icon('calendar')} التقرير اليومي</button>
       <button type="button" class="tab ${mode === 'monthly' ? 'active' : ''}" data-mode="monthly">${icon('reports')} التقرير الشهري لجميع الأقسام (3 ملفات)</button>
-      <button type="button" class="tab ${mode === 'archive' ? 'active' : ''}" data-mode="archive">${icon('folder')} تقارير Word (الأرشيف السنوي)</button>
+      ${canWordReports ? `<button type="button" class="tab ${mode === 'archive' ? 'active' : ''}" data-mode="archive">${icon('folder')} تقارير Word (الأرشيف السنوي)</button>` : ''}
     </div>`;
   }
 
@@ -174,7 +179,7 @@ export async function render(el, ctx) {
         title: 'التقرير الشهري لجميع الأقسام',
         sub: 'كل أمر عمل مع ملفاته الثلاثة: ورقة أمر العمل موقعة، قبل، بعد',
         actions: `
-          <button type="button" class="btn btn-primary" id="mr-docx">${icon('download')} تحميل Word (.docx)</button>
+          ${canWordReports ? `<button type="button" class="btn btn-primary" id="mr-docx">${icon('download')} تحميل Word (.docx)</button>` : ''}
           <button type="button" class="btn" id="mr-print">${icon('printer')} طباعة التقرير الشهري</button>
           ${state.perms.canExport ? `<button type="button" class="btn" id="mr-csv">${icon('download')} تصدير CSV</button>` : ''}`,
       })}
