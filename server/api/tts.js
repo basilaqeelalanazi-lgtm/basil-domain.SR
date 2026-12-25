@@ -6,7 +6,7 @@ const util = require('../util');
 // الأصوات العصبية الرسمية المعتمدة لكل لغة مدعومة في النظام
 const VOICES = {
   ar: 'ar-AE-HamdanNeural',              // عربي خليجي رجالي رسمي (حمدان)
-  en: 'en-US-AndrewNeural',              // إنجليزي أمريكي رجالي رسمي ومستقر (أندرو)
+  en: 'en-CA-LiamNeural',                // إنجليزي كندي رجالي طبيعي ومستقر (ليام)
   ur: 'ur-PK-AsadNeural',                // أردو رجالي رسمي (أسد)
   hi: 'hi-IN-MadhurNeural',              // هندي رجالي رسمي (مادهور)
 };
