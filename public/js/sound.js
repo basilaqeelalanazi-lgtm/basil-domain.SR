@@ -1,4 +1,4 @@
-import { getLang, deptLabel, L } from './i18n.js';
+import { getLang, deptLabel, translateTo, L } from './i18n.js';
 
 const STORAGE_KEY = 'sraco-voice-alerts';
 const LANG_LOCALE = {
@@ -99,10 +99,13 @@ function buildWorkOrderScript(order, lang) {
   const sep = lang === 'ar' ? '، ' : ', ';
   const woNum = spellDigits(order.woNumber, sep);
   const ext = spellDigits(lang === 'en' ? (order.locationEn || order.location) : order.location, sep);
-  const desc = lang === 'en' ? (order.descriptionEn || order.description || '') : (order.description || '');
-  const site = order.siteName || order.siteId || '';
+  const rawDesc = lang === 'en' ? (order.descriptionEn || order.description || '') : (order.description || '');
+  const rawSite = order.siteName || order.siteId || '';
+  const rawOffice = lang === 'en' ? (order.officeEn || order.office || '') : (order.office || '');
+  const desc = (lang === 'ur' || lang === 'hi') ? translateTo(rawDesc, lang) : rawDesc;
+  const site = (lang === 'ur' || lang === 'hi') ? translateTo(rawSite, lang) : rawSite;
   const dept = order.department ? deptLabel(order.department) : '';
-  const office = lang === 'en' ? (order.officeEn || order.office || '') : (order.office || '');
+  const office = (lang === 'ur' || lang === 'hi') ? translateTo(rawOffice, lang) : rawOffice;
 
   const parts = [];
   if (lang === 'en') {
@@ -161,18 +164,29 @@ function playFallback(text, lang, done) {
   }
 }
 
+async function fetchTtsBlob(text, lang) {
+  const res = await fetch('/api/tts', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, lang }),
+  });
+  if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+  const blob = await res.blob();
+  if (!blob || !blob.size) throw new Error('Empty TTS audio');
+  return blob;
+}
+
 async function playServerTts(text, lang, done) {
   let url = null;
   try {
-    const res = await fetch('/api/tts', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, lang }),
-    });
-    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (!blob || !blob.size) throw new Error('Empty TTS audio');
+    let blob;
+    try {
+      blob = await fetchTtsBlob(text, lang);
+    } catch (_) {
+      await new Promise((r) => setTimeout(r, 400));
+      blob = await fetchTtsBlob(text, lang);
+    }
     url = URL.createObjectURL(blob);
 
     const audio = new Audio(url);
@@ -185,7 +199,8 @@ async function playServerTts(text, lang, done) {
     audio.onended = finish;
     audio.onerror = finish;
     await audio.play();
-  } catch (_) {
+  } catch (err) {
+    console.error('[tts]', lang, err);
     if (url) URL.revokeObjectURL(url);
     currentAudio = null;
     playFallback(text, lang, done);

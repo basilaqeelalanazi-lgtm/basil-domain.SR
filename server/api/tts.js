@@ -6,7 +6,7 @@ const util = require('../util');
 // أفضل الأصوات العصبية الرسمية المجانية لكل لغة مدعومة في النظام
 const VOICES = {
   ar: 'ar-AE-HamdanNeural',  // عربي خليجي رجالي رسمي (حمدان)
-  en: 'en-US-GuyNeural',     // إنجليزي رجالي رسمي
+  en: 'en-US-AndrewMultilingualNeural', // إنجليزي أمريكي طبيعي جداً (أندرو)
   ur: 'ur-PK-AsadNeural',    // أردو رجالي رسمي
   hi: 'hi-IN-MadhurNeural',  // هندي رجالي رسمي
 };
