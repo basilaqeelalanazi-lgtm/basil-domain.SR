@@ -157,7 +157,7 @@ function toPg(sql) {
   return out;
 }
 
-const ID_INSERT_RE = /^\s*INSERT\s+INTO\s+(users|work_orders|wo_history|notes|attachments|contractors|contracts|visits|legacy_archive|warehouse_items|warehouse_transactions)\b/i;
+const ID_INSERT_RE = /^\s*INSERT\s+INTO\s+(users|work_orders|wo_history|notes|attachments|contractors|contracts|visits|legacy_archive|warehouse_items|warehouse_transactions|generated_reports)\b/i;
 
 function pgInsertNeedsId(sql) {
   return ID_INSERT_RE.test(sql) && !/RETURNING/i.test(sql);
