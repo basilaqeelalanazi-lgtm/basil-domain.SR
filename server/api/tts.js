@@ -5,15 +5,10 @@ const util = require('../util');
 
 // أفضل الأصوات العصبية الرسمية المجانية لكل لغة مدعومة في النظام
 const VOICES = {
-  ar: 'ar-AE-HamdanNeural',       // عربي خليجي رجالي رسمي (حمدان)
-  en: 'en-US-BrianNeural',        // إنجليزي أمريكي رجالي سريع ومستقر (براين)
-  ur: 'ur-PK-AsadNeural',         // أردو رجالي رسمي (أسد)
-  hi: 'hi-IN-MadhurNeural',       // هندي رجالي رسمي (مادهور)
-};
-
-const FALLBACK_VOICES = {
-  en: 'en-US-GuyNeural',
-  ar: 'ar-SA-HamedNeural',
+  ar: 'ar-AE-HamdanNeural',              // عربي خليجي رجالي رسمي (حمدان)
+  en: 'en-US-AndrewMultilingualNeural',  // إنجليزي أمريكي طبيعي جداً (أندرو)
+  ur: 'ur-PK-AsadNeural',                // أردو رجالي رسمي (أسد)
+  hi: 'hi-IN-MadhurNeural',              // هندي رجالي رسمي (مادهور)
 };
 
 const MAX_TEXT = 600;
@@ -51,17 +46,15 @@ async function synthesizeBuffer(text, lang) {
   if (cached) return { buffer: cached, voice };
 
   let lastErr;
-  const attempts = [voice, FALLBACK_VOICES[lang] || voice];
-  for (let i = 0; i < attempts.length; i += 1) {
-    const attemptVoice = attempts[i];
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
     const tts = new MsEdgeTTS();
     try {
-      await tts.setMetadata(attemptVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
       const { audioStream } = tts.toStream(escapeXml(text), { rate: '0%' });
 
       const chunks = [];
       await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('TTS timeout')), 12000);
+        const timer = setTimeout(() => reject(new Error('TTS timeout')), 20000);
         audioStream.on('data', (chunk) => chunks.push(chunk));
         audioStream.on('end', () => { clearTimeout(timer); resolve(); });
         audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
@@ -70,11 +63,11 @@ async function synthesizeBuffer(text, lang) {
       const buffer = Buffer.concat(chunks);
       if (!buffer.length) throw new Error('Empty audio stream');
       cacheSet(key, buffer);
-      return { buffer, voice: attemptVoice };
+      return { buffer, voice };
     } catch (err) {
       lastErr = err;
-      if (i + 1 < attempts.length) {
-        await new Promise((r) => setTimeout(r, 250));
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 350));
       }
     } finally {
       try { tts.close(); } catch (_) { /* ignore */ }
