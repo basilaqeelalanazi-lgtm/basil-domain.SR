@@ -100,10 +100,12 @@ async function multipartRequest(pathname, fd, fallbackMessage) {
   return data;
 }
 
-export async function uploadAttachments(entityType, entityId, files) {
+export async function uploadAttachments(entityType, entityId, files, opts = {}) {
   const fd = new FormData();
   fd.append('entityType', entityType);
   fd.append('entityId', String(entityId));
+  if (opts && opts.category) fd.append('category', opts.category);
+  if (opts && opts.replace) fd.append('replace', '1');
   for (const f of files) fd.append('files', f, f.name);
   return multipartRequest('/api/attachments', fd, 'تعذر رفع الملفات.');
 }

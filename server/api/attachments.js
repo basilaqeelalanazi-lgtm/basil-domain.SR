@@ -24,6 +24,13 @@ const ENTITY_LABELS = {
   work_order: 'أمر عمل', visit: 'زيارة', contract: 'عقد', contractor: 'مقاول',
 };
 
+const WO_CATEGORIES = new Set(['wo_sheet', 'before', 'after']);
+const WO_CATEGORY_LABELS = {
+  wo_sheet: 'ورقة أمر العمل موقعة',
+  before: 'قبل',
+  after: 'بعد',
+};
+
 const ENTITY_SECTIONS = {
   work_order: 'work-orders', visit: 'visits', contract: 'contracts', contractor: 'contractors',
 };
@@ -83,8 +90,14 @@ module.exports = (route) => {
     const { fields, files } = await ctx.multipart();
     const type = util.cleanStr(fields.entityType, 30);
     const entityId = util.toInt(fields.entityId, 0);
+    const rawCat = util.cleanStr(fields.category, 30);
+    const category = (type === 'work_order' && rawCat && WO_CATEGORIES.has(rawCat)) ? rawCat : null;
+    const replaceSlot = Boolean(category && fields.replace === '1');
     if (!ENTITY_LABELS[type]) throw util.badRequest('نوع السجل غير صحيح.');
     if (!entityId) throw util.badRequest('معرّف السجل مطلوب.');
+    if (rawCat && type === 'work_order' && !WO_CATEGORIES.has(rawCat)) {
+      throw util.badRequest('تصنيف المرفق غير صحيح.');
+    }
     if (!files.length) throw util.badRequest('لم يتم اختيار أي ملف.');
 
     const entity = await loadEntity(type, entityId, ctx.user);
@@ -107,10 +120,18 @@ module.exports = (route) => {
     }
     if (!pending.length) throw util.badRequest('الملفات المرفوعة فارغة.');
 
+    let existingInSlot = [];
+    if (category) {
+      existingInSlot = await db.prepare(
+        `SELECT * FROM attachments WHERE entity_type = 'work_order' AND entity_id = ? AND category = ?`,
+      ).all(entityId, category);
+    }
+
     if (type === 'work_order' && ctx.user.role !== perms.ROLES.ADMIN) {
       const limit = perms.workOrderAttachmentLimit(ctx.user);
-      const existing = (await db.prepare(`SELECT COUNT(*) AS c FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).get(entityId)).c;
-      if (limit > 0 && existing + pending.length > limit) {
+      const totalExisting = (await db.prepare(`SELECT COUNT(*) AS c FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).get(entityId)).c;
+      const effectiveExisting = replaceSlot ? Math.max(0, totalExisting - existingInSlot.length) : totalExisting;
+      if (limit > 0 && effectiveExisting + pending.length > limit) {
         throw util.badRequest(`الحد الأقصى لمرفقات أمر العمل ${limit} مرفقات.`);
       }
     }
@@ -130,6 +151,7 @@ module.exports = (route) => {
             entityType: type,
             entityId: String(entityId),
             uploadedBy: String(ctx.user.username).slice(0, 100),
+            ...(category ? { category } : {}),
           },
         });
         if (!up || !up.id) throw new Error('لم يُرجع Drive معرّف الملف.');
@@ -143,11 +165,24 @@ module.exports = (route) => {
       throw new util.HttpError(502, `تعذر رفع الملفات إلى Google Drive: ${err.message}`, 'drive_upload_failed');
     }
 
+    if (replaceSlot && existingInSlot.length) {
+      for (const old of existingInSlot) {
+        await db.prepare('DELETE FROM attachments WHERE id = ?').run(old.id);
+        if (old.stored_name && old.stored_name.startsWith('gdrive:')) {
+          try { await drive.deleteFile(old.stored_name.slice(7)); } catch (err) {
+            console.error('[attachments] تعذر حذف الملف السابق من Drive:', err.message);
+          }
+        } else if (old.stored_name) {
+          try { fs.unlinkSync(path.join(config.UPLOADS_DIR, old.stored_name)); } catch (_) { /* ignore */ }
+        }
+      }
+    }
+
     for (const item of pending) {
       const info = (await db.prepare(`
-        INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(type, entityId, item.original, item.storedName, item.file.mime, item.file.data.length, ctx.user.username, now, null));
+        INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data, category)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(type, entityId, item.original, item.storedName, item.file.mime, item.file.data.length, ctx.user.username, now, null, category));
 
       created.push({
         id: Number(info.lastInsertRowid),
@@ -158,15 +193,117 @@ module.exports = (route) => {
         size: item.file.data.length,
         uploaded_by: ctx.user.username,
         created_at: now,
+        category,
         storage: 'drive',
       });
     }
 
-    await audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، '), ctx.ip);
+    const catNote = category ? ` (${WO_CATEGORY_LABELS[category]})` : '';
+    await audit(ctx.user, 'رفع مرفق', type, entityId, created.map((c) => c.original_name).join('، ') + catNote, ctx.ip);
     return {
       attachments: created,
       storage: 'drive',
-      message: `تم رفع ${created.length} ملف إلى Google Drive.`,
+      message: category
+        ? `تم رفع «${WO_CATEGORY_LABELS[category]}» بنجاح.`
+        : `تم رفع ${created.length} ملف إلى Google Drive.`,
+    };
+  });
+
+  route('POST', '/api/attachments/link-drive', {}, async (ctx) => {
+    const body = await ctx.json();
+    const type = util.cleanStr(body.entityType, 30) || 'work_order';
+    const entityId = util.toInt(body.entityId, 0);
+    const driveFileId = util.cleanStr(body.driveFileId, 200);
+    const rawCat = util.cleanStr(body.category, 30);
+    const category = (type === 'work_order' && rawCat && WO_CATEGORIES.has(rawCat)) ? rawCat : null;
+    const replaceSlot = Boolean(category && body.replace !== false);
+
+    if (type !== 'work_order') throw util.badRequest('الربط من Google Drive متاح لأوامر العمل فقط.');
+    if (!entityId) throw util.badRequest('معرّف أمر العمل مطلوب.');
+    if (!driveFileId || !/^[\w-]+$/.test(driveFileId)) throw util.badRequest('معرّف ملف Google Drive غير صحيح.');
+    if (!category) throw util.badRequest('تصنيف الخانة غير صحيح.');
+
+    const entity = await loadEntity(type, entityId, ctx.user);
+    assertCanUpload(ctx.user, type, entity);
+
+    const driveRow = await db.prepare('SELECT * FROM drive_files WHERE id = ?').get(driveFileId);
+    if (!driveRow) throw util.notFound('الملف غير موجود في فهرس Google Drive. جرّب المزامنة أولاً.');
+    if (driveRow.mime && driveRow.mime.startsWith('application/vnd.google-apps.')) {
+      throw util.badRequest('ملفات Google الأصلية (مستندات/جداول) لا يمكن ربطها كصورة أو PDF.');
+    }
+
+    const storedName = `gdrive:${driveRow.id}`;
+    const existingByStored = await db.prepare('SELECT * FROM attachments WHERE stored_name = ?').get(storedName);
+    if (existingByStored) {
+      if (existingByStored.entity_type === type && Number(existingByStored.entity_id) === entityId) {
+        if (replaceSlot) {
+          await db.prepare(
+            `DELETE FROM attachments WHERE entity_type = 'work_order' AND entity_id = ? AND category = ? AND id <> ?`,
+          ).run(entityId, category, existingByStored.id);
+        }
+        await db.prepare('UPDATE attachments SET category = ? WHERE id = ?').run(category, existingByStored.id);
+        await audit(ctx.user, 'ربط مرفق من Drive', type, entityId, `${driveRow.name} (${WO_CATEGORY_LABELS[category]})`, ctx.ip);
+        return {
+          attachment: { ...existingByStored, category, storage: 'drive' },
+          message: `تم ربط «${driveRow.name}» في خانة «${WO_CATEGORY_LABELS[category]}».`,
+        };
+      }
+      throw util.badRequest('هذا الملف مرتبط بالفعل بسجل آخر.');
+    }
+
+    const existingInSlot = await db.prepare(
+      `SELECT * FROM attachments WHERE entity_type = 'work_order' AND entity_id = ? AND category = ?`,
+    ).all(entityId, category);
+
+    if (ctx.user.role !== perms.ROLES.ADMIN) {
+      const limit = perms.workOrderAttachmentLimit(ctx.user);
+      const totalExisting = (await db.prepare(`SELECT COUNT(*) AS c FROM attachments WHERE entity_type = 'work_order' AND entity_id = ?`).get(entityId)).c;
+      const effectiveExisting = replaceSlot ? Math.max(0, totalExisting - existingInSlot.length) : totalExisting;
+      if (limit > 0 && effectiveExisting + 1 > limit) {
+        throw util.badRequest(`الحد الأقصى لمرفقات أمر العمل ${limit} مرفقات.`);
+      }
+    }
+
+    if (replaceSlot && existingInSlot.length) {
+      for (const old of existingInSlot) {
+        await db.prepare('DELETE FROM attachments WHERE id = ?').run(old.id);
+      }
+    }
+
+    const now = Date.now();
+    const info = await db.prepare(`
+      INSERT INTO attachments (entity_type, entity_id, original_name, stored_name, mime, size, uploaded_by, created_at, data, category)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      type,
+      entityId,
+      String(driveRow.name || 'drive-file').slice(0, 255),
+      storedName,
+      driveRow.mime || 'application/octet-stream',
+      driveRow.size ? Number(driveRow.size) : 0,
+      ctx.user.username,
+      now,
+      null,
+      category,
+    );
+
+    const attachment = {
+      id: Number(info.lastInsertRowid),
+      entity_type: type,
+      entity_id: entityId,
+      original_name: driveRow.name,
+      mime: driveRow.mime || 'application/octet-stream',
+      size: driveRow.size ? Number(driveRow.size) : 0,
+      uploaded_by: ctx.user.username,
+      created_at: now,
+      category,
+      storage: 'drive',
+    };
+
+    await audit(ctx.user, 'ربط مرفق من Drive', type, entityId, `${driveRow.name} (${WO_CATEGORY_LABELS[category]})`, ctx.ip);
+    return {
+      attachment,
+      message: `تم ربط «${driveRow.name}» في خانة «${WO_CATEGORY_LABELS[category]}».`,
     };
   });
 

@@ -367,7 +367,7 @@ module.exports = (route) => {
     `).all(wo.id));
 
     const attachments = (await db.prepare(`
-      SELECT id, original_name, mime, size, uploaded_by, created_at FROM attachments
+      SELECT id, original_name, mime, size, uploaded_by, created_at, category FROM attachments
       WHERE entity_type = 'work_order' AND entity_id = ?
       ORDER BY created_at DESC
     `).all(wo.id));

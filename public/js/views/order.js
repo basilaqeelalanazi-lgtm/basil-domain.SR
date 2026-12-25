@@ -1,13 +1,19 @@
-import { api, loadLookups } from '../api.js';
+import { api, loadLookups, uploadAttachments } from '../api.js';
 import { dataText, L, deptLabel, canonicalDepartment, buildDepartmentOptions } from '../i18n.js';
 import { state, siteName, siteShort, metaLabel } from '../state.js';
 import {
-  esc, icon, fmtDate, fmtDateTime, fmtDayKey, fmtTime, fmtNum, timeAgo,
+  esc, icon, fmtDate, fmtDateTime, fmtDayKey, fmtTime, fmtNum, fmtBytes, timeAgo,
 } from '../utils.js';
 import {
   viewHeader, statusBadge, priorityBadge, visitStatusBadge, emptyState, modal, confirmDialog,
-  toast, errorToast, setLoading, attachmentsSection, printHtml,
+  toast, errorToast, setLoading, attachmentsSection, printHtml, openImageViewer, compressImage,
 } from '../ui.js';
+
+const WO_DOC_SLOTS = [
+  { key: 'wo_sheet', label: 'ورقة أمر العمل موقعة', hint: 'صورة أو PDF لورقة أمر العمل بعد التوقيع', icon: 'file' },
+  { key: 'before', label: 'قبل', hint: 'صورة الحالة قبل بدء العمل', icon: 'camera' },
+  { key: 'after', label: 'بعد', hint: 'صورة الحالة بعد إنجاز العمل', icon: 'check-circle' },
+];
 
 const CHANGE_LABELS = {
   wo_number: 'رقم أمر العمل', site_id: 'الموقع', department: 'القسم', location: 'الموقع/التحويلة',
@@ -408,13 +414,19 @@ export async function renderDetail(el, ctx) {
               <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${canVisits ? '' : ' hidden'}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
               <button type="button" class="tab ${activeTab === 'materials' ? 'active' : ''}" data-tab="materials">${icon('warehouse')} المواد المصروفة <span class="n">${fmtNum((data.materials || []).length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} المرفقات وتقرير الإنجاز <span class="n">${fmtNum(data.attachments.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} الملفات (3 خانات) <span class="n">${countSlots(data.attachments)}/3</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
             <div class="tab-panel ${activeTab === 'notes' ? '' : 'hidden'}" data-panel="notes">${notesHtml()}</div>
             <div class="tab-panel ${activeTab === 'visits' ? '' : 'hidden'}" data-panel="visits">${visitsHtml()}</div>
             <div class="tab-panel ${activeTab === 'materials' ? '' : 'hidden'}" data-panel="materials">${materialsHtml()}</div>
-            <div class="tab-panel ${activeTab === 'files' ? '' : 'hidden'}" data-panel="files"><div id="att-holder"></div></div>
+            <div class="tab-panel ${activeTab === 'files' ? '' : 'hidden'}" data-panel="files">
+              <div id="wo-slots-holder"></div>
+              <details id="wo-other-files-wrap" class="mt-3"${otherAttachments(data.attachments).length ? ' open' : ''}>
+                <summary class="fs-12 text-muted" style="cursor:pointer;font-weight:600;margin-bottom:8px">مرفقات إضافية / قديمة (${fmtNum(otherAttachments(data.attachments).length)})</summary>
+                <div id="att-holder"></div>
+              </details>
+            </div>
           </section>
         </div>
 
@@ -436,6 +448,222 @@ export async function renderDetail(el, ctx) {
     bind();
   }
 
+  function slotMap(items) {
+    const map = { wo_sheet: null, before: null, after: null };
+    for (const a of (items || [])) {
+      if (a.category === 'wo_sheet' && !map.wo_sheet) map.wo_sheet = a;
+      else if (a.category === 'before' && !map.before) map.before = a;
+      else if (a.category === 'after' && !map.after) map.after = a;
+    }
+    return map;
+  }
+
+  function countSlots(items) {
+    const m = slotMap(items);
+    return (m.wo_sheet ? 1 : 0) + (m.before ? 1 : 0) + (m.after ? 1 : 0);
+  }
+
+  function otherAttachments(items) {
+    const m = slotMap(items);
+    const usedIds = new Set([m.wo_sheet?.id, m.before?.id, m.after?.id].filter(Boolean));
+    return (items || []).filter((a) => !usedIds.has(a.id));
+  }
+
+  function renderWoSlots(container) {
+    if (!container) return;
+    const m = slotMap(data.attachments);
+    const canUpload = Boolean(state.perms.canUploadAttachments);
+    const isAdmin = state.user?.role === 'admin';
+    const done = countSlots(data.attachments);
+
+    container.innerHTML = `
+      <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:12px">
+        <div style="font-weight:700;font-size:13.5px">ملفات أمر العمل الثلاثة</div>
+        <span class="badge ${done === 3 ? 'badge-emerald' : 'badge-amber'}">${done}/3 مكتمل</span>
+      </div>
+      <div class="wo-slots-grid">
+        ${WO_DOC_SLOTS.map((slot) => {
+          const f = m[slot.key];
+          const isImg = f && (f.mime || '').startsWith('image/');
+          const mayDelete = f && (isAdmin || (canUpload && f.uploaded_by === state.user?.username && state.perms.canDeleteAttachments));
+          return `<div class="wo-slot-card ${f ? 'has-file' : 'is-empty'}" data-slot="${slot.key}">
+            <div class="wo-slot-head">
+              <div class="flex-center" style="gap:6px">
+                ${icon(slot.icon, 'icon-sm')}
+                <strong>${esc(slot.label)}</strong>
+              </div>
+              <span class="badge ${f ? 'badge-emerald' : 'badge-slate'}">${f ? 'مرفق' : 'ناقص'}</span>
+            </div>
+            <div class="wo-slot-body">
+              ${f ? (isImg
+                ? `<img class="wo-slot-thumb" src="/api/attachments/${f.id}?inline=1" alt="${esc(slot.label)}" loading="lazy" data-slot-view="${f.id}">`
+                : `<a class="wo-slot-doc" href="/api/attachments/${f.id}?inline=1" target="_blank" rel="noopener">${icon('file')}<span>${esc(f.original_name)}</span></a>`)
+                : `<div class="wo-slot-placeholder">${icon(slot.icon)}<span>${esc(slot.hint)}</span></div>`}
+            </div>
+            ${f ? `<div class="wo-slot-meta">${esc(f.original_name)} · ${esc(fmtBytes(f.size))}</div>` : ''}
+            <div class="wo-slot-actions">
+              ${f && isImg ? `<button type="button" class="btn btn-sm" data-slot-view="${f.id}" title="عرض">${icon('eye')} عرض</button>` : ''}
+              ${f ? `<a class="btn btn-sm" href="/api/attachments/${f.id}" title="تنزيل">${icon('download')}</a>` : ''}
+              ${canUpload ? `
+                <button type="button" class="btn btn-sm" data-slot-cam="${slot.key}" title="تصوير">${icon('camera')}</button>
+                <button type="button" class="btn btn-sm" data-slot-drive="${slot.key}" title="اختيار من Google Drive">${icon('link')} من Drive</button>
+                <button type="button" class="btn btn-sm ${f ? '' : 'btn-primary'}" data-slot-pick="${slot.key}">${icon('plus')} ${f ? 'استبدال' : 'رفع'}</button>
+              ` : ''}
+              ${mayDelete ? `<button type="button" class="btn btn-sm btn-danger" data-slot-del="${f.id}" data-name="${esc(f.original_name)}" title="حذف">${icon('trash')}</button>` : ''}
+            </div>
+            ${canUpload ? `
+              <input type="file" accept="image/*,application/pdf" hidden data-slot-input="${slot.key}">
+              <input type="file" accept="image/*" capture="environment" hidden data-slot-cam-input="${slot.key}">
+            ` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="fs-11 text-muted mt-2 hidden" data-slot-status></div>`;
+
+    const byId = new Map((data.attachments || []).map((a) => [String(a.id), a]));
+    const statusEl = container.querySelector('[data-slot-status]');
+
+    container.querySelectorAll('[data-slot-view]').forEach((node) => {
+      node.addEventListener('click', (e) => {
+        e.preventDefault();
+        const att = byId.get(node.dataset.slotView);
+        if (att) openImageViewer(att);
+      });
+    });
+
+    async function handleSlotUpload(slotKey, fileList) {
+      let files = Array.from(fileList || []);
+      if (!files.length) return;
+      let file = files[0];
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = 'جارٍ تجهيز ورفع الملف…';
+      }
+      if ((file.type || '').startsWith('image/') && file.type !== 'image/gif') {
+        file = await compressImage(file);
+      }
+      try {
+        const res = await uploadAttachments('work_order', data.order.id, [file], { category: slotKey, replace: true });
+        toast(res.message || 'تم رفع الملف.', 'success');
+        await load();
+      } catch (err) {
+        errorToast(err);
+        if (statusEl) statusEl.classList.add('hidden');
+      }
+    }
+
+    async function openDrivePicker(slotKey) {
+      const slotMeta = WO_DOC_SLOTS.find((s) => s.key === slotKey);
+      const slotLabel = slotMeta ? slotMeta.label : slotKey;
+      const bodyHtml = `
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="flex-center" style="gap:8px">
+            <input type="search" class="input" id="drv-pick-q" placeholder="ابحث باسم الملف أو المجلد..." style="flex:1">
+            <button type="button" class="btn btn-sm" id="drv-pick-search">${icon('search')} بحث</button>
+          </div>
+          <div id="drv-pick-list" style="max-height:340px;overflow:auto;display:grid;gap:6px">
+            <div class="fs-12 text-muted" style="padding:16px;text-align:center">جارٍ تحميل ملفات Google Drive…</div>
+          </div>
+        </div>`;
+      const m = modal({
+        title: `اختيار من Google Drive — ${slotLabel}`,
+        body: bodyHtml,
+        footer: `<button type="button" class="btn" data-close>إغلاق</button>`,
+      });
+      const listEl = m.el.querySelector('#drv-pick-list');
+      const qInput = m.el.querySelector('#drv-pick-q');
+
+      async function loadDriveList() {
+        listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:16px;text-align:center">جارٍ التحميل…</div>`;
+        try {
+          const q = qInput.value.trim();
+          const res = await api.get(`/api/drive/files${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+          const files = (res.items || []).filter((f) => {
+            const mt = f.mime || '';
+            return mt.startsWith('image/') || mt === 'application/pdf';
+          });
+          if (!files.length) {
+            listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:18px;text-align:center">لا توجد صور أو ملفات PDF مطابقة. تأكد من مزامنة Google Drive من صفحة الملفات.</div>`;
+            return;
+          }
+          listEl.innerHTML = files.slice(0, 80).map((f) => `
+            <div class="flex-center" style="justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border, #e2e8f0);border-radius:8px">
+              <div style="min-width:0;flex:1">
+                <div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
+                <div class="fs-11 text-muted">${esc(f.folder_name || 'المجلد الجذر')}${f.size ? ` · ${esc(fmtBytes(f.size))}` : ''}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-pick-drive-id="${esc(f.id)}">اختيار</button>
+            </div>`).join('');
+          listEl.querySelectorAll('[data-pick-drive-id]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              setLoading(b, true);
+              try {
+                const linked = await api.post('/api/attachments/link-drive', {
+                  entityType: 'work_order',
+                  entityId: data.order.id,
+                  driveFileId: b.dataset.pickDriveId,
+                  category: slotKey,
+                  replace: true,
+                });
+                toast(linked.message || 'تم ربط الملف.', 'success');
+                m.close();
+                await load();
+              } catch (err) {
+                errorToast(err);
+                setLoading(b, false);
+              }
+            });
+          });
+        } catch (err) {
+          listEl.innerHTML = `<div class="fs-12 text-muted" style="padding:16px;text-align:center">تعذر جلب الملفات.</div>`;
+          errorToast(err);
+        }
+      }
+
+      m.el.querySelector('#drv-pick-search').addEventListener('click', loadDriveList);
+      qInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadDriveList(); });
+      loadDriveList();
+    }
+
+    container.querySelectorAll('[data-slot-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = container.querySelector(`[data-slot-input="${btn.dataset.slotPick}"]`);
+        if (inp) inp.click();
+      });
+    });
+    container.querySelectorAll('[data-slot-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = container.querySelector(`[data-slot-cam-input="${btn.dataset.slotCam}"]`);
+        if (inp) inp.click();
+      });
+    });
+    container.querySelectorAll('[data-slot-drive]').forEach((btn) => {
+      btn.addEventListener('click', () => openDrivePicker(btn.dataset.slotDrive));
+    });
+    container.querySelectorAll('[data-slot-input]').forEach((inp) => {
+      inp.addEventListener('change', () => { handleSlotUpload(inp.dataset.slotInput, inp.files); inp.value = ''; });
+    });
+    container.querySelectorAll('[data-slot-cam-input]').forEach((inp) => {
+      inp.addEventListener('change', () => { handleSlotUpload(inp.dataset.slotCamInput, inp.files); inp.value = ''; });
+    });
+    container.querySelectorAll('[data-slot-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'حذف المرفق',
+          message: `سيتم حذف الملف «${btn.dataset.name}» نهائياً. هل تريد المتابعة؟`,
+          confirmText: 'حذف',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api.del(`/api/attachments/${btn.dataset.slotDel}`);
+          toast('تم حذف الملف.', 'success');
+          await load();
+        } catch (err) { errorToast(err); }
+      });
+    });
+  }
+
   function bind() {
     el.querySelectorAll('#detail-tabs .tab').forEach((t) => {
       t.addEventListener('click', () => {
@@ -447,10 +675,12 @@ export async function renderDetail(el, ctx) {
 
     el.querySelectorAll('[data-goto]').forEach((c) => c.addEventListener('click', () => { location.hash = c.dataset.goto; }));
 
+    renderWoSlots(el.querySelector('#wo-slots-holder'));
+
     attachmentsSection(el.querySelector('#att-holder'), {
       entityType: 'work_order',
       entityId: data.order.id,
-      items: data.attachments,
+      items: otherAttachments(data.attachments),
       reload: load,
     });
 
@@ -458,12 +688,8 @@ export async function renderDetail(el, ctx) {
     if (attachBtn) attachBtn.addEventListener('click', () => {
       const tab = el.querySelector('#detail-tabs [data-tab="files"]');
       if (tab) tab.click();
-      const drop = el.querySelector('#att-holder [data-drop]');
-      if (drop) {
-        drop.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        drop.classList.add('drag');
-        setTimeout(() => drop.classList.remove('drag'), 1500);
-      }
+      const holder = el.querySelector('#wo-slots-holder');
+      if (holder) holder.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
 
     const noteAdd = el.querySelector('#note-add');
