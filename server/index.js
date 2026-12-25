@@ -236,12 +236,31 @@ async function handleApi(req, res, url) {
         invalidateData();
         const rawCid = req.headers['x-client-id'];
         const cid = typeof rawCid === 'string' ? rawCid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || null : null;
-        live.publish({
+        const eventPayload = {
           path: p,
           method: req.method,
           by: ctx.user ? ctx.user.username : null,
           cid,
-        });
+        };
+        if (req.method === 'POST' && p === '/api/work-orders' && result && result.order) {
+          const o = result.order;
+          eventPayload.newOrder = {
+            id: o.id,
+            woNumber: o.wo_number,
+            siteId: o.site_id,
+            siteName: o.site_name,
+            department: o.department,
+            departmentEn: o.department_en,
+            location: o.location,
+            locationEn: o.location_en,
+            office: o.office,
+            officeEn: o.office_en,
+            description: o.description,
+            descriptionEn: o.description_en,
+            priority: o.priority,
+          };
+        }
+        live.publish(eventPayload);
       }
     }
   } catch (err) {

@@ -4,6 +4,7 @@ import { icon, avatarHtml } from './utils.js';
 import { skeletonPage, toast, errorToast } from './ui.js';
 import { initI18n, translateText, translateDom } from './i18n.js';
 import { startLive, stopLive } from './live.js';
+import { isVoiceEnabled, toggleVoice, announceWorkOrder } from './sound.js';
 import { ROUTE_SECTION } from './sections.js';
 
 import { render as dashboardView } from './views/dashboard.js';
@@ -30,6 +31,7 @@ const viewEl = $('#view');
 const sidebar = $('#sidebar');
 const overlay = $('#sidebar-overlay');
 const themeBtn = $('#theme-btn');
+const voiceBtn = $('#voice-btn');
 const userMenu = $('#user-menu');
 
 let renderSeq = 0;
@@ -314,6 +316,7 @@ function clearLiveTimers() {
 
 function onLiveEvent(evt) {
   if (!entered || !state.user) return;
+  if (evt && evt.newOrder) announceWorkOrder(evt.newOrder);
   if (evt && evt.cid && CLIENT_ID && evt.cid === CLIENT_ID) return;
   livePendingEvt = evt || {};
   scheduleLive();
@@ -535,6 +538,25 @@ function bindEvents() {
   document.querySelectorAll('.nav-item[data-route]').forEach((b) => {
     b.addEventListener('click', () => { location.hash = b.dataset.route; });
   });
+
+  const syncVoiceBtn = () => {
+    if (!voiceBtn) return;
+    const on = isVoiceEnabled();
+    const use = voiceBtn.querySelector('use');
+    if (use) use.setAttribute('href', on ? '#i-volume-on' : '#i-volume-off');
+    voiceBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const label = on ? 'إيقاف التنبيه الصوتي' : 'تفعيل التنبيه الصوتي';
+    voiceBtn.title = translateText(label);
+    voiceBtn.setAttribute('aria-label', translateText(label));
+  };
+  syncVoiceBtn();
+  if (voiceBtn) {
+    voiceBtn.addEventListener('click', () => {
+      const on = toggleVoice();
+      syncVoiceBtn();
+      toast(on ? 'تم تفعيل التنبيهات الصوتية.' : 'تم إيقاف التنبيهات الصوتية.', 'info');
+    });
+  }
 
   themeBtn.addEventListener('click', () => {
     const next = state.theme === 'dark' ? 'light' : 'dark';
