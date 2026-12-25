@@ -261,10 +261,12 @@ async function runPool(items, concurrency, worker) {
 /**
  * إنشاء ملف Word (.docx) بصور قبل وبعد، 3 طلبات في كل صفحة، باستخدام قالب الغلاف الأصلي.
  */
-async function buildWordReport({ siteId, siteName, month, year, department, orders, getAttachmentBuffer }) {
+async function buildWordReport({ siteId, siteName, month, year, department, orders, getAttachmentBuffer, periodLabel }) {
   const monNum = Number(String(month || '').split('-')[1] || 1);
   const yearNum = Number(year || String(month || '').split('-')[0] || new Date().getFullYear());
   const monthName = ARABIC_MONTHS[monNum] || String(monNum);
+  const customPeriod = String(periodLabel || '').trim();
+  const displayPeriod = customPeriod || `${monthName} ${yearNum}`;
 
   const templatePath = COVER_FILES[siteId];
   let zip;
@@ -282,9 +284,9 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
     : 'جميع الأقسام';
 
   const replacements = {
-    '{{Month}}': monthName,
-    '{{Year}}': String(yearNum),
-    '{{Yesr}}': String(yearNum),
+    '{{Month}}': customPeriod ? customPeriod : monthName,
+    '{{Year}}': customPeriod ? '' : String(yearNum),
+    '{{Yesr}}': customPeriod ? '' : String(yearNum),
     '(قسم الكهرباء)': `(${coverDeptText})`,
     'قسم الكهرباء': coverDeptText,
   };
@@ -365,7 +367,7 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
   bodyParts.push(buildParagraphXml(reportTitle, {
     sizePt: 13.5, bold: true, align: 'center', dir: 'rtl', spaceAfterPt: 2, pageBreakBefore: hasCover,
   }));
-  bodyParts.push(buildParagraphXml(`الفترة: ${monthName} ${yearNum} | عدد الطلبات: ${total}`, {
+  bodyParts.push(buildParagraphXml(`الفترة: ${displayPeriod} | عدد الطلبات: ${total}`, {
     sizePt: 9, align: 'center', dir: 'rtl', color: '475569', spaceAfterPt: 2,
   }));
   bodyParts.push(buildParagraphXml('─'.repeat(55), {

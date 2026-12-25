@@ -456,58 +456,129 @@ module.exports = (route) => {
       throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
     }
     const body = await ctx.json();
-    const fallbackMonth = util.todayKey().slice(0, 7);
-    const month = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : fallbackMonth;
-    const requestedSite = String(body.site || '').trim();
-    const requestedDept = String(body.department || '').trim();
-    const dayStart = Math.max(1, Math.min(31, util.toInt(body.dayStart, 1)));
-    const dayEnd = Math.max(dayStart, Math.min(31, util.toInt(body.dayEnd, 31)));
+    const today = util.todayKey();
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
-    const report = await buildMonthlyReport(ctx.user, month, requestedSite, requestedDept);
-    const [yearStr, monStr] = report.month.split('-');
-    const yearNum = Number(yearStr);
-    const monNum = Number(monStr);
-    const monthName = ARABIC_MONTHS[monNum] || monStr;
+    let dateFrom = dateRe.test(String(body.dateFrom || '')) ? String(body.dateFrom) : '';
+    let dateTo = dateRe.test(String(body.dateTo || '')) ? String(body.dateTo) : '';
 
-    // تصفية حسب نطاق الأيام (من يوم .. إلى يوم) بتوقيت الرياض +03:00
-    const ordersInRange = report.orders.filter((o) => {
-      if (!o.created_at) return false;
-      const day = Number(new Date(Number(o.created_at) + 3 * 3600 * 1000).toISOString().slice(8, 10));
-      return day >= dayStart && day <= dayEnd;
-    });
-
-    if (!ordersInRange.length) {
-      throw util.badRequest(`لا توجد أوامر عمل في الفترة من ${dayStart} إلى ${dayEnd} ${monthName} ${yearNum}.`);
+    // توافق خلفي مع (month / dayStart / dayEnd) إن أُرسلت
+    if (!dateFrom || !dateTo) {
+      const fallbackMonth = today.slice(0, 7);
+      const month = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : fallbackMonth;
+      const [yStr, mStr] = month.split('-');
+      const lastDay = new Date(Number(yStr), Number(mStr), 0).getDate();
+      const dStart = Math.max(1, Math.min(lastDay, util.toInt(body.dayStart, 1)));
+      const dEnd = Math.max(dStart, Math.min(lastDay, util.toInt(body.dayEnd, lastDay)));
+      dateFrom = `${month}-${String(dStart).padStart(2, '0')}`;
+      dateTo = `${month}-${String(dEnd).padStart(2, '0')}`;
     }
 
+    if (dateFrom > dateTo) {
+      const tmp = dateFrom;
+      dateFrom = dateTo;
+      dateTo = tmp;
+    }
+
+    const startMs = Date.parse(`${dateFrom}T00:00:00+03:00`);
+    const endMs = Date.parse(`${dateTo}T23:59:59.999+03:00`);
+    const yearNum = Number(dateFrom.slice(0, 4));
+    const monthKey = dateFrom.slice(0, 7);
+    const monNum = Number(dateFrom.slice(5, 7));
+    const dayStart = Number(dateFrom.slice(8, 10));
+    const dayEnd = Number(dateTo.slice(8, 10));
+    const monthName = ARABIC_MONTHS[monNum] || dateFrom.slice(5, 7);
+
+    const isSameFullMonth = (
+      dateFrom.slice(0, 7) === dateTo.slice(0, 7)
+      && dayStart === 1
+      && dayEnd === new Date(yearNum, monNum, 0).getDate()
+    );
+    const periodLabel = isSameFullMonth
+      ? `${monthName} ${yearNum}`
+      : (dateFrom === dateTo ? dateFrom : `من ${dateFrom} إلى ${dateTo}`);
+
+    const requestedSite = String(body.site || '').trim();
+    const requestedDept = String(body.department || '').trim();
+    const site = siteFilter(ctx.user, requestedSite);
+
+    const rows = await db.prepare(`
+      SELECT
+        w.id, w.wo_number, w.site_id, s.name_ar AS site_name,
+        w.department, w.department_en, w.location, w.location_en,
+        w.office, w.office_en, w.description, w.description_en,
+        w.status, w.priority, w.created_at, w.delivered_at, w.delivered_to, w.closed_at,
+        c.name AS contractor_name
+      FROM work_orders w
+      LEFT JOIN sites s ON s.id = w.site_id
+      LEFT JOIN contractors c ON c.id = w.contractor_id
+      WHERE w.archived = 0${site.sql} AND w.created_at BETWEEN ? AND ?
+      ORDER BY w.created_at ASC
+    `).all(...site.params, startMs, endMs);
+
+    const normDept = (d) => departments.canonicalDepartment(d) || d || 'غير محدد';
+    const mapped = rows.map((r) => ({ ...r, department: normDept(r.department) }));
+    const deptFilter = requestedDept ? normDept(requestedDept) : '';
+    const ordersInRange = deptFilter ? mapped.filter((r) => r.department === deptFilter) : mapped;
+
+    if (!ordersInRange.length) {
+      throw util.badRequest(`لا توجد أوامر عمل في الفترة (${periodLabel}).`);
+    }
+
+    const attByWo = new Map();
+    const chunkSize = 200;
+    for (let i = 0; i < ordersInRange.length; i += chunkSize) {
+      const ids = ordersInRange.slice(i, i + chunkSize).map((r) => r.id);
+      const atts = await db.prepare(`
+        SELECT id, entity_id, original_name, mime, size, uploaded_by, created_at, category
+        FROM attachments
+        WHERE entity_type = 'work_order' AND entity_id IN (${ids.map(() => '?').join(',')})
+        ORDER BY created_at DESC, id DESC
+      `).all(...ids);
+      for (const a of atts) {
+        if (!attByWo.has(a.entity_id)) {
+          attByWo.set(a.entity_id, { wo_sheet: null, before: null, after: null, other: [] });
+        }
+        const bucket = attByWo.get(a.entity_id);
+        if (a.category === 'wo_sheet' && !bucket.wo_sheet) bucket.wo_sheet = a;
+        else if (a.category === 'before' && !bucket.before) bucket.before = a;
+        else if (a.category === 'after' && !bucket.after) bucket.after = a;
+        else bucket.other.push(a);
+      }
+    }
+
+    const orders = ordersInRange.map((r) => ({
+      ...r,
+      files: attByWo.get(r.id) || { wo_sheet: null, before: null, after: null, other: [] },
+    }));
+
     let siteName = 'جميع المنشآت';
-    if (report.site) {
-      const siteRow = await db.prepare('SELECT name_ar FROM sites WHERE id = ?').get(report.site);
-      siteName = (siteRow && siteRow.name_ar) || report.site;
+    if (requestedSite) {
+      const siteRow = await db.prepare('SELECT name_ar FROM sites WHERE id = ?').get(requestedSite);
+      siteName = (siteRow && siteRow.name_ar) || requestedSite;
     }
 
     let imagesCount = 0;
-    for (const o of ordersInRange) {
+    for (const o of orders) {
       if (o.files && o.files.before && String(o.files.before.mime || '').startsWith('image/')) imagesCount += 1;
       if (o.files && o.files.after && String(o.files.after.mime || '').startsWith('image/')) imagesCount += 1;
     }
 
     const buf = await buildWordReport({
-      siteId: report.site || '',
+      siteId: requestedSite || '',
       siteName,
-      month: report.month,
+      month: monthKey,
       year: yearNum,
-      department: report.department || '',
-      orders: ordersInRange,
+      department: deptFilter || '',
+      periodLabel,
+      orders,
       getAttachmentBuffer: readAttachmentBuffer,
     });
 
-    const deptLabelText = report.department ? report.department : 'جميع الأقسام';
-    const title = `تقرير أوامر العمل - ${siteName} - ${deptLabelText} - ${monthName} ${yearNum}`;
+    const deptLabelText = deptFilter ? deptFilter : 'جميع الأقسام';
+    const title = `تقرير أوامر العمل - ${siteName} - ${deptLabelText} - ${periodLabel}`;
     const fileName = `${title}.docx`;
 
-    let driveFileId = null;
-    let driveWebLink = null;
     if (!drive.hasCredentials()) {
       throw new util.HttpError(503, 'تخزين Google Drive غير مفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
     }
@@ -521,15 +592,17 @@ module.exports = (route) => {
       appProperties: {
         entityType: 'generated_report',
         year: String(yearNum),
-        month: report.month,
-        siteId: report.site || 'all',
-        department: report.department || 'all',
+        month: monthKey,
+        dateFrom,
+        dateTo,
+        siteId: requestedSite || 'all',
+        department: deptFilter || 'all',
         createdBy: String(ctx.user.username).slice(0, 100),
       },
     });
     if (!uploaded || !uploaded.id) throw new Error('لم يُرجع Google Drive معرّف ملف التقرير.');
-    driveFileId = uploaded.id;
-    driveWebLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+    const driveFileId = uploaded.id;
+    const driveWebLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
 
     const now = Date.now();
     const info = await db.prepare(`
@@ -537,16 +610,16 @@ module.exports = (route) => {
         (title, year, month, site_id, site_name, department, day_start, day_end, orders_count, images_count, file_name, file_size, drive_file_id, drive_web_link, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      title, yearNum, report.month, report.site || null, siteName, report.department || null,
-      dayStart, dayEnd, ordersInRange.length, imagesCount, fileName, buf.length,
+      title, yearNum, monthKey, requestedSite || null, siteName, deptFilter || null,
+      dayStart, dayEnd, orders.length, imagesCount, fileName, buf.length,
       driveFileId, driveWebLink, ctx.user.username, now,
     );
 
     const saved = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(Number(info.lastInsertRowid));
-    await audit(ctx.user, 'توليد وحفظ تقرير Word في Drive', 'report', saved ? saved.id : null, `${title} (${ordersInRange.length} طلب، ${imagesCount} صورة)`, ctx.ip);
+    await audit(ctx.user, 'توليد وحفظ تقرير Word في Drive', 'report', saved ? saved.id : null, `${title} (${orders.length} طلب، ${imagesCount} صورة)`, ctx.ip);
     return {
       report: saved,
-      message: `تم إنشاء التقرير وحفظه في Google Drive (${ordersInRange.length} أمر عمل · ${imagesCount} صورة).`,
+      message: `تم إنشاء التقرير وحفظه في Google Drive (${orders.length} أمر عمل · ${imagesCount} صورة).`,
     };
   });
 
