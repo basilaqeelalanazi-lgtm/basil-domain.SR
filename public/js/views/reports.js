@@ -34,6 +34,28 @@ const REPORT_DEPARTMENTS = [
   'أخرى',
 ];
 
+const ARABIC_MONTH_NAMES = {
+  1: 'يناير', 2: 'فبراير', 3: 'مارس', 4: 'أبريل',
+  5: 'مايو', 6: 'يونيو', 7: 'يوليو', 8: 'أغسطس',
+  9: 'سبتمبر', 10: 'أكتوبر', 11: 'نوفمبر', 12: 'ديسمبر',
+};
+
+function getReportMonthFolder(r) {
+  const y = Number(r.year || (r.month ? String(r.month).slice(0, 4) : 0));
+  if (r.title && y && String(r.title).includes(`سنة ${y}`)) return 'السنة كاملة';
+  const mStr = r.month ? String(r.month).slice(5, 7) : '';
+  const mNum = Number(mStr);
+  return ARABIC_MONTH_NAMES[mNum] || mStr || 'غير محدد';
+}
+
+function monthSortIndex(label) {
+  if (label === 'السنة كاملة') return 13;
+  for (const [num, name] of Object.entries(ARABIC_MONTH_NAMES)) {
+    if (name === label) return Number(num);
+  }
+  return 0;
+}
+
 export async function render(el, ctx) {
   const canWordReports = !!state.perms.canWordReports;
   let mode = (ctx.query.mode === 'archive' && canWordReports)
@@ -63,6 +85,7 @@ export async function render(el, ctx) {
   let genBusy = false;
   let idxSite = '';
   let idxYear = null;
+  let idxMonth = '';
   let idxDept = '';
 
   function formatBytes(n) {
@@ -359,31 +382,40 @@ export async function render(el, ctx) {
     const deptOptions = REPORT_DEPARTMENTS;
     const selectedDept = canonicalDepartment(genDept) || genDept;
 
-    // فهرس منظم: المنشأة <- السنة <- القسم <- الملفات
+    // فهرس منظم: المنشأة <- السنة <- الشهر <- القسم <- الملفات
     const savedTree = new Map();
     for (const r of savedItems) {
       const sKey = r.site_name || 'جميع المنشآت';
       const yKey = Number(r.year || (r.month ? String(r.month).slice(0, 4) : 0));
+      const mKey = getReportMonthFolder(r);
       const dKey = r.department ? (deptLabel(r.department) || r.department) : 'جميع الأقسام';
       if (!savedTree.has(sKey)) savedTree.set(sKey, new Map());
       const yMap = savedTree.get(sKey);
       if (!yMap.has(yKey)) yMap.set(yKey, new Map());
-      const dMap = yMap.get(yKey);
+      const mMap = yMap.get(yKey);
+      if (!mMap.has(mKey)) mMap.set(mKey, new Map());
+      const dMap = mMap.get(mKey);
       if (!dMap.has(dKey)) dMap.set(dKey, []);
       dMap.get(dKey).push(r);
     }
 
     // التحقق من صلاحية المسار الحالي بعد الحذف أو التحديث
-    if (idxSite && !savedTree.has(idxSite)) { idxSite = ''; idxYear = null; idxDept = ''; }
-    if (idxSite && idxYear !== null && !savedTree.get(idxSite).has(idxYear)) { idxYear = null; idxDept = ''; }
-    if (idxSite && idxYear !== null && idxDept && !savedTree.get(idxSite).get(idxYear).has(idxDept)) { idxDept = ''; }
+    if (idxSite && !savedTree.has(idxSite)) { idxSite = ''; idxYear = null; idxMonth = ''; idxDept = ''; }
+    if (idxSite && idxYear !== null && !savedTree.get(idxSite).has(idxYear)) { idxYear = null; idxMonth = ''; idxDept = ''; }
+    if (idxSite && idxYear !== null && idxMonth && !savedTree.get(idxSite).get(idxYear).has(idxMonth)) { idxMonth = ''; idxDept = ''; }
+    if (idxSite && idxYear !== null && idxMonth && idxDept && !savedTree.get(idxSite).get(idxYear).get(idxMonth).has(idxDept)) { idxDept = ''; }
 
     const countSiteFiles = (yMap) => {
       let total = 0;
-      for (const dMap of yMap.values()) for (const arr of dMap.values()) total += arr.length;
+      for (const mMap of yMap.values()) for (const dMap of mMap.values()) for (const arr of dMap.values()) total += arr.length;
       return total;
     };
-    const countYearFiles = (dMap) => {
+    const countYearFiles = (mMap) => {
+      let total = 0;
+      for (const dMap of mMap.values()) for (const arr of dMap.values()) total += arr.length;
+      return total;
+    };
+    const countMonthFiles = (dMap) => {
       let total = 0;
       for (const arr of dMap.values()) total += arr.length;
       return total;
@@ -408,7 +440,10 @@ export async function render(el, ctx) {
     if (idxSite && idxYear !== null) {
       breadcrumbParts.push(`<span class="text-muted">‹</span><button type="button" class="btn btn-sm" data-idx-crumb="year" style="padding:4px 10px">${icon('calendar')} سنة ${esc(String(idxYear))}</button>`);
     }
-    if (idxSite && idxYear !== null && idxDept) {
+    if (idxSite && idxYear !== null && idxMonth) {
+      breadcrumbParts.push(`<span class="text-muted">‹</span><button type="button" class="btn btn-sm" data-idx-crumb="month" style="padding:4px 10px">${icon('folder')} ${esc(idxMonth)}</button>`);
+    }
+    if (idxSite && idxYear !== null && idxMonth && idxDept) {
       breadcrumbParts.push(`<span class="text-muted">‹</span><span class="badge badge-slate" style="padding:5px 10px;font-size:12px">${esc(idxDept)}</span>`);
     }
 
@@ -423,15 +458,20 @@ export async function render(el, ctx) {
     } else if (idxYear === null) {
       const yearEntries = Array.from(savedTree.get(idxSite).entries()).sort((a, b) => b[0] - a[0]);
       indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">
-        ${yearEntries.map(([yr, dMap]) => folderCard(`data-idx-year="${yr}"`, 'calendar', `سنة ${yr}`, countYearFiles(dMap), `${fmtNum(dMap.size)} قسم`)).join('')}
+        ${yearEntries.map(([yr, mMap]) => folderCard(`data-idx-year="${yr}"`, 'calendar', `سنة ${yr}`, countYearFiles(mMap), `${fmtNum(mMap.size)} شهر`)).join('')}
+      </div>`;
+    } else if (!idxMonth) {
+      const monthEntries = Array.from(savedTree.get(idxSite).get(idxYear).entries()).sort((a, b) => monthSortIndex(b[0]) - monthSortIndex(a[0]));
+      indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px">
+        ${monthEntries.map(([mName, dMap]) => folderCard(`data-idx-month="${esc(mName)}"`, 'calendar', mName, countMonthFiles(dMap), `${fmtNum(dMap.size)} قسم`)).join('')}
       </div>`;
     } else if (!idxDept) {
-      const deptEntries = Array.from(savedTree.get(idxSite).get(idxYear).entries()).sort((a, b) => a[0].localeCompare(b[0], 'ar'));
+      const deptEntries = Array.from(savedTree.get(idxSite).get(idxYear).get(idxMonth).entries()).sort((a, b) => a[0].localeCompare(b[0], 'ar'));
       indexBodyHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px">
-        ${deptEntries.map(([dName, rows]) => folderCard(`data-idx-dept="${esc(dName)}"`, 'folder', dName, rows.length, `سنة ${idxYear}`)).join('')}
+        ${deptEntries.map(([dName, rows]) => folderCard(`data-idx-dept="${esc(dName)}"`, 'folder', dName, rows.length, `${idxMonth} ${idxYear}`)).join('')}
       </div>`;
     } else {
-      const rows = savedTree.get(idxSite).get(idxYear).get(idxDept) || [];
+      const rows = savedTree.get(idxSite).get(idxYear).get(idxMonth).get(idxDept) || [];
       indexBodyHtml = `<div class="table-wrap"><table class="data">
         <thead><tr>
           <th>التقرير</th><th>الفترة</th><th>الأوامر / الصور</th><th>الحجم</th><th>المنشئ والتاريخ</th><th>الإجراءات</th>
@@ -563,6 +603,12 @@ export async function render(el, ctx) {
             department: genDept,
           });
           toast((res && res.message) || 'تم إنشاء التقرير وحفظه تلقائياً.', 'success');
+          if (res && res.report) {
+            idxSite = res.report.site_name || 'جميع المنشآت';
+            idxYear = Number(res.report.year || (res.report.month ? String(res.report.month).slice(0, 4) : 0));
+            idxMonth = getReportMonthFolder(res.report);
+            idxDept = res.report.department ? (deptLabel(res.report.department) || res.report.department) : 'جميع الأقسام';
+          }
           genBusy = false;
           await load();
         } catch (err) {
@@ -604,6 +650,7 @@ export async function render(el, ctx) {
       b.addEventListener('click', () => {
         idxSite = b.dataset.idxSite || '';
         idxYear = null;
+        idxMonth = '';
         idxDept = '';
         paintArchive();
       });
@@ -611,6 +658,14 @@ export async function render(el, ctx) {
     el.querySelectorAll('[data-idx-year]').forEach((b) => {
       b.addEventListener('click', () => {
         idxYear = Number(b.dataset.idxYear);
+        idxMonth = '';
+        idxDept = '';
+        paintArchive();
+      });
+    });
+    el.querySelectorAll('[data-idx-month]').forEach((b) => {
+      b.addEventListener('click', () => {
+        idxMonth = b.dataset.idxMonth || '';
         idxDept = '';
         paintArchive();
       });
@@ -624,15 +679,17 @@ export async function render(el, ctx) {
     el.querySelectorAll('[data-idx-crumb]').forEach((b) => {
       b.addEventListener('click', () => {
         const level = b.dataset.idxCrumb;
-        if (level === 'root') { idxSite = ''; idxYear = null; idxDept = ''; }
-        else if (level === 'site') { idxYear = null; idxDept = ''; }
-        else if (level === 'year') { idxDept = ''; }
+        if (level === 'root') { idxSite = ''; idxYear = null; idxMonth = ''; idxDept = ''; }
+        else if (level === 'site') { idxYear = null; idxMonth = ''; idxDept = ''; }
+        else if (level === 'year') { idxMonth = ''; idxDept = ''; }
+        else if (level === 'month') { idxDept = ''; }
         paintArchive();
       });
     });
     const idxBack = el.querySelector('#ar-idx-back');
     if (idxBack) idxBack.addEventListener('click', () => {
       if (idxDept) idxDept = '';
+      else if (idxMonth) idxMonth = '';
       else if (idxYear !== null) idxYear = null;
       else if (idxSite) idxSite = '';
       paintArchive();

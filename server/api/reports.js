@@ -598,7 +598,10 @@ module.exports = (route) => {
       throw new util.HttpError(503, 'الحفظ التلقائي غير مفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
     }
 
-    const targetFolderId = await drive.ensureFolderPath(['تقارير أوامر العمل', String(yearNum), siteName]);
+    const driveFolderParts = isFullYear
+      ? ['تقارير أوامر العمل', String(yearNum), siteName]
+      : ['تقارير أوامر العمل', String(yearNum), siteName, monthName];
+    const targetFolderId = await drive.ensureFolderPath(driveFolderParts);
     const uploaded = await drive.uploadFile({
       buffer: buf,
       name: fileName,
