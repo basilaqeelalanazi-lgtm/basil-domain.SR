@@ -191,7 +191,7 @@ function normalizeOrder(order) {
   };
 }
 
-function buildWorkOrderScript(rawOrder, lang) {
+function buildWorkOrderScript(rawOrder, lang, { isNew = true } = {}) {
   const order = normalizeOrder(rawOrder);
   if (!order) return '';
   const sep = lang === 'ar' ? '، ' : ', ';
@@ -207,32 +207,32 @@ function buildWorkOrderScript(rawOrder, lang) {
 
   const parts = [];
   if (lang === 'en') {
-    parts.push(`Official alert. New work order number ${woNum}.`);
+    parts.push(isNew ? `Official alert. New work order number ${woNum}.` : `Work order number ${woNum}.`);
     if (desc) parts.push(`Description: ${desc}.`);
     if (site) parts.push(`Location: ${site}.`);
     if (dept) parts.push(`Department: ${dept}.`);
     if (ext) parts.push(`Extension: ${ext}.`);
     if (office) parts.push(`Office or unit: ${office}.`);
-    parts.push('Please attend to this work order as soon as possible.');
+    if (isNew) parts.push('Please attend to this work order as soon as possible.');
   } else if (lang === 'ur') {
-    parts.push(`سرکاری اطلاع۔ نیا ورک آرڈر نمبر ${woNum}۔`);
+    parts.push(isNew ? `سرکاری اطلاع۔ نیا ورک آرڈر نمبر ${woNum}۔` : `ورک آرڈر نمبر ${woNum}۔`);
     if (desc) parts.push(`تفصیل: ${desc}۔`);
     if (site) parts.push(`مقام: ${site}۔`);
     if (dept) parts.push(`شعبہ: ${dept}۔`);
     if (ext) parts.push(`ایکسٹینشن: ${ext}۔`);
     if (office) parts.push(`آفس: ${office}۔`);
-    parts.push('براہ کرم جلد از جلد اس ورک آرڈر کو مکمل کریں۔');
+    if (isNew) parts.push('براہ کرم جلد از جلد اس ورک آرڈر کو مکمل کریں۔');
   } else if (lang === 'hi') {
-    parts.push(`आधिकारिक सूचना। नया कार्य आदेश संख्या ${woNum}।`);
+    parts.push(isNew ? `आधिकारिक सूचना। नया कार्य आदेश संख्या ${woNum}।` : `कार्य आदेश संख्या ${woNum}।`);
     if (desc) parts.push(`विवरण: ${desc}।`);
     if (site) parts.push(`स्थान: ${site}।`);
     if (dept) parts.push(`विभाग: ${dept}।`);
     if (ext) parts.push(`एक्सटेंशन: ${ext}।`);
     if (office) parts.push(`कार्यालय: ${office}।`);
-    parts.push('कृपया इस कार्य आदेश को जल्द से जल्द पूरा करें।');
+    if (isNew) parts.push('कृपया इस कार्य आदेश को जल्द से जल्द पूरा करें।');
   } else {
-    // نفس صياغة العينة المعتمدة (3_hamdan_AE.mp3) بالضبط
-    parts.push(`تنبيه رسمي. تم إصدار أمر عمل جديد برقم ${woNum}.`);
+    // للأمر الجديد نفس الصياغة المعتمدة، وللقديم بدون "تنبيه رسمي" أو "جديد"
+    parts.push(isNew ? `تنبيه رسمي. تم إصدار أمر عمل جديد برقم ${woNum}.` : `أمر عمل رقم ${woNum}.`);
     if (desc) parts.push(`الوصف: ${desc}.`);
     if (site) parts.push(`الموقع: ${site}.`);
     if (dept) parts.push(`القسم: ${dept}.`);
@@ -398,7 +398,7 @@ export function announceWorkOrder(rawOrder) {
     return;
   }
   const lang = getLang();
-  const text = buildWorkOrderScript(order, lang);
+  const text = buildWorkOrderScript(order, lang, { isNew: true });
   if (!text) return;
   if (order.id) {
     activeHighlightIds.add(order.id);
@@ -407,12 +407,12 @@ export function announceWorkOrder(rawOrder) {
   speakText(text, { highlightId: order.id });
 }
 
-// تشغيل يدوي عند ضغط المستخدم على خانة الصوت داخل أمر عمل (بدون تغيير لونه)
+// تشغيل يدوي عند ضغط المستخدم على خانة الصوت داخل أمر عمل قديم (بدون "تنبيه رسمي")
 export function speakOrderNow(rawOrder) {
   if (!rawOrder) return;
   const order = normalizeOrder(rawOrder);
   const lang = getLang();
-  const text = buildWorkOrderScript(order, lang);
+  const text = buildWorkOrderScript(order, lang, { isNew: false });
   if (!text) return;
   speakText(text, { interrupt: true, highlightId: null });
 }
@@ -423,7 +423,7 @@ export function prefetchOrderAudio(rawOrder) {
   if (!rawOrder) return;
   const order = normalizeOrder(rawOrder);
   const lang = getLang();
-  const text = buildWorkOrderScript(order, lang);
+  const text = buildWorkOrderScript(order, lang, { isNew: false });
   if (!text) return;
   const key = `${lang}|${text}`;
   if (clientAudioCache.has(key) || prefetchInFlight.has(key)) return;
