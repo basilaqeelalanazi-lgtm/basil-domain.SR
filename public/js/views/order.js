@@ -411,10 +411,10 @@ export async function renderDetail(el, ctx) {
           <section class="panel" style="overflow:hidden">
             <div class="tabs" id="detail-tabs">
               <button type="button" class="tab ${activeTab === 'history' ? 'active' : ''}" data-tab="history">${icon('activity')} السجل <span class="n">${fmtNum(data.history.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${canVisits ? '' : ' hidden'}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
-              <button type="button" class="tab ${activeTab === 'materials' ? 'active' : ''}" data-tab="materials">${icon('warehouse')} المواد المصروفة <span class="n">${fmtNum((data.materials || []).length)}</span></button>
               <button type="button" class="tab ${activeTab === 'files' ? 'active' : ''}" data-tab="files">${icon('paperclip')} الملفات (3 خانات) <span class="n">${countSlots(data.attachments)}/3</span></button>
+              <button type="button" class="tab ${activeTab === 'visits' ? 'active' : ''}${canVisits ? '' : ' hidden'}" data-tab="visits">${icon('visits')} الزيارات <span class="n">${fmtNum(data.visits.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'notes' ? 'active' : ''}" data-tab="notes">${icon('note')} الملاحظات <span class="n">${fmtNum(data.notes.length)}</span></button>
+              <button type="button" class="tab ${activeTab === 'materials' ? 'active' : ''}" data-tab="materials">${icon('warehouse')} المواد المصروفة <span class="n">${fmtNum((data.materials || []).length)}</span></button>
             </div>
             <div class="tab-panel ${activeTab === 'history' ? '' : 'hidden'}" data-panel="history">${historyHtml()}</div>
             <div class="tab-panel ${activeTab === 'notes' ? '' : 'hidden'}" data-panel="notes">${notesHtml()}</div>
