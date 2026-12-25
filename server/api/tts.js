@@ -45,26 +45,35 @@ async function synthesizeBuffer(text, lang) {
   const cached = cacheGet(key);
   if (cached) return { buffer: cached, voice };
 
-  const tts = new MsEdgeTTS();
-  try {
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(text), { rate: '0%' });
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const tts = new MsEdgeTTS();
+    try {
+      await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(escapeXml(text), { rate: '0%' });
 
-    const chunks = [];
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('TTS timeout')), 25000);
-      audioStream.on('data', (chunk) => chunks.push(chunk));
-      audioStream.on('end', () => { clearTimeout(timer); resolve(); });
-      audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
-    });
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('TTS timeout')), 25000);
+        audioStream.on('data', (chunk) => chunks.push(chunk));
+        audioStream.on('end', () => { clearTimeout(timer); resolve(); });
+        audioStream.on('error', (err) => { clearTimeout(timer); reject(err); });
+      });
 
-    const buffer = Buffer.concat(chunks);
-    if (!buffer.length) throw new Error('Empty audio stream');
-    cacheSet(key, buffer);
-    return { buffer, voice };
-  } finally {
-    try { tts.close(); } catch (_) { /* ignore */ }
+      const buffer = Buffer.concat(chunks);
+      if (!buffer.length) throw new Error('Empty audio stream');
+      cacheSet(key, buffer);
+      return { buffer, voice };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    } finally {
+      try { tts.close(); } catch (_) { /* ignore */ }
+    }
   }
+  throw lastErr;
 }
 
 module.exports = (route) => {

@@ -77,6 +77,7 @@ function securityHeaders(extra) {
     'Content-Security-Policy': [
       "default-src 'self'",
       "img-src 'self' data: blob:",
+      "media-src 'self' blob: data:",
       "style-src 'self' 'unsafe-inline'",
       "script-src 'self'",
       "font-src 'self'",
