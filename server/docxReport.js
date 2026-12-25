@@ -16,11 +16,11 @@ const ARABIC_MONTHS = {
   9: 'سبتمبر', 10: 'أكتوبر', 11: 'نوفمبر', 12: 'ديسمبر',
 };
 
-// أبعاد مطابقة لإعدادات السكربت الأصلي: 4.8×4.3 سم للصور و12.5 سم للجدول
+// أبعاد مضبوطة لتناسب 3 طلبات + رقم الصفحة في نفس الصفحة دائماً مع الغلاف الأصلي
 const CM_TO_EMU = 360000;
 const CM_TO_TWIP = 567;
-const IMAGE_W_EMU = Math.round(4.8 * CM_TO_EMU);
-const IMAGE_H_EMU = Math.round(4.3 * CM_TO_EMU);
+const IMAGE_W_EMU = Math.round(4.6 * CM_TO_EMU);
+const IMAGE_H_EMU = Math.round(3.9 * CM_TO_EMU);
 const TABLE_W_TWIP = Math.round(12.5 * CM_TO_TWIP);
 const COL_W_TWIP = Math.round(TABLE_W_TWIP / 2);
 const ORDERS_PER_PAGE = 3;
@@ -68,23 +68,31 @@ function buildParagraphXml(text, {
   spaceBeforePt = 0,
   spaceAfterPt = 0,
   color = '0F172A',
+  pageBreakBefore = false,
+  exactLineTwip = null,
 } = {}) {
   const sz = Math.round(sizePt * 2);
   const jc = align === 'left' ? 'left' : align === 'right' ? 'right' : 'center';
   const before = Math.round(spaceBeforePt * 20);
   const after = Math.round(spaceAfterPt * 20);
   const bidi = dir === 'rtl' ? '<w:bidi/>' : '';
+  const pb = pageBreakBefore ? '<w:pageBreakBefore/>' : '';
+  const lineAttr = exactLineTwip ? ` w:line="${exactLineTwip}" w:lineRule="exact"` : '';
   const b = bold ? '<w:b/><w:bCs/>' : '';
   const lines = String(text ?? '').split('\n');
   const runs = lines.map((line, idx) => {
     const br = idx > 0 ? '<w:br/>' : '';
     return `${br}<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${b}<w:color w:val="${color}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${dir === 'rtl' ? '<w:rtl/>' : ''}</w:rPr><w:t xml:space="preserve">${xmlEscape(line)}</w:t></w:r>`;
   }).join('');
-  return `<w:p><w:pPr>${bidi}<w:spacing w:before="${before}" w:after="${after}"/><w:jc w:val="${jc}"/></w:pPr>${runs}</w:p>`;
+  return `<w:p><w:pPr>${bidi}${pb}<w:spacing w:before="${before}" w:after="${after}"${lineAttr}/><w:jc w:val="${jc}"/></w:pPr>${runs}</w:p>`;
+}
+
+function buildSpacerParagraphXml(exactLineTwip = 80) {
+  return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${exactLineTwip}" w:lineRule="exact"/></w:pPr></w:p>`;
 }
 
 function buildPageBreakXml() {
-  return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
 }
 
 function buildDrawingXml(rId, docPrId, name) {
@@ -124,7 +132,7 @@ function buildImageCellXml(rId, docPrId, name, missingLabel = 'لا توجد ص�
   );
 }
 
-function buildOrderTableXml({ orderNum, woNumber, description, beforeRef, afterRef }) {
+function buildOrderTableXml({ orderNum, woNumber, description, beforeRef, afterRef, addSpacer = true }) {
   const descClean = String(description || '').trim();
   const descShort = descClean.length > 60 ? `${descClean.slice(0, 60)}..` : descClean;
   const infoText = descShort ? `طلب#${orderNum}: ${woNumber}\n${descShort}` : `طلب#${orderNum}: ${woNumber}`;
@@ -133,13 +141,13 @@ function buildOrderTableXml({ orderNum, woNumber, description, beforeRef, afterR
     `<w:tc><w:tcPr><w:tcW w:w="${COL_W_TWIP}" w:type="dxa"/>` +
     `<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>` +
     `<w:vAlign w:val="center"/>` +
-    `<w:tcMar><w:top w:w="50" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/></w:tcMar>` +
-    `</w:tcPr>${buildParagraphXml(label, { sizePt: 10, bold: true, align: 'center', dir: 'rtl' })}</w:tc>`
+    `<w:tcMar><w:top w:w="30" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/></w:tcMar>` +
+    `</w:tcPr>${buildParagraphXml(label, { sizePt: 9.5, bold: true, align: 'center', dir: 'rtl' })}</w:tc>`
   );
 
-  const imgRowH = Math.round(4.6 * CM_TO_TWIP);
-  const headerRowH = Math.round(0.65 * CM_TO_TWIP);
-  const infoRowH = Math.round(0.9 * CM_TO_TWIP);
+  const imgRowH = Math.round(4.05 * CM_TO_TWIP);
+  const headerRowH = Math.round(0.52 * CM_TO_TWIP);
+  const infoRowH = Math.round(0.75 * CM_TO_TWIP);
 
   return (
     `<w:tbl>` +
@@ -165,10 +173,10 @@ function buildOrderTableXml({ orderNum, woNumber, description, beforeRef, afterR
     `<w:tr><w:trPr><w:trHeight w:val="${infoRowH}" w:hRule="atLeast"/></w:trPr>` +
     `<w:tc><w:tcPr><w:tcW w:w="${TABLE_W_TWIP}" w:type="dxa"/><w:gridSpan w:val="2"/>` +
     `<w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/>` +
-    `<w:tcMar><w:top w:w="50" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar>` +
+    `<w:tcMar><w:top w:w="35" w:type="dxa"/><w:bottom w:w="35" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar>` +
     `</w:tcPr>${buildParagraphXml(infoText, { sizePt: 8.5, align: dir === 'ltr' ? 'left' : 'right', dir })}</w:tc></w:tr>` +
     `</w:tbl>` +
-    buildParagraphXml('', { sizePt: 3, spaceBeforePt: 0, spaceAfterPt: 4 })
+    (addSpacer ? buildSpacerParagraphXml(90) : '')
   );
 }
 
@@ -354,10 +362,15 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
   const pages = Math.max(1, Math.ceil(total / ORDERS_PER_PAGE));
 
   const bodyParts = [];
-  if (hasCover) bodyParts.push(buildPageBreakXml());
-  bodyParts.push(buildParagraphXml(reportTitle, { sizePt: 15, bold: true, align: 'center', dir: 'rtl', spaceAfterPt: 4 }));
-  bodyParts.push(buildParagraphXml(`الفترة: ${monthName} ${yearNum} | عدد الطلبات: ${total}`, { sizePt: 9.5, align: 'center', dir: 'rtl', color: '475569', spaceAfterPt: 4 }));
-  bodyParts.push(buildParagraphXml('─'.repeat(55), { sizePt: 8, align: 'center', dir: 'rtl', color: '94A3B8', spaceAfterPt: 6 }));
+  bodyParts.push(buildParagraphXml(reportTitle, {
+    sizePt: 13.5, bold: true, align: 'center', dir: 'rtl', spaceAfterPt: 2, pageBreakBefore: hasCover,
+  }));
+  bodyParts.push(buildParagraphXml(`الفترة: ${monthName} ${yearNum} | عدد الطلبات: ${total}`, {
+    sizePt: 9, align: 'center', dir: 'rtl', color: '475569', spaceAfterPt: 2,
+  }));
+  bodyParts.push(buildParagraphXml('─'.repeat(55), {
+    sizePt: 7, align: 'center', dir: 'rtl', color: '94A3B8', spaceAfterPt: 3,
+  }));
 
   if (!total) {
     bodyParts.push(buildParagraphXml('لا توجد أوامر عمل مسجلة في هذه الفترة.', { sizePt: 11, align: 'center', dir: 'rtl', color: '64748B', spaceBeforePt: 20 }));
@@ -367,27 +380,40 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
       const o = orders[i];
       const beforeAtt = o.files && o.files.before;
       const afterAtt = o.files && o.files.after;
+      const isLastOnPage = (i + 1) % ORDERS_PER_PAGE === 0 || (i + 1) === total;
       bodyParts.push(buildOrderTableXml({
         orderNum: i + 1,
         woNumber: o.wo_number || `ORD-${i + 1}`,
         description: o.description || o.description_en || '',
         beforeRef: beforeAtt ? refByAttId.get(beforeAtt.id) : null,
         afterRef: afterAtt ? refByAttId.get(afterAtt.id) : null,
+        addSpacer: !isLastOnPage,
       }));
-      const isEndOfPage = (i + 1) % ORDERS_PER_PAGE === 0 && (i + 1) < total;
-      if (isEndOfPage) {
-        bodyParts.push(buildParagraphXml(`الصفحة ${pageNum} من ${pages}`, { sizePt: 8, align: 'center', dir: 'rtl', color: '64748B', spaceBeforePt: 2 }));
-        bodyParts.push(buildPageBreakXml());
-        pageNum += 1;
+      if (isLastOnPage) {
+        bodyParts.push(buildParagraphXml(`الصفحة ${pageNum} من ${pages}`, {
+          sizePt: 8.5, align: 'center', dir: 'rtl', color: '64748B', spaceBeforePt: 4, spaceAfterPt: 0,
+        }));
+        if ((i + 1) < total) {
+          bodyParts.push(buildPageBreakXml());
+          pageNum += 1;
+        }
       }
     }
-    bodyParts.push(buildParagraphXml(`الصفحة ${pages} من ${pages}`, { sizePt: 8, align: 'center', dir: 'rtl', color: '64748B', spaceBeforePt: 2 }));
   }
 
   let docXml = await zip.file('word/document.xml').async('string');
   const sectIdx = docXml.lastIndexOf('<w:sectPr');
   if (sectIdx !== -1) {
-    docXml = docXml.slice(0, sectIdx) + bodyParts.join('') + docXml.slice(sectIdx);
+    let head = docXml.slice(0, sectIdx);
+    if (hasCover) {
+      // إزالة الفقرات الفارغة وكسر السطر الزائد في نهاية الغلاف فقط دون المساس بمحتوى الغلاف
+      const emptyParaRe = /<w:p\b[^>]*>(?:<w:pPr>(?:(?!<\/w:pPr>)[\s\S])*<\/w:pPr>)?<\/w:p>\s*$/;
+      while (emptyParaRe.test(head)) {
+        head = head.replace(emptyParaRe, '');
+      }
+      head = head.replace(/<w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:br\/><\/w:r>(?=<\/w:p>\s*$)/, '');
+    }
+    docXml = head + bodyParts.join('') + docXml.slice(sectIdx);
   } else {
     docXml = docXml.replace('</w:body>', `${bodyParts.join('')}</w:body>`);
   }
