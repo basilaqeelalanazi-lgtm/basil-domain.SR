@@ -12,12 +12,32 @@ const AR_DIGITS = ['صفر', 'واحد', 'اثنان', 'ثلاثة', 'أربعة
 
 const queue = [];
 const activeHighlightIds = new Set();
+const clientAudioCache = new Map();
+const MAX_CLIENT_CACHE = 50;
 let speaking = false;
 let currentAudio = null;
+let currentAbort = null;
 let currentHighlightId = null;
 let playbackToken = 0;
 let nextTimer = null;
 let voicesCache = [];
+
+function clientCacheGet(key) {
+  if (!clientAudioCache.has(key)) return null;
+  const val = clientAudioCache.get(key);
+  clientAudioCache.delete(key);
+  clientAudioCache.set(key, val);
+  return val;
+}
+
+function clientCacheSet(key, buf) {
+  if (clientAudioCache.has(key)) clientAudioCache.delete(key);
+  clientAudioCache.set(key, buf);
+  if (clientAudioCache.size > MAX_CLIENT_CACHE) {
+    const oldest = clientAudioCache.keys().next().value;
+    clientAudioCache.delete(oldest);
+  }
+}
 
 function loadVoices() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -76,9 +96,16 @@ function clearAllHighlights() {
 function stopCurrent() {
   playbackToken += 1;
   if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; }
+  if (currentAbort) {
+    try { currentAbort.abort(); } catch (_) { /* ignore */ }
+    currentAbort = null;
+  }
   if (currentAudio) {
-    try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (_) { /* ignore */ }
+    const prev = currentAudio;
     currentAudio = null;
+    prev.onended = null;
+    prev.onerror = null;
+    try { prev.pause(); prev.currentTime = 0; } catch (_) { /* ignore */ }
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
@@ -235,10 +262,15 @@ function playFallback(text, lang, done) {
   }
 }
 
-async function fetchTtsBuffer(text, lang) {
+async function fetchTtsBuffer(text, lang, signal) {
+  const key = `${lang}|${text}`;
+  const cached = clientCacheGet(key);
+  if (cached) return cached;
+
   const res = await fetch('/api/tts', {
     method: 'POST',
     credentials: 'same-origin',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       'X-CSRF': '1',
@@ -251,6 +283,7 @@ async function fetchTtsBuffer(text, lang) {
   if (voice) console.info('[tts] voice:', voice);
   const buf = await res.arrayBuffer();
   if (!buf || buf.byteLength < 256) throw new Error('Empty TTS audio');
+  clientCacheSet(key, buf);
   return buf;
 }
 
@@ -265,12 +298,14 @@ function bufferToDataUrl(buf) {
 }
 
 async function playAudioSrc(src, myToken, onEnded) {
+  if (myToken !== playbackToken) { onEnded(); return; }
   const audio = new Audio();
   audio.preload = 'auto';
   audio.src = src;
   currentAudio = audio;
   const finish = () => {
     if (currentAudio === audio) currentAudio = null;
+    if (myToken !== playbackToken) return;
     onEnded();
   };
   audio.onended = finish;
@@ -281,21 +316,17 @@ async function playAudioSrc(src, myToken, onEnded) {
 async function playServerTts(text, lang, myToken, done) {
   let url = null;
   let settled = false;
+  const controller = new AbortController();
+  currentAbort = controller;
   const safeDone = () => {
     if (settled) return;
     settled = true;
+    if (currentAbort === controller) currentAbort = null;
     if (url) { URL.revokeObjectURL(url); url = null; }
     done();
   };
   try {
-    let buf;
-    try {
-      buf = await fetchTtsBuffer(text, lang);
-    } catch (_) {
-      await new Promise((r) => setTimeout(r, 500));
-      if (myToken !== playbackToken) { safeDone(); return; }
-      buf = await fetchTtsBuffer(text, lang);
-    }
+    const buf = await fetchTtsBuffer(text, lang, controller.signal);
     if (myToken !== playbackToken) { safeDone(); return; }
 
     const blob = new Blob([buf], { type: 'audio/mpeg' });
@@ -312,7 +343,10 @@ async function playServerTts(text, lang, myToken, done) {
       }
     }
   } catch (err) {
-    if (myToken !== playbackToken) { safeDone(); return; }
+    if (myToken !== playbackToken || (err && err.name === 'AbortError')) {
+      safeDone();
+      return;
+    }
     console.warn('[tts] fallback to browser voice:', lang, err);
     currentAudio = null;
     playFallback(text, lang, safeDone);
