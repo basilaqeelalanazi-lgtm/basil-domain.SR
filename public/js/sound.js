@@ -133,9 +133,15 @@ function pickFallbackVoice(lang) {
   if (!voices.length) return null;
   const target = (LANG_LOCALE[lang] || 'ar-SA').toLowerCase();
   const short = target.slice(0, 2);
+  const matching = voices.filter((v) => String(v.lang).toLowerCase().startsWith(short));
+  if (!matching.length) return null;
+  const maleRe = /\b(david|mark|guy|brian|andrew|christopher|george|daniel|james|alex|ryan|male|hamdan|hamed|asad|madhur)\b/i;
+  const exact = matching.filter((v) => String(v.lang).toLowerCase() === target);
   return (
-    voices.find((v) => String(v.lang).toLowerCase() === target) ||
-    voices.find((v) => String(v.lang).toLowerCase().startsWith(short)) ||
+    exact.find((v) => maleRe.test(v.name)) ||
+    matching.find((v) => maleRe.test(v.name)) ||
+    exact[0] ||
+    matching[0] ||
     null
   );
 }
