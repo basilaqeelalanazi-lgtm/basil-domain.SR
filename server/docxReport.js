@@ -303,6 +303,13 @@ async function buildWordReport({ siteId, siteName, month, year, department, orde
       // إزالة كلمة (الشهري) من عنوان الغلاف
       raw = raw.replace(/<w:t xml:space="preserve"> \(<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>الشهري<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t xml:space="preserve">\) <\/w:t>/, '<w:t xml:space="preserve"> </w:t>');
       raw = raw.replace(/\(الشهري\)/g, '');
+      // استبدال "مستشفى الظهران العام" باسم المنشأة الجديد "مستشفى الرعاية المديدة"
+      if (siteId === 'Dhahran') {
+        raw = raw.replace(/<w:t>الظهران<\/w:t>/g, '<w:t>الرعاية</w:t>');
+        raw = raw.replace(/<w:t xml:space="preserve"> العام<\/w:t>/g, '<w:t xml:space="preserve"> المديدة</w:t>');
+        raw = raw.replace(/مستشفى الظهران العام/g, 'مستشفى الرعاية المديدة');
+        raw = raw.replace(/مستشفى الظهران/g, 'مستشفى الرعاية المديدة');
+      }
       // إزالة كلمة "شهر " قبل {{Month}} إذا كان التقرير سنة كاملة أو نطاق تاريخ مخصص
       if (customPeriod) {
         raw = raw.replace(/(<w:t xml:space="preserve">)شهر (<\/w:t><\/w:r><w:r\b[^>]*>(?:<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t>\{\{Month\}\})/, '$1$2');
