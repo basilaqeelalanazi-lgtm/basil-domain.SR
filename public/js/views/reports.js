@@ -3,7 +3,7 @@ import { dataText, deptLabel } from '../i18n.js';
 import { state, siteShort } from '../state.js';
 import { esc, icon, fmtNum, fmtDate, fmtDateTime, todayKey } from '../utils.js';
 import {
-  viewHeader, statusBadge, skeletonPage, emptyState, printHtml, toast, errorToast, openImageViewer,
+  viewHeader, statusBadge, skeletonPage, emptyState, printHtml, toast, errorToast, openImageViewer, confirmDialog,
 } from '../ui.js';
 
 const DAILY_TABS = [
@@ -34,11 +34,40 @@ export async function render(el, ctx) {
   let dailyData = null;
   let monthlyData = null;
   let archiveData = null;
+  let generatedData = null;
   let tab = 'created';
 
   const allowedSites = state.user.role === 'admin'
     ? state.meta.sites
     : state.meta.sites.filter((s) => (state.user.allowedSites || []).includes(s.id));
+
+  let genMonth = month;
+  let genSite = site || (allowedSites.length === 1 ? allowedSites[0].id : '');
+  let genDept = '';
+  let genDayStart = 1;
+  let genDayEnd = 31;
+  let genBusy = false;
+
+  function formatBytes(n) {
+    const b = Number(n) || 0;
+    if (b <= 0) return '—';
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+    return `${b} B`;
+  }
+
+  function getArchiveDepartments(targetSite) {
+    const set = new Set();
+    for (const y of (archiveData && archiveData.years) || []) {
+      for (const f of y.facilities || []) {
+        if (targetSite && f.siteId !== targetSite) continue;
+        for (const d of f.departments || []) {
+          if (d.department) set.add(d.department);
+        }
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
+  }
 
   function statusLabelAr(key) {
     return (state.meta.statuses.find((x) => x.key === key) || {}).ar || key;
@@ -312,6 +341,105 @@ export async function render(el, ctx) {
     const years = archiveData.years || [];
     if (!selectedYear && years.length) selectedYear = years[0].year;
     const activeYear = years.find((y) => y.year === selectedYear) || years[0] || null;
+    const savedItems = (generatedData && generatedData.items) || [];
+    const driveConfigured = !generatedData || generatedData.driveConfigured !== false;
+    const deptOptions = getArchiveDepartments(genSite);
+    if (genDept && !deptOptions.includes(genDept)) deptOptions.unshift(genDept);
+
+    // تجميع التقارير المحفوظة حسب السنة <- المنشأة
+    const savedYearsMap = new Map();
+    for (const r of savedItems) {
+      const y = r.year || (r.month ? Number(String(r.month).slice(0, 4)) : 0);
+      if (!savedYearsMap.has(y)) savedYearsMap.set(y, new Map());
+      const fMap = savedYearsMap.get(y);
+      const sKey = r.site_name || 'جميع المنشآت';
+      if (!fMap.has(sKey)) fMap.set(sKey, []);
+      fMap.get(sKey).push(r);
+    }
+    const savedYearsList = Array.from(savedYearsMap.entries()).sort((a, b) => b[0] - a[0]);
+
+    const generatorPanelHtml = `
+      <section class="panel" style="padding:16px;margin-bottom:16px;border:1px solid var(--border, #cbd5e1)">
+        <div class="flex-center" style="justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <div>
+            <div style="font-weight:700;font-size:15px">${icon('plus')} إنشاء تقرير Word جديد وحفظه في Google Drive</div>
+            <div class="fs-12 text-muted" style="margin-top:2px">يجمع أوامر العمل مع صور (قبل / بعد) التي رفعها الفنيون، وينشئ ملف Word منسّقاً ويحفظه في Google Drive ويضيفه لقائمة التقارير.</div>
+          </div>
+          ${driveConfigured
+            ? `<span class="badge badge-emerald">${icon('check-circle')} Google Drive متصل</span>`
+            : `<span class="badge badge-amber">${icon('alert')} Google Drive غير مفعّل</span>`}
+        </div>
+        ${!driveConfigured ? `<div class="fs-12" style="padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;margin-bottom:12px">تخزين Google Drive غير مفعّل حالياً على الخادم. يمكنك استخدام التصدير المباشر من الأرشيف بالأسفل.</div>` : ''}
+        <form id="ar-gen-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label class="fs-11 text-muted">الشهر</label>
+            <input type="month" class="input" id="ar-gen-month" value="${esc(genMonth)}" required style="min-width:160px">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label class="fs-11 text-muted">من يوم</label>
+            <input type="number" class="input" id="ar-gen-day-start" min="1" max="31" value="${esc(String(genDayStart))}" style="width:82px">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label class="fs-11 text-muted">إلى يوم</label>
+            <input type="number" class="input" id="ar-gen-day-end" min="1" max="31" value="${esc(String(genDayEnd))}" style="width:82px">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:190px;flex:1">
+            <label class="fs-11 text-muted">المنشأة</label>
+            <select class="input" id="ar-gen-site">
+              <option value="">جميع المنشآت</option>
+              ${allowedSites.map((x) => `<option value="${esc(x.id)}" ${genSite === x.id ? 'selected' : ''}>${esc(x.nameAr)}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:180px;flex:1">
+            <label class="fs-11 text-muted">القسم</label>
+            <select class="input" id="ar-gen-dept">
+              <option value="">جميع الأقسام</option>
+              ${deptOptions.map((d) => `<option value="${esc(d)}" ${genDept === d ? 'selected' : ''}>${esc(deptLabel(d) || d)}</option>`).join('')}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary ${genBusy ? 'loading' : ''}" id="ar-gen-btn" ${genBusy || !driveConfigured ? 'disabled' : ''}>
+            ${icon('plus')} ${genBusy ? 'جاري التوليد والحفظ...' : 'توليد التقرير وحفظه في Drive'}
+          </button>
+        </form>
+      </section>`;
+
+    const savedReportsHtml = `
+      <section class="panel" style="padding:16px;margin-bottom:18px">
+        <div class="flex-center" style="justify-content:space-between;gap:10px;border-bottom:1px solid var(--border, #e2e8f0);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+          <div style="font-weight:700;font-size:15px">${icon('folder')} التقارير المحفوظة في Google Drive <span class="badge badge-sky" style="margin-right:6px">${fmtNum(savedItems.length)}</span></div>
+          <span class="fs-11 text-muted">المسار في Drive: تقارير أوامر العمل / السنة / المنشأة</span>
+        </div>
+        ${savedYearsList.length ? savedYearsList.map(([yr, fMap]) => `
+          <div style="margin-bottom:14px">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('calendar')} سنة ${esc(String(yr))}</div>
+            ${Array.from(fMap.entries()).map(([fName, rows]) => `
+              <div style="margin-bottom:10px">
+                <div class="fs-12 text-muted" style="font-weight:600;margin-bottom:6px">${icon('building')} ${esc(fName)}</div>
+                <div class="table-wrap"><table class="data">
+                  <thead><tr>
+                    <th>التقرير</th><th>القسم</th><th>الفترة</th><th>الأوامر / الصور</th><th>الحجم</th><th>المنشئ والتاريخ</th><th>الإجراءات</th>
+                  </tr></thead>
+                  <tbody>${rows.map((r) => `<tr>
+                    <td class="cell-main" style="min-width:200px">${esc(r.title)}</td>
+                    <td class="cell-nowrap">${esc(r.department ? (deptLabel(r.department) || r.department) : 'جميع الأقسام')}</td>
+                    <td class="cell-nowrap fs-11">${esc(r.month)} (${esc(String(r.day_start || 1))}–${esc(String(r.day_end || 31))})</td>
+                    <td class="cell-nowrap fs-11">${fmtNum(r.orders_count)} أمر · ${fmtNum(r.images_count)} صورة</td>
+                    <td class="cell-nowrap fs-11">${esc(formatBytes(r.file_size))}</td>
+                    <td class="cell-nowrap fs-11">${esc(r.created_by || '—')} · ${esc(fmtDateTime(r.created_at))}</td>
+                    <td class="cell-nowrap">
+                      <div class="flex-center" style="gap:6px">
+                        <button type="button" class="btn btn-sm btn-primary" data-gen-dl="${r.id}">${icon('download')} تحميل</button>
+                        ${r.drive_web_link ? `<a class="btn btn-sm" href="${esc(r.drive_web_link)}" target="_blank" rel="noopener">${icon('external')} Drive</a>` : ''}
+                        <button type="button" class="btn btn-sm" data-gen-del="${r.id}" data-gen-title="${esc(r.title)}" title="حذف">${icon('trash')}</button>
+                      </div>
+                    </td>
+                  </tr>`).join('')}</tbody>
+                </table></div>
+              </div>
+            `).join('')}
+          </div>
+        `).join('') : emptyState({ iconName: 'folder', title: 'لا توجد تقارير محفوظة في Google Drive بعد', sub: 'استخدم النموذج بالأعلى لتوليد أول تقرير وحفظه تلقائياً.' })}
+      </section>`;
 
     const yearFoldersHtml = years.length ? `
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
@@ -332,7 +460,7 @@ export async function render(el, ctx) {
         </div>
 
         <div style="margin-bottom:14px">
-          <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('reports')} تقارير المنشأة الشاملة (جميع الأقسام) — ملف منفصل لكل شهر</div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--text, #0f172a)">${icon('reports')} تقارير المنشأة الشاملة (جميع الأقسام) — تحميل مباشر</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${f.months.map((m) => `
               <button type="button" class="btn btn-sm btn-primary" data-docx-site="${esc(f.siteId)}" data-docx-month="${esc(m.month)}" data-docx-dept="">
@@ -369,11 +497,15 @@ export async function render(el, ctx) {
     el.innerHTML = `
       ${viewHeader({
         title: 'تقارير Word — الأرشيف السنوي',
-        sub: 'منظم حسب السنة ← المنشأة ← الأقسام، وكل تقرير في ملف Word منفصل لكل شهر بصور قبل وبعد',
+        sub: 'توليد تقارير Word من صور قبل/بعد وحفظها في Google Drive أو تحميلها مباشرة',
         actions: `<button type="button" class="btn btn-sm" id="ar-refresh">${icon('refresh')} تحديث</button>`,
       })}
       ${modeSwitchHtml()}
 
+      ${generatorPanelHtml}
+      ${savedReportsHtml}
+
+      <div style="font-weight:700;font-size:14.5px;margin:20px 0 10px">${icon('download')} التصدير المباشر حسب السنة ← المنشأة ← الأقسام</div>
       <div class="toolbar" style="margin-bottom:14px">
         <div class="flex-center gap-2" style="flex-wrap:wrap">
           <label class="fs-12 text-muted">تصفية المنشأة</label>
@@ -389,6 +521,80 @@ export async function render(el, ctx) {
       <div class="fs-11 text-muted mt-3">تم التحديث: ${esc(fmtDateTime(archiveData.generatedAt))}</div>`;
 
     bindModeSwitch();
+
+    const genMonthEl = el.querySelector('#ar-gen-month');
+    const genDayStartEl = el.querySelector('#ar-gen-day-start');
+    const genDayEndEl = el.querySelector('#ar-gen-day-end');
+    const genSiteEl = el.querySelector('#ar-gen-site');
+    const genDeptEl = el.querySelector('#ar-gen-dept');
+    if (genMonthEl) genMonthEl.addEventListener('change', (e) => { genMonth = e.target.value || todayKey().slice(0, 7); });
+    if (genDayStartEl) genDayStartEl.addEventListener('change', (e) => { genDayStart = Number(e.target.value) || 1; });
+    if (genDayEndEl) genDayEndEl.addEventListener('change', (e) => { genDayEnd = Number(e.target.value) || 31; });
+    if (genSiteEl) genSiteEl.addEventListener('change', (e) => {
+      genSite = e.target.value;
+      genDept = '';
+      paintArchive();
+    });
+    if (genDeptEl) genDeptEl.addEventListener('change', (e) => { genDept = e.target.value; });
+
+    const genForm = el.querySelector('#ar-gen-form');
+    if (genForm) {
+      genForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (genBusy) return;
+        genMonth = (genMonthEl && genMonthEl.value) || todayKey().slice(0, 7);
+        genDayStart = Math.max(1, Math.min(31, Number(genDayStartEl && genDayStartEl.value) || 1));
+        genDayEnd = Math.max(genDayStart, Math.min(31, Number(genDayEndEl && genDayEndEl.value) || 31));
+        genSite = (genSiteEl && genSiteEl.value) || '';
+        genDept = (genDeptEl && genDeptEl.value) || '';
+        genBusy = true;
+        paintArchive();
+        try {
+          const res = await api.post('/api/reports/generated', {
+            month: genMonth,
+            site: genSite,
+            department: genDept,
+            dayStart: genDayStart,
+            dayEnd: genDayEnd,
+          });
+          toast((res && res.message) || 'تم إنشاء التقرير وحفظه في Google Drive.', 'success');
+          genBusy = false;
+          await load();
+        } catch (err) {
+          genBusy = false;
+          errorToast(err);
+          paintArchive();
+        }
+      });
+    }
+
+    el.querySelectorAll('[data-gen-dl]').forEach((b) => {
+      b.addEventListener('click', () => {
+        toast('جاري تحميل التقرير من Google Drive...', 'info');
+        download(`/api/reports/generated/${b.dataset.genDl}/download`);
+      });
+    });
+
+    el.querySelectorAll('[data-gen-del]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const title = b.dataset.genTitle || 'هذا التقرير';
+        const ok = await confirmDialog({
+          title: 'حذف التقرير المحفوظ',
+          message: `هل تريد حذف «${title}» من قائمة التقارير ومن Google Drive؟`,
+          confirmText: 'حذف',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api.del(`/api/reports/generated/${b.dataset.genDel}`);
+          toast('تم حذف التقرير.', 'success');
+          await load();
+        } catch (err) {
+          errorToast(err);
+        }
+      });
+    });
+
     el.querySelectorAll('[data-ar-year]').forEach((b) => {
       b.addEventListener('click', () => {
         selectedYear = Number(b.dataset.arYear);
@@ -544,7 +750,12 @@ export async function render(el, ctx) {
         monthlyData = await api.get(`/api/reports/monthly${qstring({ month, site, department })}`);
         paintMonthly();
       } else if (mode === 'archive') {
-        archiveData = await api.get(`/api/reports/archive${qstring({ site })}`);
+        const [arch, gen] = await Promise.all([
+          api.get(`/api/reports/archive${qstring({ site })}`),
+          api.get(`/api/reports/generated${qstring({ site })}`),
+        ]);
+        archiveData = arch;
+        generatedData = gen;
         paintArchive();
       } else {
         dailyData = await api.get(`/api/reports/daily${qstring({ date, site })}`);

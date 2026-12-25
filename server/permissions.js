@@ -93,7 +93,7 @@ function hiddenSectionBlock(user, pathname) {
   // السماح بجلب مواد المستودع من داخل صفحة أمر العمل لمن لديه صلاحية أوامر العمل
   if (/^\/api\/warehouse\/items(?:\/\d+)?$/.test(pathname) && allowed.has('work-orders')) return false;
   // تقارير Word والأرشيف السنوي محمية بصلاحية مستقلة (word-reports) لمدير ميثاق ومن يمنحها لهم
-  if (/^\/api\/reports\/(?:archive|monthly\.docx)(?:\/|$)/.test(pathname)) {
+  if (/^\/api\/reports\/(?:archive|monthly\.docx|generated)(?:\/|$)/.test(pathname)) {
     return !allowed.has('word-reports');
   }
   // السماح بالوصول إلى التقرير الشهري إذا كان لدى المستخدم صلاحية تقارير Word
@@ -275,7 +275,7 @@ const TECHNICIAN_GET = [
   /^\/api\/drive\/(?:status|files(?:\/[\w-]+\/content)?)$/,
   /^\/api\/contracts(?:\/\d+)?$/,
   /^\/api\/visits(?:\/(?:schedule|plans|\d+))?$/,
-  /^\/api\/reports\/(?:daily|monthly|archive|monthly\.docx)$/,
+  /^\/api\/reports\/(?:daily|monthly|archive|monthly\.docx|generated(?:\/\d+\/download)?)$/,
   /^\/api\/activity$/,
   /^\/api\/attachments\/\d+$/,
   /^\/api\/avatar\/\d+$/,
@@ -291,12 +291,14 @@ function canAccess(user, method, pathname) {
     if (method === 'POST') {
       return /^\/api\/auth\/(?:logout|password|avatar)$/.test(pathname)
         || (pathname === '/api/attachments' && canSection(user, 'work-orders'))
+        || (pathname === '/api/reports/generated' && canSection(user, 'word-reports'))
         || pathname === '/api/translate'
         || pathname === '/api/tts';
     }
     if (method === 'DELETE') {
       return pathname === '/api/auth/avatar'
-        || (/^\/api\/attachments\/\d+$/.test(pathname) && canSection(user, 'work-orders'));
+        || (/^\/api\/attachments\/\d+$/.test(pathname) && canSection(user, 'work-orders'))
+        || (/^\/api\/reports\/generated\/\d+$/.test(pathname) && canSection(user, 'word-reports'));
     }
     return false;
   }

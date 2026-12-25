@@ -350,6 +350,52 @@ async function uploadFile({ buffer, name, mime, appProperties, folderId: targetF
   return put.json();
 }
 
+/** البحث عن مجلد فرعي بالاسم داخل أب محدد أو إنشاؤه عند عدم وجوده. */
+async function ensureFolder(name, parentId) {
+  const safeName = String(name || '').replace(/'/g, "\\'").trim();
+  const res = await driveGet('/files', {
+    query: {
+      q: `'${parentId}' in parents and name = '${safeName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: 'files(id, name)',
+      pageSize: '10',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    },
+  });
+  if (res.files && res.files.length) return res.files[0].id;
+
+  const at = await accessToken();
+  const create = await fetch(`${API}/files?supportsAllDrives=true&fields=id,name`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${at}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+    },
+    body: JSON.stringify({
+      name: String(name || '').trim(),
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: [parentId],
+    }),
+  });
+  if (!create.ok) {
+    const text = await create.text();
+    throw new Error(`تعذر إنشاء مجلد «${name}» في Drive (${create.status}): ${text.slice(0, 300)}`);
+  }
+  const created = await create.json();
+  return created.id;
+}
+
+/** إنشاء/جلب مسار مجلدات متداخلة داخل Drive (مثال: ['تقارير أوامر العمل', '2026', 'مستشفى الرعاية المديدة']). */
+async function ensureFolderPath(parts, rootFolderId) {
+  let current = rootFolderId || attachmentsFolderId();
+  for (const part of (parts || [])) {
+    const label = String(part || '').trim();
+    if (!label) continue;
+    current = await ensureFolder(label, current);
+  }
+  return current;
+}
+
 async function deleteFile(fileId) {
   const at = await accessToken();
   const res = await fetch(`${API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
@@ -369,6 +415,7 @@ module.exports = {
   download,
   uploadFile,
   deleteFile,
+  ensureFolderPath,
   folderId,
   attachmentsFolderId,
 };

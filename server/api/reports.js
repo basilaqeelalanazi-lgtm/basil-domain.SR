@@ -426,4 +426,167 @@ module.exports = (route) => {
     ctx.res.end(buf);
     await audit(ctx.user, 'تصدير تقرير Word', 'report', null, `${siteName} | ${deptLabelText} | ${report.month}`, ctx.ip);
   });
+
+  // قائمة التقارير المولّدة والمحفوظة في Google Drive
+  route('GET', '/api/reports/generated', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
+    const allowed = perms.allowedSites(ctx.user);
+    const requestedSite = ctx.query.site || '';
+    let sql = 'SELECT * FROM generated_reports WHERE 1=1';
+    const params = [];
+    if (requestedSite) {
+      if (allowed !== null && !allowed.includes(requestedSite)) throw util.forbidden();
+      sql += ' AND site_id = ?';
+      params.push(requestedSite);
+    } else if (allowed !== null) {
+      if (!allowed.length) return { items: [], driveConfigured: drive.hasCredentials() };
+      sql += ` AND (site_id IS NULL OR site_id IN (${allowed.map(() => '?').join(',')}))`;
+      params.push(...allowed);
+    }
+    sql += ' ORDER BY year DESC, month DESC, created_at DESC';
+    const items = await db.prepare(sql).all(...params);
+    return { items, driveConfigured: drive.hasCredentials(), generatedAt: Date.now() };
+  });
+
+  // توليد تقرير Word جديد بناءً على صور قبل/بعد التي رفعها الفني وحفظه في Google Drive وإضافته للتقارير
+  route('POST', '/api/reports/generated', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
+    const body = await ctx.json();
+    const fallbackMonth = util.todayKey().slice(0, 7);
+    const month = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : fallbackMonth;
+    const requestedSite = String(body.site || '').trim();
+    const requestedDept = String(body.department || '').trim();
+    const dayStart = Math.max(1, Math.min(31, util.toInt(body.dayStart, 1)));
+    const dayEnd = Math.max(dayStart, Math.min(31, util.toInt(body.dayEnd, 31)));
+
+    const report = await buildMonthlyReport(ctx.user, month, requestedSite, requestedDept);
+    const [yearStr, monStr] = report.month.split('-');
+    const yearNum = Number(yearStr);
+    const monNum = Number(monStr);
+    const monthName = ARABIC_MONTHS[monNum] || monStr;
+
+    // تصفية حسب نطاق الأيام (من يوم .. إلى يوم) بتوقيت الرياض +03:00
+    const ordersInRange = report.orders.filter((o) => {
+      if (!o.created_at) return false;
+      const day = Number(new Date(Number(o.created_at) + 3 * 3600 * 1000).toISOString().slice(8, 10));
+      return day >= dayStart && day <= dayEnd;
+    });
+
+    if (!ordersInRange.length) {
+      throw util.badRequest(`لا توجد أوامر عمل في الفترة من ${dayStart} إلى ${dayEnd} ${monthName} ${yearNum}.`);
+    }
+
+    let siteName = 'جميع المنشآت';
+    if (report.site) {
+      const siteRow = await db.prepare('SELECT name_ar FROM sites WHERE id = ?').get(report.site);
+      siteName = (siteRow && siteRow.name_ar) || report.site;
+    }
+
+    let imagesCount = 0;
+    for (const o of ordersInRange) {
+      if (o.files && o.files.before && String(o.files.before.mime || '').startsWith('image/')) imagesCount += 1;
+      if (o.files && o.files.after && String(o.files.after.mime || '').startsWith('image/')) imagesCount += 1;
+    }
+
+    const buf = await buildWordReport({
+      siteId: report.site || '',
+      siteName,
+      month: report.month,
+      year: yearNum,
+      department: report.department || '',
+      orders: ordersInRange,
+      getAttachmentBuffer: readAttachmentBuffer,
+    });
+
+    const deptLabelText = report.department ? report.department : 'جميع الأقسام';
+    const title = `تقرير أوامر العمل - ${siteName} - ${deptLabelText} - ${monthName} ${yearNum}`;
+    const fileName = `${title}.docx`;
+
+    let driveFileId = null;
+    let driveWebLink = null;
+    if (!drive.hasCredentials()) {
+      throw new util.HttpError(503, 'تخزين Google Drive غير مفعّل حالياً. تواصل مع مدير النظام.', 'drive_not_configured');
+    }
+
+    const targetFolderId = await drive.ensureFolderPath(['تقارير أوامر العمل', String(yearNum), siteName]);
+    const uploaded = await drive.uploadFile({
+      buffer: buf,
+      name: fileName,
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      folderId: targetFolderId,
+      appProperties: {
+        entityType: 'generated_report',
+        year: String(yearNum),
+        month: report.month,
+        siteId: report.site || 'all',
+        department: report.department || 'all',
+        createdBy: String(ctx.user.username).slice(0, 100),
+      },
+    });
+    if (!uploaded || !uploaded.id) throw new Error('لم يُرجع Google Drive معرّف ملف التقرير.');
+    driveFileId = uploaded.id;
+    driveWebLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+
+    const now = Date.now();
+    const info = await db.prepare(`
+      INSERT INTO generated_reports
+        (title, year, month, site_id, site_name, department, day_start, day_end, orders_count, images_count, file_name, file_size, drive_file_id, drive_web_link, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      title, yearNum, report.month, report.site || null, siteName, report.department || null,
+      dayStart, dayEnd, ordersInRange.length, imagesCount, fileName, buf.length,
+      driveFileId, driveWebLink, ctx.user.username, now,
+    );
+
+    const saved = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(Number(info.lastInsertRowid));
+    await audit(ctx.user, 'توليد وحفظ تقرير Word في Drive', 'report', saved ? saved.id : null, `${title} (${ordersInRange.length} طلب، ${imagesCount} صورة)`, ctx.ip);
+    return {
+      report: saved,
+      message: `تم إنشاء التقرير وحفظه في Google Drive (${ordersInRange.length} أمر عمل · ${imagesCount} صورة).`,
+    };
+  });
+
+  // تحميل تقرير محفوظ مباشرة من Google Drive
+  route('GET', '/api/reports/generated/:id/download', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
+    const row = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(util.toInt(ctx.params.id));
+    if (!row) throw util.notFound('التقرير غير موجود.');
+    if (row.site_id && !perms.canSite(ctx.user, row.site_id)) throw util.forbidden();
+    if (!row.drive_file_id) throw util.notFound('الملف غير مرتبط بـ Google Drive.');
+
+    const { buf } = await drive.download(row.drive_file_id);
+    const safeAscii = `report-${row.id}-${row.month}.docx`;
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Disposition': `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(row.file_name)}`,
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store',
+    });
+    ctx.res.end(buf);
+  });
+
+  // حذف تقرير محفوظ من القائمة ومن Google Drive
+  route('DELETE', '/api/reports/generated/:id', {}, async (ctx) => {
+    if (!perms.canSection(ctx.user, 'word-reports')) {
+      throw util.forbidden('هذه الميزة متاحة فقط لمدير ميثاق أو من لديه صلاحية تقارير Word.');
+    }
+    const row = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(util.toInt(ctx.params.id));
+    if (!row) throw util.notFound('التقرير غير موجود.');
+    if (row.site_id && !perms.canSite(ctx.user, row.site_id)) throw util.forbidden();
+
+    await db.prepare('DELETE FROM generated_reports WHERE id = ?').run(row.id);
+    if (row.drive_file_id) {
+      try { await drive.deleteFile(row.drive_file_id); } catch (err) {
+        console.error('[reports] تعذر حذف التقرير من Drive:', err.message);
+      }
+    }
+    await audit(ctx.user, 'حذف تقرير Word محفوظ', 'report', row.id, row.title, ctx.ip);
+    return { success: true, message: 'تم حذف التقرير.' };
+  });
 };
