@@ -6,7 +6,7 @@ const util = require('../util');
 // الأصوات العصبية الرسمية المعتمدة لكل لغة مدعومة في النظام
 const VOICES = {
   ar: 'ar-AE-HamdanNeural',              // عربي خليجي رجالي رسمي (حمدان)
-  en: 'en-US-AndrewMultilingualNeural',  // إنجليزي أمريكي طبيعي جداً (أندرو)
+  en: 'en-US-AndrewNeural',              // إنجليزي أمريكي رجالي رسمي ومستقر (أندرو)
   ur: 'ur-PK-AsadNeural',                // أردو رجالي رسمي (أسد)
   hi: 'hi-IN-MadhurNeural',              // هندي رجالي رسمي (مادهور)
 };
@@ -15,7 +15,7 @@ const MAX_TEXT = 600;
 const MAX_CACHE = 80;
 const MAX_ATTEMPTS = 3;
 const CONNECT_TIMEOUT_MS = 6000;
-const SYNTH_TIMEOUT_MS = 9000;
+const SYNTH_TIMEOUT_MS = 12000;
 
 const audioCache = new Map();
 const inFlight = new Map();
