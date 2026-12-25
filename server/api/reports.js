@@ -604,22 +604,59 @@ module.exports = (route) => {
     const driveFileId = uploaded.id;
     const driveWebLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
 
+    const siteIdVal = requestedSite || null;
+    const deptVal = deptFilter || null;
     const now = Date.now();
     const info = await db.prepare(`
       INSERT INTO generated_reports
         (title, year, month, site_id, site_name, department, day_start, day_end, orders_count, images_count, file_name, file_size, drive_file_id, drive_web_link, created_by, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      title, yearNum, monthKey, requestedSite || null, siteName, deptFilter || null,
+      title, yearNum, monthKey, siteIdVal, siteName, deptVal,
       dayStart, dayEnd, orders.length, imagesCount, fileName, buf.length,
       driveFileId, driveWebLink, ctx.user.username, now,
     );
 
-    const saved = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(Number(info.lastInsertRowid));
-    await audit(ctx.user, 'توليد وحفظ تقرير Word', 'report', saved ? saved.id : null, `${title} (${orders.length} طلب، ${imagesCount} صورة)`, ctx.ip);
+    const newId = Number(info.lastInsertRowid);
+
+    // حذف أي نسخة سابقة مطابقة لنفس (السنة + الشهر + الموقع + القسم) من التخزين السحابي ومن القائمة
+    const matchClauses = ['year = ?', 'month = ?', 'id <> ?'];
+    const matchParams = [yearNum, monthKey, newId];
+    if (siteIdVal === null) matchClauses.push('site_id IS NULL');
+    else { matchClauses.push('site_id = ?'); matchParams.push(siteIdVal); }
+    if (deptVal === null) matchClauses.push('department IS NULL');
+    else { matchClauses.push('department = ?'); matchParams.push(deptVal); }
+
+    const oldRows = await db.prepare(
+      `SELECT id, drive_file_id FROM generated_reports WHERE ${matchClauses.join(' AND ')}`,
+    ).all(...matchParams);
+
+    let replacedCount = 0;
+    for (const old of oldRows) {
+      await db.prepare('DELETE FROM generated_reports WHERE id = ?').run(old.id);
+      if (old.drive_file_id && old.drive_file_id !== driveFileId) {
+        try { await drive.deleteFile(old.drive_file_id); } catch (err) {
+          console.error('[reports] تعذر حذف النسخة السابقة من Drive:', err.message);
+        }
+      }
+      replacedCount += 1;
+    }
+
+    const saved = await db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(newId);
+    await audit(
+      ctx.user,
+      replacedCount ? 'تحديث واستبدال تقرير Word' : 'توليد وحفظ تقرير Word',
+      'report',
+      saved ? saved.id : null,
+      `${title} (${orders.length} طلب، ${imagesCount} صورة${replacedCount ? `، استبدل ${replacedCount}` : ''})`,
+      ctx.ip,
+    );
     return {
       report: saved,
-      message: `تم إنشاء التقرير وحفظه بنجاح (${orders.length} أمر عمل · ${imagesCount} صورة).`,
+      replacedCount,
+      message: replacedCount
+        ? `تم إنشاء التقرير واستبدال النسخة السابقة بنجاح (${orders.length} أمر عمل · ${imagesCount} صورة).`
+        : `تم إنشاء التقرير وحفظه بنجاح (${orders.length} أمر عمل · ${imagesCount} صورة).`,
     };
   });
 
